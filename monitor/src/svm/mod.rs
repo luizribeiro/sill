@@ -5,13 +5,27 @@ use core::{
     ptr::{addr_of, addr_of_mut},
 };
 
-use crate::{linux, serial::Serial};
+use crate::{linux, memory::GuestRole, serial::Serial};
 
+pub(crate) mod clock;
 mod exits;
+mod gpr;
+mod io;
+mod legacy;
+mod mmio;
+mod mmio_decode;
 mod msr;
+mod net_link;
+pub(crate) mod network;
+mod paging;
+mod pic;
 mod tables;
-mod vmcb;
+mod uart;
+mod upstream;
+pub(crate) mod vmcb;
+mod xstate;
 use vmcb::Vmcb;
+use xstate::{GuestXstate, XstatePolicy};
 
 global_asm!(include_str!("entry.S"));
 
@@ -37,15 +51,71 @@ struct Registers {
 
 const _: () = assert!(offset_of!(Registers, extended) == 48 && size_of::<Registers>() == 112);
 
-static mut VMCB: Aligned<Vmcb> = Aligned(Vmcb::zero());
+static mut VMCBS: [Aligned<Vmcb>; 2] = [Aligned(Vmcb::zero()), Aligned(Vmcb::zero())];
 static mut HOST_AUX: Aligned<[u8; PAGE_SIZE]> = Aligned([0; PAGE_SIZE]);
 static mut HOST_SAVE: Aligned<[u8; PAGE_SIZE]> = Aligned([0; PAGE_SIZE]);
+static mut GUEST_XSTATE: [GuestXstate; 2] = [GuestXstate::reset(), GuestXstate::reset()];
 
 unsafe extern "C" {
     fn enter_vm(vmcb: u64, host_aux: u64, registers: *mut Registers);
 }
 
-pub fn run(entry: u64) -> ! {
+pub fn run(roles: &[GuestRole], entries: [u64; 2], tsc_khz: Option<u64>, networking: bool) -> ! {
+    initialize_svm();
+    let virtual_legacy = roles.len() > 1;
+    let xstate = virtual_legacy.then(XstatePolicy::detect);
+    let mut network = networking
+        .then(|| network::Network::discover().expect("missing QEMU upstream NIC at 00:05.0"));
+    tables::initialize_permissions(
+        virtual_legacy,
+        network.as_ref().map(network::Network::upstream_ports),
+    );
+    let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
+    let mut registers = [Registers::default(), Registers::default()];
+    for (&role, entry) in roles.iter().zip(entries) {
+        let tables = tables::initialize_guest(role);
+        // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
+        let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
+        vmcb.initialize(tables.io, tables.msrs, tables.nested, entry, virtual_legacy);
+        registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
+    }
+    let _ = writeln!(Serial, "SILL_GUEST_START");
+    loop {
+        for &role in roles {
+            // SAFETY: The monitor is the unique owner of each VMCB slot.
+            let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
+            let registers = &mut registers[role.slot()];
+            let legacy = &mut legacy[role.slot()];
+            // SAFETY: VMCB and host save state have fixed, aligned identity-mapped addresses.
+            unsafe {
+                if let Some(xstate) = xstate {
+                    vmcb.flush_tlb();
+                    if let Some(network) = &mut network {
+                        network.poll(role, legacy);
+                    }
+                    legacy.poll(vmcb);
+                    let guest = &mut *addr_of_mut!(GUEST_XSTATE[role.slot()]);
+                    xstate.load(guest);
+                    enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
+                    xstate.save(guest);
+                } else {
+                    enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
+                }
+            }
+            if network
+                .as_mut()
+                .is_some_and(|network| network.handle(role, vmcb, registers))
+            {
+                continue;
+            }
+            if !virtual_legacy || !legacy.handle(vmcb, registers) {
+                exits::handle(vmcb, registers);
+            }
+        }
+    }
+}
+
+fn initialize_svm() {
     let extended = __cpuid_count(0x80000000, 0).eax;
     assert!(extended >= 0x8000000a, "CPU does not provide SVM");
     assert!(
@@ -61,19 +131,5 @@ pub fn run(entry: u64) -> ! {
     unsafe {
         msr::write_msr(EFER, msr::read_msr(EFER) | SVME);
         msr::write_msr(VM_HSAVE_PA, addr_of!(HOST_SAVE) as u64);
-    }
-    let tables = tables::initialize();
-    // SAFETY: The statics are page-aligned and exclusively used by the monitor and VMRUN.
-    let vmcb = unsafe { &mut *addr_of_mut!(VMCB.0) };
-    vmcb.initialize(tables.io, tables.msrs, tables.nested, entry);
-    let mut registers = Registers {
-        rsi: linux::BOOT_PARAMS as u64,
-        ..Default::default()
-    };
-    let _ = writeln!(Serial, "SILL_GUEST_START");
-    loop {
-        // SAFETY: VMCB and host save state have fixed, aligned identity-mapped addresses.
-        unsafe { enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, &mut registers) };
-        exits::handle(vmcb, &mut registers);
     }
 }
