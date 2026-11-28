@@ -138,6 +138,58 @@ fn rejects_descriptors_that_cannot_write_at_an_offset() {
 }
 
 #[test]
+fn read_only_volume_reads_its_extent_and_rejects_writes() {
+    let (scratch, file) = ScratchFile::create(1536);
+    let mut writable = Volume::new(file, 0, 1536).unwrap();
+    writable.write(512, &[0x5a; 512]).unwrap();
+    drop(writable);
+
+    let backing = File::open(&scratch.0).unwrap();
+    let mut volume = Volume::new_read_only(backing, 512, 512).unwrap();
+    assert_eq!(volume.capacity(), 512);
+    let mut data = [0; 512];
+    volume.read(0, &mut data).unwrap();
+    assert_eq!(data, [0x5a; 512]);
+    assert_error(volume.read(512, &mut [0]), ErrorKind::InvalidInput);
+    assert_error(volume.write(0, &[0xa5; 512]), ErrorKind::PermissionDenied);
+    assert_error(volume.write(0, &[]), ErrorKind::PermissionDenied);
+    volume.flush().unwrap();
+
+    let mut expected = [0; 1536];
+    expected[512..1024].fill(0x5a);
+    assert_eq!(std::fs::read(&scratch.0).unwrap(), expected);
+}
+
+#[test]
+fn read_only_volume_rejects_descriptors_with_the_wrong_access_mode() {
+    use std::{
+        ffi::{CString, c_char, c_int},
+        os::{fd::FromRawFd, unix::ffi::OsStrExt},
+    };
+    unsafe extern "C" {
+        fn open(path: *const c_char, flags: c_int, ...) -> c_int;
+    }
+
+    let (scratch, file) = ScratchFile::create(512);
+    assert_error(Volume::new_read_only(file, 0, 512), ErrorKind::InvalidInput);
+    let write_only = OpenOptions::new().write(true).open(&scratch.0).unwrap();
+    assert_error(
+        Volume::new_read_only(write_only, 0, 512),
+        ErrorKind::InvalidInput,
+    );
+    let path = CString::new(scratch.0.as_os_str().as_bytes()).unwrap();
+    // SAFETY: The pathname is NUL-terminated and O_PATH needs no mode argument.
+    let fd = unsafe { open(path.as_ptr(), 0o10000000 | 0o2000000) };
+    assert!(fd >= 0, "{}", io::Error::last_os_error());
+    // SAFETY: open returned a fresh descriptor which this File now owns.
+    let path_only = unsafe { File::from_raw_fd(fd) };
+    assert_error(
+        Volume::new_read_only(path_only, 0, 512),
+        ErrorKind::InvalidInput,
+    );
+}
+
+#[test]
 fn validates_mapping_and_publishes_one_response_without_touching_the_header() {
     let words = [const { std::sync::atomic::AtomicU32::new(0) }; 1025];
     let base = std::ptr::NonNull::from(&words).cast::<u8>();
