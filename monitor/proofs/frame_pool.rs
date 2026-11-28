@@ -31,7 +31,8 @@ mod pool {
         kani::assume(used <= PAGE_COUNT);
         let previous: u64 = kani::any();
         let flags: u64 = kani::any();
-        let mut pool = Pool { used };
+        let mut pool = Pool::new();
+        pool.used = used;
         let result = pool.map(previous, flags);
         let valid_flags = flags == 5 || flags == 7;
 
