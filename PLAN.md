@@ -46,6 +46,17 @@ We will use a custom hypervisor to measure what this design actually requires. F
 - The standalone PATA check verifies a sector write and cache flush before reboot, then checks the bytes from a second QEMU process. The Linux volume backend passes bounded I/O and reopen tests.
 - The next storage acceptance test connects the application VM's virtio-blk device to a volume owned by the driver VM and verifies persistence across a fresh launch.
 
+## Rust VMM reuse
+
+| Sill component | Upstream component | Fit |
+| --- | --- | --- |
+| Guest CPU and interrupt discovery | [acpi_tables](https://github.com/rust-vmm/rust-vmm/tree/main/acpi_tables) | A freestanding Rust fixture using version 0.2.1 verified MADT, XSDT, and RSDP bytes and checksums. Reuse it when the multi-vCPU interrupt topology is defined. A fixed guest profile can generate tables during the Nix build. |
+| Fixed MMIO addresses and device IDs | [vm-allocator](https://github.com/rust-vmm/rust-vmm/tree/main/vm-allocator) | Version 0.1.4 allocated and released device resources in a freestanding fixture with default features disabled. Revisit when device addresses become dynamic. It requires `alloc`. |
+| Split virtqueues | [virtio-queue](https://github.com/rust-vmm/rust-vmm/tree/main/vm-virtio/virtio-queue) | Use as a host-side reference for ring indices, completion, and notifications. The released crate uses `std` and `vm-memory`. Keep Sill's fixed-size queue validation in the monitor. |
+| Linux boot image parser | [linux-loader](https://github.com/rust-vmm/rust-vmm/tree/main/linux-loader) | Use as a host-side reference for valid bzImage fixtures. The runtime loader uses `std`. Sill also checks initramfs placement against each guest's RAM map. |
+| Serial console | [vm-superio](https://docs.rs/vm-superio/latest/vm_superio/serial/struct.Serial.html) | The serial implementation uses `std::io::Write`. Keep the fixed-buffer UART with its current PIC interface. |
+| AMD SVM execution and nested paging | [kvm-ioctls](https://github.com/rust-vmm/rust-vmm/tree/main/kvm/kvm-ioctls) | Suitable for a Linux-hosted baseline. The bare-metal monitor owns VM entry, scheduling, page tables, and interrupt routing. |
+
 ## Subagent work
 
 | Workstream | Ownership | First handoff |
