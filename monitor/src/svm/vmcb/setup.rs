@@ -2,16 +2,26 @@ use crate::linux;
 
 use super::{STATE, Vmcb};
 
+const INTERCEPT_RDTSC: u32 = 1 << 14;
 const INTERCEPT_CPUID: u32 = 1 << 18;
+const INTERCEPT_PAUSE: u32 = 1 << 23;
 const INTERCEPT_HLT: u32 = 1 << 24;
 const INTERCEPT_INVLPGA: u32 = 1 << 26;
 const INTERCEPT_IOIO: u32 = 1 << 27;
 const INTERCEPT_MSR: u32 = 1 << 28;
 const INTERCEPT_SHUTDOWN: u32 = 1 << 31;
 const INTERCEPT_SVM: u32 = 0x7f;
+const INTERCEPT_RDTSCP: u32 = 1 << 7;
 
 impl Vmcb {
-    pub fn initialize(&mut self, io: u64, msrs: u64, nested: u64, entry: u64) {
+    pub fn initialize(
+        &mut self,
+        io: u64,
+        msrs: u64,
+        nested: u64,
+        entry: u64,
+        virtual_legacy: bool,
+    ) {
         self.write(
             0x0c,
             INTERCEPT_CPUID
@@ -19,12 +29,23 @@ impl Vmcb {
                 | INTERCEPT_INVLPGA
                 | INTERCEPT_IOIO
                 | INTERCEPT_MSR
-                | INTERCEPT_SHUTDOWN,
+                | INTERCEPT_SHUTDOWN
+                | if virtual_legacy {
+                    INTERCEPT_PAUSE | INTERCEPT_RDTSC
+                } else {
+                    0
+                },
         );
-        self.write(0x10, INTERCEPT_SVM);
+        self.write(
+            0x10,
+            INTERCEPT_SVM | if virtual_legacy { INTERCEPT_RDTSCP } else { 0 },
+        );
         self.write(0x40, io);
         self.write(0x48, msrs);
         self.write(0x58, 1u32);
+        if virtual_legacy {
+            self.write(0x60, 1u32 << 24);
+        }
         self.write(0x90, 1u64);
         self.write(0xb0, nested);
 

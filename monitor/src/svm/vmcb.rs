@@ -1,12 +1,24 @@
 use core::ptr::{read_volatile, write_volatile};
 
+use super::io::IoExit;
+
 mod setup;
 
 const STATE: usize = 0x400;
 const EXIT_CODE: usize = 0x70;
 const EXIT_INFO1: usize = 0x78;
 const EXIT_INFO2: usize = 0x80;
+const TLB_CONTROL: usize = 0x5c;
+const INTERRUPT_STATE: usize = 0x68;
+const INTERRUPT_CONTROL: usize = 0x60;
+const INTERRUPT_VECTOR: usize = 0x64;
+const V_IRQ: u32 = 1 << 8;
+const V_IGNORE_TPR: u32 = 1 << 20;
+const RFLAGS: usize = STATE + 0x170;
 const RIP: usize = STATE + 0x178;
+const CR4: usize = STATE + 0x148;
+const CR3: usize = STATE + 0x150;
+const RSP: usize = STATE + 0x1d8;
 const RAX: usize = STATE + 0x1f8;
 
 pub struct Vmcb([u8; 4096]);
@@ -44,6 +56,48 @@ impl Vmcb {
 
     pub fn advance(&mut self, length: u64) {
         self.set_rip(self.rip().wrapping_add(length));
+    }
+
+    pub fn finish_io(&mut self, io: IoExit, value: u32) {
+        if io.input {
+            self.set_rax(io.input_register(self.rax(), value));
+        }
+        self.set_rip(self.exit_info2());
+    }
+
+    pub fn cr4(&self) -> u64 {
+        self.read(CR4)
+    }
+    pub fn cr3(&self) -> u64 {
+        self.read(CR3)
+    }
+    pub fn rsp(&self) -> u64 {
+        self.read(RSP)
+    }
+    pub fn set_rsp(&mut self, value: u64) {
+        self.write(RSP, value);
+    }
+
+    pub fn flush_tlb(&mut self) {
+        self.write(TLB_CONTROL, 1u8);
+    }
+
+    pub fn resume_hlt(&mut self) {
+        self.advance(1);
+        self.write(INTERRUPT_STATE, self.read(INTERRUPT_STATE) as u32 & !1);
+    }
+
+    pub fn can_inject_irq(&self) -> bool {
+        self.read(RFLAGS) & (1 << 9) != 0
+            && self.read(INTERRUPT_STATE) & 1 == 0
+            && self.read(INTERRUPT_CONTROL) as u32 & V_IRQ == 0
+    }
+
+    pub fn inject_irq(&mut self, vector: u8) {
+        // User-mode IRQ entry under TCG needs the guest's normal interrupt path.
+        let control = self.read(INTERRUPT_CONTROL) as u32;
+        self.write(INTERRUPT_VECTOR, u32::from(vector));
+        self.write(INTERRUPT_CONTROL, control | V_IRQ | V_IGNORE_TPR);
     }
 
     fn read(&self, offset: usize) -> u64 {
