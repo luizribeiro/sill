@@ -14,6 +14,12 @@ impl Serial {
         output(COM1 + 2, 0xc7);
         output(COM1 + 4, 0x03);
     }
+
+    pub fn write_raw(bytes: &[u8]) {
+        for &byte in bytes {
+            transmit(byte);
+        }
+    }
 }
 
 impl fmt::Write for Serial {
