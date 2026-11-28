@@ -42,6 +42,8 @@ Run `nix build .#checks.x86_64-linux.block-read-only` to verify a read-only RAM-
 
 Run `nix build .#checks.x86_64-linux.storage-persistence` to repeat the test with the driver file on ext4 on an emulated QEMU IDE disk. The check verifies the ATA write and flush sequence, then boots a fresh QEMU process and reads the same sector. It also checks neighboring bytes in the image offline.
 
+The opt-in `sill.block.ready` profile holds the Application until the Driver claims the configured RAM-backed attachment. It requires `sill.dual sill.block sill.preempt`. Run `nix build .#checks.x86_64-linux.storage-readiness .#checks.x86_64-linux.storage-readiness-expiry` to check delayed startup, I/O failure after the backend stops, and startup expiry for a mismatched attachment.
+
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. Run the emulated IDE persistence profile separately because it needs the outer PIC.
