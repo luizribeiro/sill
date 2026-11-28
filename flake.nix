@@ -40,6 +40,13 @@
         SILL_GUEST_KERNEL = "${guest}/bzImage";
         SILL_GUEST_INITRD = "${guest}/initramfs.cpio.gz";
       };
+      persistenceGuest = guest.override { persistentStorage = true; };
+      persistenceImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${persistenceGuest}/bzImage";
+          SILL_GUEST_INITRD = "${persistenceGuest}/initramfs.cpio.gz";
+        };
+      };
       shutdownGuest = guest.override { customInit = ./tests/shutdown-init; };
       shutdownImage = bootImage.override {
         guestPaths = {
@@ -99,6 +106,21 @@
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
+        storage-persistence =
+          pkgs.runCommand "sill-storage-persistence"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+              ];
+            }
+            ''
+              python3 ${./tests}/storage-fixture-test.py
+              python3 ${./tests}/ata-trace-test.py
+              python3 ${./tests}/qemu-storage-persistence.py \
+                ${persistenceImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              touch "$out"
+            '';
         pata = pkgs.callPackage ./nix/pata-check.nix { };
         driver-storage = pkgs.runCommandCC "sill-driver-storage" { nativeBuildInputs = [ toolchain ]; } ''
           export CARGO_HOME="$TMPDIR/cargo-home"
