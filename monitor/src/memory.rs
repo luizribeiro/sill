@@ -1,3 +1,5 @@
+use core::ops::Range;
+
 pub const GUEST_BASE: usize = 128 * 1024 * 1024;
 pub const GUEST_SIZE: usize = 256 * 1024 * 1024;
 pub const GUEST_END: usize = GUEST_BASE + GUEST_SIZE;
@@ -19,7 +21,19 @@ pub enum GuestRole {
     Application,
 }
 
+pub struct BootRamLayout {
+    pub low: Range<usize>,
+    pub high: Range<usize>,
+}
+
 impl GuestRole {
+    pub const fn boot_ram_layout(self, storage_mailbox: bool) -> BootRamLayout {
+        BootRamLayout {
+            low: 0..0x9f000,
+            high: 0x100000..self.boot_ram_size(storage_mailbox),
+        }
+    }
+
     pub const fn boot_ram_size(self, storage_mailbox: bool) -> usize {
         if storage_mailbox && matches!(self, Self::Driver) {
             STORAGE_MAILBOX_GPA

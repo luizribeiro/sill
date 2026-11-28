@@ -49,7 +49,8 @@ pub fn load(
             write!(command, " pci=conf1").map_err(|_| "Linux command line overflow")?;
         }
     }
-    let usable_ram = role.boot_ram_size(storage_mailbox);
+    let layout = role.boot_ram_layout(storage_mailbox);
+    let usable_ram = layout.high.end;
     if storage_mailbox {
         write!(command, " sill.block=1").map_err(|_| "Linux command line overflow")?;
     }
@@ -85,9 +86,27 @@ pub fn load(
     write_u32(params, 0x21c, initrd.len() as u32);
     write_u32(params, 0x228, CMDLINE as u32);
     params[E820_COUNT] = 3;
-    e820_entry(params, 0, 0, 0x9f000, 1);
-    e820_entry(params, 1, 0x9f000, 0x61000, 2);
-    e820_entry(params, 2, 0x100000, usable_ram as u64 - 0x100000, 1);
+    e820_entry(
+        params,
+        0,
+        layout.low.start as u64,
+        layout.low.len() as u64,
+        1,
+    );
+    e820_entry(
+        params,
+        1,
+        layout.low.end as u64,
+        (layout.high.start - layout.low.end) as u64,
+        2,
+    );
+    e820_entry(
+        params,
+        2,
+        layout.high.start as u64,
+        layout.high.len() as u64,
+        1,
+    );
     if usable_ram != GUEST_SIZE {
         e820_entry(
             params,

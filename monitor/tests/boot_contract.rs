@@ -130,3 +130,19 @@ fn driver_mailbox_stays_outside_usable_ram_and_the_initramfs() {
     assert_eq!(GuestRole::Application.boot_ram_size(true), GUEST_SIZE);
     assert_eq!(GuestRole::Single.boot_ram_size(true), GUEST_SIZE);
 }
+
+#[test]
+fn boot_ram_ranges_preserve_the_low_hole_and_driver_mailbox() {
+    for role in [GuestRole::Single, GuestRole::Driver, GuestRole::Application] {
+        for mailbox in [false, true] {
+            let layout = role.boot_ram_layout(mailbox);
+            let end = if mailbox && role == GuestRole::Driver {
+                memory::STORAGE_MAILBOX_GPA
+            } else {
+                GUEST_SIZE
+            };
+            assert_eq!(layout.low, 0..0x9f000);
+            assert_eq!(layout.high, 0x100000..end);
+        }
+    }
+}
