@@ -37,3 +37,30 @@ fn loads_header_payload_and_page_aligned_initramfs() {
     assert_eq!(image.entry, KERNEL_ADDRESS);
     assert_eq!(image.initrd, GUEST_SIZE - INITRD_SIZE);
 }
+
+#[test]
+fn rejects_missing_header_and_truncated_kernel() {
+    let kernel = kernel_fixture();
+    assert!(LinuxImage::parse(&kernel[..512], INITRD_SIZE, GUEST_SIZE, 96).is_err());
+    assert_eq!(
+        LinuxImage::parse(&kernel[..kernel.len() - 1], INITRD_SIZE, GUEST_SIZE, 96).unwrap_err(),
+        "truncated Linux protected-mode payload",
+    );
+}
+
+#[test]
+fn rejects_initramfs_overlapping_kernel_decompression_space() {
+    let kernel = kernel_fixture();
+    assert_eq!(
+        LinuxImage::parse(&kernel, INITRD_SIZE, 0x3f_ffff, 96).unwrap_err(),
+        "Linux kernel overlaps initramfs",
+    );
+}
+
+#[test]
+fn rejects_oversized_command_line() {
+    assert_eq!(
+        LinuxImage::parse(&kernel_fixture(), INITRD_SIZE, GUEST_SIZE, 2049).unwrap_err(),
+        "Linux command line exceeds kernel limit",
+    );
+}

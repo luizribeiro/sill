@@ -16,9 +16,15 @@ impl<'a> LinuxImage<'a> {
         kernel: &'a [u8],
         initrd_size: usize,
         ram_size: usize,
-        _command_size: usize,
+        command_size: usize,
     ) -> Result<Self, &'static str> {
-        if kernel.len() < MIN_HEADER_END {
+        if kernel.len() < MIN_HEADER_END
+            || kernel[0x1fe..0x200] != [0x55, 0xaa]
+            || &kernel[0x202..0x206] != b"HdrS"
+            || read::<2>(kernel, 0x206) < 0x020c
+            || read::<2>(kernel, 0x236) & 1 == 0
+            || kernel[0x211] & 1 == 0
+        {
             return Err("expected a modern x86-64 Linux bzImage");
         }
 
@@ -32,17 +38,37 @@ impl<'a> LinuxImage<'a> {
         }
 
         let payload = &kernel[payload_offset..];
+        let declared_size = read::<4>(kernel, 0x1f4) * 16;
+        if declared_size == 0 || payload.len() < declared_size {
+            return Err("truncated Linux protected-mode payload");
+        }
         let entry = if kernel[0x234] == 0 {
             ONE_MIB
         } else {
-            read::<8>(kernel, 0x258)
+            let entry = read::<8>(kernel, 0x258);
+            let alignment = read::<4>(kernel, 0x230);
+            if entry < ONE_MIB || !alignment.is_power_of_two() || entry % alignment != 0 {
+                return Err("invalid Linux preferred load address");
+            }
+            entry
         };
+        let kernel_span = core::cmp::max(payload.len(), read::<4>(kernel, 0x260));
         let initrd_limit = core::cmp::min(ram_size, read::<4>(kernel, 0x22c) + 1);
         let initrd = initrd_limit
             .checked_sub(initrd_size)
             .filter(|_| initrd_size > 0)
             .ok_or("initramfs does not fit in guest RAM")?
             & !(PAGE_SIZE - 1);
+        if entry
+            .checked_add(kernel_span)
+            .is_none_or(|end| end > initrd)
+        {
+            return Err("Linux kernel overlaps initramfs");
+        }
+        if command_size > read::<4>(kernel, 0x238) + 1 {
+            return Err("Linux command line exceeds kernel limit");
+        }
+
         Ok(Self {
             header: &kernel[BOOT_HEADER..header_end],
             payload,
