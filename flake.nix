@@ -118,6 +118,7 @@
           };
         };
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
+      smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
       demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
       demandRetirementImage = capsuleImage "sill-demand-retirement-capsule" ./tests/demand-retirement.S;
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
@@ -241,7 +242,7 @@
         monitor-contracts =
           pkgs.runCommandCC "sill-monitor-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
-              for contract in boot_contract runtime_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract frame_pool_contract; do
+              for contract in boot_contract runtime_contract smp_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract frame_pool_contract; do
                 rustc --edition=2024 --test "${./monitor}/tests/$contract.rs" -o "$contract"
                 "./$contract"
               done
@@ -383,6 +384,10 @@
           "-append"
           "sill.dual sill.demand"
         ];
+        smp = pkgs.runCommand "sill-smp-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-smp-smoke.py ${smpImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+          touch "$out"
+        '';
         preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
