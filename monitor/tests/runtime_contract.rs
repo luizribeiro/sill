@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+#[path = "../src/svm/demand/revocation.rs"]
+mod revocation;
+
 #[path = "../src/svm/io.rs"]
 mod io;
 #[path = "../src/memory.rs"]
