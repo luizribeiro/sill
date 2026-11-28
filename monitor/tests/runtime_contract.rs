@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[path = "../src/svm/console_output.rs"]
+mod console_output;
 #[path = "../src/svm/demand/revocation.rs"]
 mod revocation;
 
