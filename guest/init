@@ -8,12 +8,14 @@ mount -t devtmpfs devtmpfs /dev
 
 role=
 network=
+block=
 virtio_device=4K@0xf0000000:10
 read -r cmdline </proc/cmdline
 for argument in $cmdline; do
   case "$argument" in
     sill.role=*) role=${argument#*=} ;;
     sill.network=*) network=${argument#*=} ;;
+    sill.block=*) block=${argument#*=} ;;
     virtio_mmio.device=*) virtio_device=${argument#*=} ;;
   esac
 done
@@ -24,6 +26,11 @@ case "$role" in
   application) marker=SILL_APPLICATION_USERSPACE_READY ;;
   *) printf 'Invalid Sill guest role: %s\n' "$role" >&2; exec halt -f ;;
 esac
+
+if [ "$block" = 1 ] && [ -n "$role" ]; then
+  printf '\n%s\n' "$marker"
+  exec /storage-smoke "$role"
+fi
 
 if [ "$network" != 1 ] || [ -z "$role" ]; then
   printf '\n%s\n' "$marker"

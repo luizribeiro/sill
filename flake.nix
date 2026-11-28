@@ -32,7 +32,7 @@
         targets = [ target ];
         extensions = [ "rustfmt" ];
       };
-      guest = pkgs.callPackage ./guest/guest.nix { };
+      guest = pkgs.callPackage ./guest/guest.nix { inherit storageService; };
       guestPaths = {
         SILL_GUEST_KERNEL = "${guest}/bzImage";
         SILL_GUEST_INITRD = "${guest}/initramfs.cpio.gz";

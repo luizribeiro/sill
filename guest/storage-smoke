@@ -1,0 +1,53 @@
+#!/bin/busybox sh
+set -eu
+
+expected=/block-expected
+actual=/block-actual
+dd if=/dev/zero of="$expected" bs=512 count=1 status=none
+printf 'Sill storage mailbox smoke sector\n' | dd of="$expected" bs=512 count=1 conv=notrunc status=none
+
+case "$1" in
+  driver)
+    volume=/storage-smoke.raw
+    insmod /modules/sill_storage.ko
+    truncate -s 1048576 "$volume"
+    /bin/sill-storage "$volume" &
+    service=$!
+    for _ in $(seq 60); do
+      kill -0 "$service"
+      dd if="$volume" of="$actual" bs=512 skip=8 count=1 status=none
+      if cmp -s "$expected" "$actual"; then
+        printf '\nSILL_DRIVER_BLOCK_FILE_VERIFIED\n'
+        wait "$service"
+        exit 0
+      fi
+      sleep 1
+    done
+    printf 'Driver volume did not receive sector 8\n' >&2
+    exit 1
+    ;;
+  application)
+    while read -r module; do
+      case "$module" in
+        virtio_mmio.ko) insmod "/modules/$module" device=4K@0xf0001000:11 ;;
+        *) insmod "/modules/$module" ;;
+      esac
+    done < /modules/load
+    for _ in $(seq 60); do
+      if [ -b /dev/vda ]; then
+        break
+      fi
+      sleep 1
+    done
+    test -b /dev/vda
+    dd if="$expected" of=/dev/vda bs=512 seek=8 count=1 conv=fsync status=none
+    dd if=/dev/vda of="$actual" bs=512 skip=8 count=1 iflag=direct status=none
+    cmp "$expected" "$actual"
+    printf '\nSILL_APPLICATION_BLOCK_VERIFIED\n'
+    exec sleep infinity
+    ;;
+  *)
+    printf 'Invalid Sill storage smoke role: %s\n' "$1" >&2
+    exit 1
+    ;;
+esac

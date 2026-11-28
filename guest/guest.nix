@@ -6,6 +6,8 @@
   linuxPackages,
   makeModulesClosure,
   pkgsStatic,
+  callPackage,
+  storageService,
   xz,
   guestKernel ? linuxPackages.kernel,
   staticBusybox ? pkgsStatic.busybox,
@@ -19,10 +21,15 @@ let
       "ne2k-pci"
       "virtio_mmio"
       "virtio_net"
+      "virtio_blk"
     ];
   };
 
+  storageModule = callPackage ./storage-module { kernel = guestKernel; };
+
   buildPayload = ''
+    export SILL_STORAGE_MODULE=${storageModule}/sill_storage.ko
+    export SILL_STORAGE_SERVICE=${storageService}/bin/sill-storage
     bash ./build-payload.sh \
       ${guestKernel}/bzImage \
       ${staticBusybox}/bin/busybox \

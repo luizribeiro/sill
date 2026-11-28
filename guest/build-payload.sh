@@ -21,13 +21,18 @@ else
   install -D -m 0755 "$source_dir/init" "$staging/init"
   install -D -m 0755 "$source_dir/proxy" "$staging/proxy"
   install -D -m 0644 "$source_dir/index.html" "$staging/www/index.html"
+  if [[ -n ${SILL_STORAGE_MODULE:-} ]]; then
+    install -D -m 0644 "$SILL_STORAGE_MODULE" "$staging/modules/sill_storage.ko"
+    install -D -m 0755 "$SILL_STORAGE_SERVICE" "$staging/bin/sill-storage"
+    install -D -m 0755 "$source_dir/storage-smoke" "$staging/storage-smoke"
+  fi
 fi
 install -D -m 0755 "$busybox" "$staging/bin/busybox"
 mkdir -p -- "$output" "$staging/proc" "$staging/dev"
 install -m 0644 "$kernel" "$output/bzImage"
 
 if (( $# >= 4 )); then
-  mkdir -- "$staging/modules"
+  mkdir -p -- "$staging/modules"
   while IFS= read -r module; do
     name=${module##*/}
     case "$name" in
