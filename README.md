@@ -1,6 +1,6 @@
 # Sill
 
-Sill is a bare-metal Rust prototype of an AMD SVM hypervisor. The current prototype runs a single-vCPU Linux guest inside QEMU's TCG emulator. The exact serial marker `SILL_LINUX_USERSPACE_READY` confirms that Linux userspace started.
+Sill is a bare-metal Rust prototype of an AMD SVM hypervisor. Under QEMU's TCG emulator, it boots either a standalone Linux guest or a Linux driver VM and application VM, with one vCPU per guest.
 
 ## Build and check
 
@@ -16,18 +16,26 @@ Build the boot image.
 nix build .#boot-image
 ```
 
-The build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct guest boot, nested Linux boot, and pre-commit linting.
+The build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, booting both VMs, loopback HTTP, monitor contracts, and pre-commit linting.
 
 ```sh
 nix flake check
 ```
 
-Run the QEMU smoke test manually from the development shell.
+Run the single-guest QEMU smoke test manually from the development shell. The exact serial marker `SILL_LINUX_USERSPACE_READY` confirms that Linux userspace started.
 
 ```sh
 python3 tests/qemu-smoke.py result/sill-monitor.bin
 ```
 
+Run the end-to-end HTTP smoke test from the same shell.
+
+```sh
+python3 tests/qemu-http-smoke.py result/sill-monitor.bin
+```
+
+QEMU forwards a host loopback port to its emulated PCI NE2000 NIC. The Linux driver VM accesses the NIC through programmed I/O (PIO) and proxies HTTP to the application VM over a virtio-net link. The test waits for both guests to reach userspace and checks for HTTP 200 with the exact body `SILL_APPLICATION_HTTP_READY` followed by a newline.
+
 ## Project status
 
-The prototype boots a trusted guest with direct access to selected QEMU legacy I/O ports. A Linux driver VM, virtio I/O, and IOMMU-backed physical device assignment are planned milestones. See [PLAN.md](PLAN.md) for the project roadmap.
+The prototype assumes trusted guests, uses cooperative scheduling, and exercises an emulated NIC. Virtio block storage and IOMMU-backed physical device assignment are planned. See [PLAN.md](PLAN.md) for the project roadmap.
