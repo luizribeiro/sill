@@ -15,6 +15,8 @@ nix develop --command python3 tests/qemu-smoke.py result/sill-monitor.bin
 
 The runner prints the serial output and exits successfully when the nested BusyBox Linux guest reaches userspace and emits `SILL_LINUX_USERSPACE_READY`. If software emulation times out on a busy host, append `--timeout 300` to the command.
 
+Append `--timings` to report the intervals from QEMU launch to monitor readiness, guest start, and Linux userspace. These are host observations of serial markers under software emulation.
+
 ## Try two Linux guests
 
 ```sh

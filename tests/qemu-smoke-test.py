@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from qemu_smoke_timings import PHASES, startup_timings
+
 
 RUNNER = Path(__file__).with_name("qemu-smoke.py")
 
@@ -62,6 +64,36 @@ class MarkerTests(unittest.TestCase):
         self.assertIn(b"Saw forbidden serial marker APP_READY", invalid.stderr)
         valid = self.run_smoke(b"NOT_APP_READY\r\nDONE\r\n", *args)
         self.assertEqual(valid.returncode, 0, valid.stderr)
+
+    def test_timings_use_receipt_times_including_shared_batches(self):
+        lines = [(PHASES[0][0], 11.0), (b"Other boot output", 11.5)]
+        lines.extend((marker, 12.0) for marker, _ in PHASES[1:])
+        self.assertEqual(
+            startup_timings(lines, 10.0),
+            dict(zip((phase for _, phase in PHASES), (1.0, 1.0, 0.0), strict=True)),
+        )
+
+    def test_timings_require_all_markers_in_order(self):
+        ready, start, userspace = [marker for marker, _ in PHASES]
+        for lines in [(ready,), (start, ready, userspace), (ready, ready, start, userspace)]:
+            with self.subTest(lines=lines), self.assertRaises(RuntimeError):
+                startup_timings(zip(lines, range(1, len(lines) + 1)), 0)
+
+    def test_timings_only_report_for_the_default_profile_on_success(self):
+        serial = b"\r\n".join(marker for marker, _ in PHASES) + b"\r\n"
+        measured = self.run_smoke(serial, "--timings")
+        self.assertEqual(measured.returncode, 0, measured.stderr)
+        self.assertEqual(len(measured.stderr.splitlines()), 3)
+        for _, name in PHASES:
+            self.assertIn(f"timing {name}=".encode(), measured.stderr)
+        ordinary = self.run_smoke(serial)
+        self.assertEqual(ordinary.returncode, 0, ordinary.stderr)
+        self.assertEqual(ordinary.stderr, b"")
+        self.assertEqual(ordinary.stdout, measured.stdout)
+        for args in [("--expect", "DONE"), ("--", "-append", "sill.dual")]:
+            invalid = self.run_smoke(serial, "--timings", *args)
+            self.assertEqual(invalid.returncode, 2, invalid.stderr)
+            self.assertIn(b"--timings requires the default Linux", invalid.stderr)
 
 
 if __name__ == "__main__":

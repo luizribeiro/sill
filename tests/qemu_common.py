@@ -33,11 +33,17 @@ def stop(qemu):
 
 
 def read_serial_output(qemu):
+    output, _ = read_observed_output(qemu)
+    return output
+
+
+def read_observed_output(qemu):
     output = os.read(qemu.stdout.fileno(), 4096)
+    observed_at = time.monotonic()
     if output:
         sys.stdout.buffer.write(output.replace(b"\r", b""))
         sys.stdout.buffer.flush()
-    return output
+    return output, observed_at
 
 
 def drain_serial_output(qemu):
@@ -46,15 +52,20 @@ def drain_serial_output(qemu):
 
 
 def serial_lines(qemu, deadline):
+    for line, _ in observed_serial_lines(qemu, deadline):
+        yield line
+
+
+def observed_serial_lines(qemu, deadline):
     pending = b""
     with selectors.DefaultSelector() as selector:
         selector.register(qemu.stdout, selectors.EVENT_READ)
         while selector.select(max(0, deadline - time.monotonic())):
-            output = read_serial_output(qemu)
+            output, observed_at = read_observed_output(qemu)
             if not output:
                 break
             *lines, pending = (pending + output).split(b"\n")
-            yield from (line.rstrip(b"\r") for line in lines)
+            yield from ((line.rstrip(b"\r"), observed_at) for line in lines)
             if time.monotonic() >= deadline:
                 break
 
