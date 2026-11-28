@@ -23,76 +23,64 @@ global_asm!(include_str!("boot.S"));
 const KERNEL: &[u8] = include_bytes!(env!("SILL_GUEST_KERNEL"));
 const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 
+struct BootProfile<'a> {
+    roles: &'static [memory::GuestRole],
+    networking: bool,
+    storage_mailbox: bool,
+    storage_read_only: bool,
+    disk_smoke: Option<boot_options::DiskSmoke<'a>>,
+    preemption: bool,
+    demand: bool,
+    storage_ready: bool,
+    smp: bool,
+}
+
 #[unsafe(no_mangle)]
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
     let mut command = [0; 1024];
-    let (
-        roles,
-        networking,
-        storage_mailbox,
-        storage_read_only,
-        disk_smoke,
-        preemption,
-        demand,
-        storage_ready,
-        smp,
-    ) = boot_selection(boot_magic, boot_info, &mut command);
+    let profile = boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
-    let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
-    if demand {
+    let tsc_khz = (profile.roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
+    if profile.demand {
         // SAFETY: Boot selection verified the exclusive App window before any guest runs.
         unsafe { svm::demand::prepare() };
     }
     let mut entries = [0; 2];
-    for (&role, entry) in roles.iter().zip(&mut entries) {
+    for (&role, entry) in profile.roles.iter().zip(&mut entries) {
         *entry = linux::load(
             KERNEL,
             INITRD,
             role,
             tsc_khz,
-            networking,
-            storage_mailbox,
-            storage_read_only,
-            storage_ready,
-            disk_smoke.as_ref(),
-            (demand && role == memory::GuestRole::Application)
+            profile.networking,
+            profile.storage_mailbox,
+            profile.storage_read_only,
+            profile.storage_ready,
+            profile.disk_smoke.as_ref(),
+            (profile.demand && role == memory::GuestRole::Application)
                 .then_some(svm::demand::write as linux::BootWrite),
         )
         .unwrap_or_else(|message| panic!("{message}"));
     }
-    if smp {
+    if profile.smp {
         svm::smp_run::run(entries, tsc_khz.expect("sill.smp requires dual guests"));
     }
     svm::run(
-        roles,
+        profile.roles,
         entries,
         tsc_khz,
-        networking,
-        storage_mailbox,
-        storage_read_only,
-        disk_smoke.is_some(),
-        preemption,
-        demand,
-        storage_ready,
+        profile.networking,
+        profile.storage_mailbox,
+        profile.storage_read_only,
+        profile.disk_smoke.is_some(),
+        profile.preemption,
+        profile.demand,
+        profile.storage_ready,
     )
 }
 
-fn boot_selection(
-    boot_magic: u32,
-    boot_info: u32,
-    command: &mut [u8],
-) -> (
-    &'static [memory::GuestRole],
-    bool,
-    bool,
-    bool,
-    Option<boot_options::DiskSmoke<'_>>,
-    bool,
-    bool,
-    bool,
-    bool,
-) {
+fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootProfile<'_> {
     assert_eq!(
         boot_magic, 0x2badb002,
         "expected Multiboot v1 boot information"
@@ -172,7 +160,7 @@ fn boot_selection(
         };
         let _ = writeln!(Serial, "SILL_BOOT_RAM_VERIFIED");
     }
-    (
+    BootProfile {
         roles,
         networking,
         storage_mailbox,
@@ -182,7 +170,7 @@ fn boot_selection(
         demand,
         storage_ready,
         smp,
-    )
+    }
 }
 
 unsafe fn read_boot_string(address: usize, end: usize, bytes: &mut [u8], object: &str) -> usize {
