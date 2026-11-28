@@ -80,3 +80,9 @@ pub(super) fn retire() {
         let _ = writeln!(Serial, "\nSILL_DEMAND_APPLICATION_RETIRED pages={pages}");
     }
 }
+
+pub(super) fn scrub(revocation: &revocation::Revocation) {
+    if let Some(pages) = frames::scrub(revocation) {
+        let _ = writeln!(Serial, "\nSILL_DEMAND_APPLICATION_SCRUBBED pages={pages}");
+    }
+}

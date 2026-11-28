@@ -6,6 +6,7 @@ use core::{
 };
 
 use super::super::{Aligned, PAGE_SIZE};
+use super::revocation::Revocation;
 pub(super) use pool::{FIRMWARE, RAM};
 use pool::{PAGE_COUNT, Pool};
 
@@ -30,6 +31,15 @@ pub(super) fn resident() -> usize {
 pub(super) fn retire() -> Option<usize> {
     // SAFETY: The monitor owns the pool and has permanently stopped its vCPU.
     unsafe { (*addr_of_mut!(POOL)).retire() }
+}
+
+pub(super) fn scrub(revocation: &Revocation) -> Option<usize> {
+    // SAFETY: The retired prefix is exclusive to this CPU and has no active vCPU or device owner.
+    unsafe {
+        (*addr_of_mut!(POOL)).scrub(*revocation == Revocation::Observed, |frame| {
+            write_bytes(frame as *mut u8, 0, PAGE_SIZE);
+        })
+    }
 }
 
 pub(super) fn map(index: usize, flags: u64) -> Option<(*mut u8, bool)> {

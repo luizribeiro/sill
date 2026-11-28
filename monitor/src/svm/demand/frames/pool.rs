@@ -7,6 +7,7 @@ const ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 const ACCESSED_DIRTY: u64 = (1 << 5) | (1 << 6);
 
 pub(super) const PAGE_COUNT: usize = GUEST_SIZE / PAGE_SIZE;
+const SCRUB_BATCH: usize = 32;
 pub const RAM: u64 = 0b111;
 pub const FIRMWARE: u64 = 0b101;
 
@@ -24,6 +25,7 @@ pub(super) struct Mapping {
 pub(super) struct Pool {
     used: usize,
     retired: bool,
+    scrubbed: usize,
 }
 
 impl Pool {
@@ -31,6 +33,7 @@ impl Pool {
         Self {
             used: 0,
             retired: false,
+            scrubbed: 0,
         }
     }
 
@@ -44,6 +47,18 @@ impl Pool {
         }
         self.retired = true;
         Some(self.used)
+    }
+
+    pub(super) fn scrub(&mut self, confirmed: bool, mut zero: impl FnMut(usize)) -> Option<usize> {
+        if !self.retired || !confirmed || self.scrubbed == self.used {
+            return None;
+        }
+        let end = (self.scrubbed + SCRUB_BATCH).min(self.used);
+        while self.scrubbed < end {
+            zero(frame_address(self.scrubbed).expect("invalid retired frame"));
+            self.scrubbed += 1;
+        }
+        (self.scrubbed == self.used).then_some(self.scrubbed)
     }
 
     pub(super) fn map(&mut self, previous: u64, flags: u64) -> Option<Mapping> {

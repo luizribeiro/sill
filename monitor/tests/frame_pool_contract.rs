@@ -52,4 +52,33 @@ mod pool {
         assert_eq!(pool.map(0, RAM), None);
         assert_eq!(pool.used, 2);
     }
+
+    #[test]
+    fn scrubs_the_retired_prefix_after_confirmation_in_bounded_steps() {
+        let pages = 2 * SCRUB_BATCH + 1;
+        let mut bytes = vec![0xa5; (pages + 1) * PAGE_SIZE];
+        let mut pool = Pool::new();
+        for _ in 0..pages {
+            pool.map(0, RAM).unwrap();
+        }
+        assert_eq!(pool.scrub(true, |_| panic!("live frame scrub")), None);
+        assert_eq!(pool.retire(), Some(pages));
+        assert_eq!(pool.scrub(false, |_| panic!("unconfirmed scrub")), None);
+
+        let mut scrub = |pool: &mut Pool| {
+            pool.scrub(true, |frame| {
+                let start = frame - APP_BASE;
+                bytes[start..start + PAGE_SIZE].fill(0);
+            })
+        };
+        assert_eq!(scrub(&mut pool), None);
+        assert_eq!(pool.scrubbed, SCRUB_BATCH);
+        assert_eq!(scrub(&mut pool), None);
+        assert_eq!(pool.scrubbed, 2 * SCRUB_BATCH);
+        assert_eq!(scrub(&mut pool), Some(pages));
+        assert_eq!(pool.scrub(true, |_| panic!("duplicate scrub")), None);
+        assert_eq!(pool.map(0, RAM), None);
+        assert!(bytes[..pages * PAGE_SIZE].iter().all(|&byte| byte == 0));
+        assert!(bytes[pages * PAGE_SIZE..].iter().all(|&byte| byte == 0xa5));
+    }
 }

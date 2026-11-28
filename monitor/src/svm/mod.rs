@@ -159,6 +159,9 @@ pub fn run(
             if !runnable(role, &stopped, lifecycle.as_ref()) {
                 continue;
             }
+            if demand_application && role == GuestRole::Driver {
+                demand::scrub(&revocation);
+            }
             if role == GuestRole::Application
                 && let Some(gate) = &startup
             {
