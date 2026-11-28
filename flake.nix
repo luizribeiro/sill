@@ -73,6 +73,13 @@
       );
 
       checks.${system} = {
+        pata = pkgs.callPackage ./nix/pata-check.nix { };
+        driver-storage = pkgs.runCommandCC "sill-driver-storage" { nativeBuildInputs = [ toolchain ]; } ''
+          export CARGO_HOME="$TMPDIR/cargo-home"
+          export CARGO_TARGET_DIR="$TMPDIR/cargo-target"
+          cargo test --offline --locked --manifest-path ${./driver/storage}/Cargo.toml
+          touch "$out"
+        '';
         pre-commit = hooks;
         serial-markers = pkgs.runCommand "sill-serial-markers" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-smoke-test.py
@@ -81,7 +88,7 @@
         monitor-contracts =
           pkgs.runCommandCC "sill-monitor-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
-              for contract in boot_contract runtime_contract virtio_contract; do
+              for contract in boot_contract runtime_contract virtio_contract block_request_contract; do
                 rustc --edition=2024 --test "${./monitor}/tests/$contract.rs" -o "$contract"
                 "./$contract"
               done
