@@ -98,6 +98,7 @@
       checks.${system} = {
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
+        guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         pata = pkgs.callPackage ./nix/pata-check.nix { };
         driver-storage = pkgs.runCommandCC "sill-driver-storage" { nativeBuildInputs = [ toolchain ]; } ''
           export CARGO_HOME="$TMPDIR/cargo-home"
