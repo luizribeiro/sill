@@ -306,6 +306,11 @@
           "-append"
           "sill.dual"
         ];
+        sparse-boot = pkgs.runCommand "sill-sparse-boot" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/sparse-boot-test.py
+          python3 ${./tests}/qemu-sparse-smoke.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+          touch "$out"
+        '';
         block = qemuCheck "sill-block-smoke" "${bootImage}/sill-monitor.bin" [
           "--expect"
           "SILL_DRIVER_BLOCK_FILE_VERIFIED"

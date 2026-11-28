@@ -45,10 +45,8 @@ def drain_serial_output(qemu):
         pass
 
 
-def wait_for_markers(qemu, markers, deadline, ordered=False):
+def serial_lines(qemu, deadline):
     pending = b""
-    missing = [marker.encode() for marker in markers]
-
     with selectors.DefaultSelector() as selector:
         selector.register(qemu.stdout, selectors.EVENT_READ)
         while selector.select(max(0, deadline - time.monotonic())):
@@ -56,17 +54,21 @@ def wait_for_markers(qemu, markers, deadline, ordered=False):
             if not output:
                 break
             *lines, pending = (pending + output).split(b"\n")
-            lines = [line.rstrip(b"\r") for line in lines]
-            if ordered:
-                for line in lines:
-                    if missing and line == missing[0]:
-                        missing.pop(0)
-            else:
-                missing = [marker for marker in missing if marker not in lines]
-            if not missing:
-                return
+            yield from (line.rstrip(b"\r") for line in lines)
             if time.monotonic() >= deadline:
                 break
+
+
+def wait_for_markers(qemu, markers, deadline, ordered=False):
+    missing = [marker.encode() for marker in markers]
+    for line in serial_lines(qemu, deadline):
+        if ordered:
+            if missing and line == missing[0]:
+                missing.pop(0)
+        else:
+            missing = [marker for marker in missing if marker != line]
+        if not missing:
+            return
 
     status = qemu.poll()
     detail = f"QEMU exited with status {status}" if status is not None else "serial check timed out"
