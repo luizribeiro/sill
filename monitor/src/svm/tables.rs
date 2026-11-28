@@ -1,6 +1,6 @@
 use core::ptr::{addr_of, addr_of_mut, write_volatile};
 
-use crate::memory;
+use crate::memory::{self, GuestRam, GuestRole};
 
 use super::{Aligned, PAGE_SIZE};
 
@@ -18,11 +18,28 @@ const GUEST_MSRS: &[u32] = &[
     0xc0000100, 0xc0000101, 0xc0000102,
 ];
 
-static mut IOPM: Aligned<[u8; 3 * PAGE_SIZE]> = Aligned([0; 3 * PAGE_SIZE]);
+static mut IOPM: [Aligned<[u8; 3 * PAGE_SIZE]>; 2] =
+    [Aligned([0; 3 * PAGE_SIZE]), Aligned([0; 3 * PAGE_SIZE])];
 static mut MSRPM: Aligned<[u8; 2 * PAGE_SIZE]> = Aligned([0; 2 * PAGE_SIZE]);
-static mut NPT_ROOT: Aligned<[u64; 512]> = Aligned([0; 512]);
-static mut NPT_PDPT: Aligned<[u64; 512]> = Aligned([0; 512]);
-static mut NPT_PD: Aligned<[u64; 512]> = Aligned([0; 512]);
+#[repr(C)]
+struct NestedTables {
+    root: [u64; 512],
+    pdpt: [u64; 512],
+    pd: [u64; 512],
+}
+
+impl NestedTables {
+    const fn zero() -> Self {
+        Self {
+            root: [0; 512],
+            pdpt: [0; 512],
+            pd: [0; 512],
+        }
+    }
+}
+
+static mut NPT: [Aligned<NestedTables>; 2] =
+    [Aligned(NestedTables::zero()), Aligned(NestedTables::zero())];
 
 pub struct TableAddresses {
     pub io: u64,
@@ -30,14 +47,22 @@ pub struct TableAddresses {
     pub nested: u64,
 }
 
-pub fn initialize() -> TableAddresses {
+pub fn initialize_permissions(virtual_legacy: bool, driver_ports: Option<(u16, u16)>) {
     // SAFETY: These statics belong to the monitor's single CPU before the guest starts.
     unsafe {
-        let io = &mut *addr_of_mut!(IOPM.0);
-        io.fill(0xff);
-        for &(first, last) in DEVICE_PORTS {
-            for port in usize::from(first)..=usize::from(last) {
-                io[port / 8] &= !(1 << (port % 8));
+        for slot in 0..2 {
+            let io = &mut *addr_of_mut!(IOPM[slot].0);
+            io.fill(0xff);
+            for &(first, last) in DEVICE_PORTS {
+                if virtual_legacy && matches!(first, 0x20 | 0xa0 | 0x3f8) {
+                    continue;
+                }
+                set_ports(io, (first, last), true);
+            }
+            if slot == GuestRole::Driver.slot()
+                && let Some((first, last)) = driver_ports
+            {
+                set_ports(io, (first, last), true);
             }
         }
 
@@ -51,15 +76,38 @@ pub fn initialize() -> TableAddresses {
             } as usize;
             msrs[bit / 8] &= !(3 << (bit % 8));
         }
-
-        write_volatile(addr_of_mut!(NPT_ROOT.0[0]), addr_of!(NPT_PDPT) as u64 | 7);
-        write_volatile(addr_of_mut!(NPT_PDPT.0[0]), addr_of!(NPT_PD) as u64 | 7);
-        let map = &mut *addr_of_mut!(NPT_PD.0);
-        *map = memory::guest_page_directory();
     }
+}
+
+pub fn set_driver_ports(ports: (u16, u16), enabled: bool) {
+    // SAFETY: The driver vCPU is stopped while its trapped PCI command is handled.
+    let io = unsafe { &mut *addr_of_mut!(IOPM[GuestRole::Driver.slot()].0) };
+    set_ports(io, ports, enabled);
+}
+
+fn set_ports(io: &mut [u8], (first, last): (u16, u16), enabled: bool) {
+    for port in usize::from(first)..=usize::from(last) {
+        let mask = 1 << (port % 8);
+        if enabled {
+            io[port / 8] &= !mask;
+        } else {
+            io[port / 8] |= mask;
+        }
+    }
+}
+
+pub fn initialize_guest(role: GuestRole) -> TableAddresses {
+    // SAFETY: Each role uses a fixed monitor-owned slot with distinct NPT pages.
+    let nested = unsafe {
+        let tables = &mut *addr_of_mut!(NPT[role.slot()].0);
+        write_volatile(tables.root.as_mut_ptr(), tables.pdpt.as_ptr() as u64 | 7);
+        write_volatile(tables.pdpt.as_mut_ptr(), tables.pd.as_ptr() as u64 | 7);
+        tables.pd = memory::guest_page_directory(GuestRam::for_role(role));
+        tables.root.as_ptr() as u64
+    };
     TableAddresses {
-        io: addr_of!(IOPM) as u64,
+        io: unsafe { addr_of!(IOPM[role.slot()]) as u64 },
         msrs: addr_of!(MSRPM) as u64,
-        nested: addr_of!(NPT_ROOT) as u64,
+        nested,
     }
 }
