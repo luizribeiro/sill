@@ -15,6 +15,8 @@ pub(in crate::virtio) struct Chain {
     pub(in crate::virtio) head: u16,
     pub(in crate::virtio) len: usize,
     spans: [Span; MAX_QUEUE_SIZE as usize],
+    writable: u64,
+    write_len: usize,
     count: usize,
 }
 
@@ -24,12 +26,14 @@ impl Chain {
         ring: Ring,
         size: usize,
         head: u16,
-        writable: bool,
+        direction: Option<bool>,
     ) -> Result<Self, Error> {
         let mut chain = Self {
             head,
             len: 0,
             spans: [Span::default(); MAX_QUEUE_SIZE as usize],
+            writable: 0,
+            write_len: 0,
             count: 0,
         };
         let mut index = head as usize;
@@ -40,9 +44,11 @@ impl Chain {
             let address = u64::from_le_bytes(read(ram, descriptor)?);
             let len = u32::from_le_bytes(read(ram, descriptor + 8)?) as usize;
             let flags = u16::from_le_bytes(read(ram, descriptor + 12)?);
+            let writable = flags & WRITE != 0;
             let span = Span::checked(address, len, ram.len())?;
             if flags & !(NEXT | WRITE) != 0
-                || (flags & WRITE != 0) != writable
+                || direction.is_some_and(|expected| expected != writable)
+                || (!writable && chain.writable != 0)
                 || [ring.descriptor, ring.available, ring.used]
                     .iter()
                     .any(|&metadata| span.overlaps(metadata))
@@ -51,6 +57,10 @@ impl Chain {
             }
             chain.len = chain.len.checked_add(len).ok_or(Error::Descriptor)?;
             chain.spans[chain.count] = span;
+            if writable {
+                chain.writable |= 1 << chain.count;
+                chain.write_len += len;
+            }
             chain.count += 1;
             if flags & NEXT == 0 {
                 return Ok(chain);
@@ -66,8 +76,8 @@ impl Chain {
         offset: usize,
         mut data: &mut [u8],
     ) -> Result<(), Error> {
-        self.check_size(offset, data.len())?;
-        for chunk in self.chunks(offset, data.len()) {
+        self.check_size(false, offset, data.len())?;
+        for chunk in self.chunks(false, offset, data.len()) {
             let (destination, remaining) = data.split_at_mut(chunk.len());
             destination.copy_from_slice(&ram[chunk]);
             data = remaining;
@@ -81,8 +91,8 @@ impl Chain {
         mut data: &[u8],
         offset: usize,
     ) -> Result<(), Error> {
-        self.check_size(offset, data.len())?;
-        for chunk in self.chunks(offset, data.len()) {
+        self.check_size(true, offset, data.len())?;
+        for chunk in self.chunks(true, offset, data.len()) {
             let (source, remaining) = data.split_at(chunk.len());
             ram[chunk].copy_from_slice(source);
             data = remaining;
@@ -90,8 +100,12 @@ impl Chain {
         Ok(())
     }
 
-    fn check_size(&self, offset: usize, length: usize) -> Result<(), Error> {
-        let capacity = self.len;
+    fn check_size(&self, writable: bool, offset: usize, length: usize) -> Result<(), Error> {
+        let capacity = if writable {
+            self.write_len
+        } else {
+            self.len - self.write_len
+        };
         if offset.checked_add(length).is_none_or(|end| end > capacity) {
             return Err(Error::Descriptor);
         }
@@ -100,16 +114,23 @@ impl Chain {
 
     fn chunks(
         &self,
+        writable: bool,
         mut offset: usize,
         mut remaining: usize,
     ) -> impl Iterator<Item = Range<usize>> + '_ {
-        self.spans[..self.count].iter().filter_map(move |span| {
-            let skip = offset.min(span.len());
-            offset -= skip;
-            let len = (span.len() - skip).min(remaining);
-            remaining -= len;
-            let start = span.start + skip;
-            (len != 0).then_some(start..start + len)
-        })
+        self.spans[..self.count]
+            .iter()
+            .enumerate()
+            .filter_map(move |(index, span)| {
+                if (self.writable & (1 << index) != 0) != writable {
+                    return None;
+                }
+                let skip = offset.min(span.len());
+                offset -= skip;
+                let len = (span.len() - skip).min(remaining);
+                remaining -= len;
+                let start = span.start + skip;
+                (len != 0).then_some(start..start + len)
+            })
     }
 }

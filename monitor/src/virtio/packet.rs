@@ -5,7 +5,7 @@ impl Net {
         if !self.active() {
             return Ok(None);
         }
-        let Some(chain) = self.accept(self.queues[TX].next_chain(ram, false))? else {
+        let Some(chain) = self.accept(self.queues[TX].next_chain(ram, Some(false)))? else {
             return Ok(None);
         };
         let Some(size) = chain.len.checked_sub(HEADER_SIZE) else {
@@ -30,7 +30,7 @@ impl Net {
         if !self.active() {
             return Ok(false);
         }
-        let Some(chain) = self.accept(self.queues[RX].next_chain(ram, true))? else {
+        let Some(chain) = self.accept(self.queues[RX].next_chain(ram, Some(true)))? else {
             return Ok(false);
         };
         let len = HEADER_SIZE + packet.len();

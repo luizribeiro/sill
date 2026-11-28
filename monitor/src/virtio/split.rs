@@ -32,7 +32,11 @@ impl Queue {
         self.next = 0;
     }
 
-    pub(super) fn next_chain(&self, ram: &[u8], writable: bool) -> Result<Option<Chain>, Error> {
+    pub(super) fn next_chain(
+        &self,
+        ram: &[u8],
+        writable: Option<bool>,
+    ) -> Result<Option<Chain>, Error> {
         if !self.ready {
             return Ok(None);
         }
