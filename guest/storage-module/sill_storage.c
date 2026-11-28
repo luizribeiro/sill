@@ -1,6 +1,6 @@
+#include <asm/e820/api.h>
 #include <linux/fs.h>
 #include <linux/ioport.h>
-#include <linux/limits.h>
 #include <linux/miscdevice.h>
 #include <linux/mm.h>
 #include <linux/module.h>
@@ -34,17 +34,28 @@ static struct miscdevice sill_storage = {
 	.mode = 0600,
 };
 
-static int match_mailbox_region(struct resource *resource, void *data)
+static bool mailbox_is_reserved(void)
 {
-	return resource->start == MAILBOX_BASE && resource->end == MAILBOX_END - 1;
+	u64 address;
+
+	/* Reserved E820 ranges need not appear in iomem without PCI initialization. */
+	if (e820__mapped_any(MAILBOX_BASE, MAILBOX_END, E820_TYPE_RAM) ||
+	    e820__mapped_any(MAILBOX_BASE - 1, MAILBOX_BASE, E820_TYPE_RESERVED) ||
+	    e820__mapped_any(MAILBOX_END, MAILBOX_END + 1, E820_TYPE_RESERVED))
+		return false;
+
+	for (address = MAILBOX_BASE; address < MAILBOX_END; address++) {
+		if (!e820__mapped_any(address, address + 1, E820_TYPE_RESERVED))
+			return false;
+	}
+	return true;
 }
 
 static int __init sill_storage_init(void)
 {
 	int error;
 
-	if (walk_iomem_res_desc(IORES_DESC_RESERVED, IORESOURCE_MEM, 0, ULLONG_MAX,
-				NULL, match_mailbox_region) != 1 ||
+	if (!mailbox_is_reserved() ||
 	    !request_mem_region(MAILBOX_BASE, MAILBOX_SIZE, sill_storage.name))
 		return -ENODEV;
 
