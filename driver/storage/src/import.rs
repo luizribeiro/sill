@@ -109,14 +109,3 @@ impl Drop for Stage {
         let _ = fs::remove_file(&self.0);
     }
 }
-
-#[cfg(test)]
-#[test]
-fn drops_the_owned_staging_entry() {
-    let (stage, file) = Stage::create(&std::env::temp_dir()).unwrap();
-    let path = stage.0.clone();
-    assert!(file.metadata().unwrap().is_file());
-    assert!(path.exists());
-    drop(stage);
-    assert!(!path.exists());
-}

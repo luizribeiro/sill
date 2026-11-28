@@ -8,6 +8,8 @@ use std::{
 
 #[path = "../src/image.rs"]
 mod image;
+#[path = "volume/import.rs"]
+mod import;
 #[path = "../src/mailbox/operation.rs"]
 mod mailbox_operation;
 #[path = "volume/operation.rs"]
