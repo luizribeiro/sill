@@ -2,6 +2,7 @@ use core::ptr::{read_volatile, write_volatile};
 
 use super::io::IoExit;
 
+#[path = "vmcb/setup.rs"]
 mod setup;
 
 const STATE: usize = 0x400;
