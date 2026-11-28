@@ -172,6 +172,7 @@
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";
+        frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
         storage-persistence =
           pkgs.runCommand "sill-storage-persistence"

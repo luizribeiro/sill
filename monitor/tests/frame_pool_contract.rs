@@ -24,4 +24,19 @@ mod pool {
         assert_eq!(repeated.entry, leaves[6]);
         assert_eq!(pool.resident(), 3);
     }
+
+    #[test]
+    fn refuses_exhaustion_and_rejects_unissued_or_incompatible_leaves() {
+        let mut pool = Pool {
+            used: PAGE_COUNT - 1,
+        };
+        let last = frame_address(PAGE_COUNT - 1).unwrap() as u64 | FIRMWARE;
+        assert_eq!(pool.map(last, FIRMWARE), None);
+        assert_eq!(pool.map(0, FIRMWARE).unwrap().entry, last);
+        assert_eq!(pool.map(0, RAM), None);
+        assert_eq!(pool.map(last, RAM), None);
+        assert_eq!(pool.map(last | (1 << 63), FIRMWARE), None);
+        assert_eq!(pool.map(last, FIRMWARE).unwrap().entry, last);
+        assert_eq!(pool.resident(), PAGE_COUNT);
+    }
 }
