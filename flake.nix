@@ -57,6 +57,16 @@
           python3 ${./tests}/qemu-smoke.py ${image} ${pkgs.qemu}/bin/qemu-system-x86_64 ${pkgs.lib.escapeShellArgs extraArgs}
           touch "$out"
         '';
+      rustProof =
+        name: proof:
+        pkgs.runCommandCC name { nativeBuildInputs = [ kani ]; } ''
+          cp -r ${./monitor} monitor
+          chmod -R u+w monitor
+          cd monitor
+          export RUSTFLAGS='--edition=2024 --check-cfg=cfg(test)'
+          kani --output-format terse "proofs/${proof}.rs"
+          touch "$out"
+        '';
       hooks = import ./nix/git-hooks.nix {
         inherit toolchain;
         inherit (git-hooks.lib.${system}) run;
@@ -86,16 +96,8 @@
       );
 
       checks.${system} = {
-        guest-buffer-proof =
-          pkgs.runCommandCC "sill-guest-buffer-proof" { nativeBuildInputs = [ kani ]; }
-            ''
-              cp -r ${./monitor} monitor
-              chmod -R u+w monitor
-              cd monitor
-              export RUSTFLAGS='--edition=2024 --check-cfg=cfg(test)'
-              kani --output-format terse proofs/dma.rs
-              touch "$out"
-            '';
+        guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
+        block-request-proof = rustProof "sill-block-request-proof" "block_request";
         pata = pkgs.callPackage ./nix/pata-check.nix { };
         driver-storage = pkgs.runCommandCC "sill-driver-storage" { nativeBuildInputs = [ toolchain ]; } ''
           export CARGO_HOME="$TMPDIR/cargo-home"
