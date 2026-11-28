@@ -1,4 +1,5 @@
 mod request;
+mod response;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -22,6 +23,8 @@ pub struct Mailbox<'a> {
 pub enum Poll {
     Idle,
     Pending,
+    Read(usize),
+    Ack,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -30,6 +33,7 @@ pub enum Error {
     InvalidRequest,
     TicketExhausted,
     UnexpectedState(u32),
+    MalformedResponse,
 }
 
 impl<'a> Mailbox<'a> {
@@ -64,14 +68,6 @@ impl<'a> Mailbox<'a> {
         self.pending = Some(header);
         self.publish(REQUEST);
         Ok(())
-    }
-
-    pub fn poll(&mut self, _read_data: &mut [u8]) -> Result<Poll, Error> {
-        match (self.state(), self.pending) {
-            (IDLE, None) => Ok(Poll::Idle),
-            (REQUEST, Some(_)) => Ok(Poll::Pending),
-            (state, _) => Err(Error::UnexpectedState(state)),
-        }
     }
 
     fn state(&self) -> u32 {

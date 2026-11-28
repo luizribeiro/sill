@@ -11,6 +11,12 @@ fn published_header(shared: &MailboxMemory) -> Header {
     shared.header()
 }
 
+fn respond(shared: &MailboxMemory, status: u32, data: &[u8]) {
+    shared.write_payload(data);
+    shared.status.store(status.to_le(), Ordering::Relaxed);
+    shared.state.store(RESPONSE.to_le(), Ordering::Release);
+}
+
 fn read_sector(offset: u64) -> Request {
     Request::Read {
         offset,

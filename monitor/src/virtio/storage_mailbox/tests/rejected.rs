@@ -43,3 +43,26 @@ fn rejects_malformed_requests_before_publication() {
     transport.submit(read_sector(0), None).unwrap();
     assert_eq!(published_header(&shared).ticket, 1);
 }
+
+#[test]
+fn rejects_corrupt_response_geometry_or_status_without_copying() {
+    let shared = MailboxMemory::new();
+    let mut transport = Mailbox::new(&shared);
+    let mut output = [0xaa; DATA_LEN];
+    transport.submit(read_sector(0), None).unwrap();
+    let header = published_header(&shared);
+    shared.write_header(Header {
+        len: DATA_LEN as u32 - 1,
+        ..header
+    });
+    respond(&shared, 0, &[0x33; DATA_LEN]);
+    assert_eq!(transport.poll(&mut output), Err(Error::MalformedResponse));
+    assert_eq!(output, [0xaa; DATA_LEN]);
+    assert_eq!(transport.poll(&mut []), Ok(Poll::Idle));
+
+    transport.submit(read_sector(0), None).unwrap();
+    respond(&shared, 17, &[0x33; DATA_LEN]);
+    assert_eq!(transport.poll(&mut output), Err(Error::MalformedResponse));
+    assert_eq!(output, [0xaa; DATA_LEN]);
+    assert_eq!(transport.poll(&mut []), Ok(Poll::Idle));
+}
