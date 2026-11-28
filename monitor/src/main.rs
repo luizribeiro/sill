@@ -23,18 +23,18 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 #[unsafe(no_mangle)]
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
-    let (roles, networking) = boot_selection(boot_magic, boot_info);
+    let (roles, networking, storage_mailbox) = boot_selection(boot_magic, boot_info);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
     let mut entries = [0; 2];
     for (&role, entry) in roles.iter().zip(&mut entries) {
-        *entry = linux::load(KERNEL, INITRD, role, tsc_khz, networking)
+        *entry = linux::load(KERNEL, INITRD, role, tsc_khz, networking, storage_mailbox)
             .unwrap_or_else(|message| panic!("{message}"));
     }
     svm::run(roles, entries, tsc_khz, networking)
 }
 
-fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRole], bool) {
+fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRole], bool, bool) {
     assert_eq!(
         boot_magic, 0x2badb002,
         "expected Multiboot v1 boot information"
@@ -54,19 +54,23 @@ fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRo
             &mut command,
         )
     };
-    let roles = boot_options::roles(&command[..length]);
+    let arguments = &command[..length];
+    let roles = boot_options::roles(arguments);
     assert!(
         physical_end >= boot_options::guest_ram_end(roles) as u64,
         "insufficient guest RAM"
     );
-    let networking = command[..length]
-        .split(|byte| byte.is_ascii_whitespace())
-        .any(|part| part == b"sill.net");
+    let networking = boot_options::has_argument(arguments, b"sill.net");
     assert!(
         !networking || roles.len() == 2,
         "sill.net requires sill.dual"
     );
-    (roles, networking)
+    let storage_mailbox = boot_options::has_argument(arguments, b"sill.mailbox");
+    assert!(
+        !storage_mailbox || roles.len() == 2,
+        "sill.mailbox requires sill.dual"
+    );
+    (roles, networking, storage_mailbox)
 }
 
 fn read_boot_command(address: usize, end: usize, command: &mut [u8]) -> usize {

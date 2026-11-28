@@ -1,14 +1,17 @@
 use crate::memory::{DUAL_GUEST_END, GUEST_END, GuestRole};
 
 pub fn roles(arguments: &[u8]) -> &'static [GuestRole] {
-    if arguments
-        .split(|byte| byte.is_ascii_whitespace())
-        .any(|argument| argument == b"sill.dual")
-    {
+    if has_argument(arguments, b"sill.dual") {
         &[GuestRole::Driver, GuestRole::Application]
     } else {
         &[GuestRole::Single]
     }
+}
+
+pub fn has_argument(arguments: &[u8], name: &[u8]) -> bool {
+    arguments
+        .split(|byte| byte.is_ascii_whitespace())
+        .any(|argument| argument == name)
 }
 
 pub fn guest_ram_end(roles: &[GuestRole]) -> usize {

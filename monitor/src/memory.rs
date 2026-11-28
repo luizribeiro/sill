@@ -2,6 +2,8 @@ pub const GUEST_BASE: usize = 128 * 1024 * 1024;
 pub const GUEST_SIZE: usize = 256 * 1024 * 1024;
 pub const GUEST_END: usize = GUEST_BASE + GUEST_SIZE;
 pub const DUAL_GUEST_END: usize = GUEST_END + GUEST_SIZE;
+pub const STORAGE_MAILBOX_SIZE: usize = 0x11000;
+pub const STORAGE_MAILBOX_GPA: usize = GUEST_SIZE - STORAGE_MAILBOX_SIZE;
 
 pub const HUGE_PAGE_SIZE: usize = 2 * 1024 * 1024;
 
@@ -18,6 +20,14 @@ pub enum GuestRole {
 }
 
 impl GuestRole {
+    pub const fn boot_ram_size(self, storage_mailbox: bool) -> usize {
+        if storage_mailbox && matches!(self, Self::Driver) {
+            STORAGE_MAILBOX_GPA
+        } else {
+            GUEST_SIZE
+        }
+    }
+
     pub const fn slot(self) -> usize {
         match self {
             Self::Single | Self::Driver => 0,

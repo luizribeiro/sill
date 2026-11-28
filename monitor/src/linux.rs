@@ -20,6 +20,7 @@ pub fn load(
     role: GuestRole,
     tsc_khz: Option<u64>,
     networking: bool,
+    storage_mailbox: bool,
 ) -> Result<u64, &'static str> {
     let role_option = match role {
         GuestRole::Single => "",
@@ -43,7 +44,12 @@ pub fn load(
             write!(command, " pci=conf1").map_err(|_| "Linux command line overflow")?;
         }
     }
-    let image = image::LinuxImage::parse(kernel, initrd.len(), GUEST_SIZE, command.len + 1)?;
+    let usable_ram = role.boot_ram_size(storage_mailbox);
+    if usable_ram != GUEST_SIZE {
+        write!(command, " sill.storage_mailbox={usable_ram:#x}")
+            .map_err(|_| "Linux command line overflow")?;
+    }
+    let image = image::LinuxImage::parse(kernel, initrd.len(), usable_ram, command.len + 1)?;
     // SAFETY: This range is reserved for the guest in the monitor's linker layout.
     let ram =
         unsafe { slice::from_raw_parts_mut(GuestRam::for_role(role).base as *mut u8, GUEST_SIZE) };
@@ -62,7 +68,17 @@ pub fn load(
     params[E820_COUNT] = 3;
     e820_entry(params, 0, 0, 0x9f000, 1);
     e820_entry(params, 1, 0x9f000, 0x61000, 2);
-    e820_entry(params, 2, 0x100000, GUEST_SIZE as u64 - 0x100000, 1);
+    e820_entry(params, 2, 0x100000, usable_ram as u64 - 0x100000, 1);
+    if usable_ram != GUEST_SIZE {
+        e820_entry(
+            params,
+            3,
+            usable_ram as u64,
+            (GUEST_SIZE - usable_ram) as u64,
+            2,
+        );
+        params[E820_COUNT] += 1;
+    }
 
     copy_to(ram, GDT + 16, &0x00cf9b000000ffffu64.to_le_bytes());
     copy_to(ram, GDT + 24, &0x00cf93000000ffffu64.to_le_bytes());
@@ -70,14 +86,14 @@ pub fn load(
 }
 
 struct CommandLine {
-    bytes: [u8; 256],
+    bytes: [u8; 512],
     len: usize,
 }
 
 impl CommandLine {
     const fn new() -> Self {
         Self {
-            bytes: [0; 256],
+            bytes: [0; 512],
             len: 0,
         }
     }

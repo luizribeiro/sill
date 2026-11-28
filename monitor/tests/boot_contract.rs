@@ -107,3 +107,26 @@ fn boot_options_preserve_single_and_require_extra_ram_for_dual() {
     assert_eq!(roles, &[GuestRole::Driver, GuestRole::Application]);
     assert_eq!(boot_options::guest_ram_end(roles), DUAL_GUEST_END);
 }
+
+#[test]
+fn driver_mailbox_stays_outside_usable_ram_and_the_initramfs() {
+    use memory::{STORAGE_MAILBOX_GPA, STORAGE_MAILBOX_SIZE};
+    let kernel = kernel_fixture();
+    let usable = GuestRole::Driver.boot_ram_size(true);
+    let image = LinuxImage::parse(&kernel, INITRD_SIZE, usable, 96).unwrap();
+    assert!(boot_options::has_argument(
+        b"sill.dual sill.mailbox",
+        b"sill.mailbox"
+    ));
+    assert!(!boot_options::has_argument(
+        b"sill.mailbox=off",
+        b"sill.mailbox"
+    ));
+    assert_eq!(usable, 0x0ffef000);
+    assert_eq!(usable + STORAGE_MAILBOX_SIZE, GUEST_SIZE);
+    assert_eq!(usable, STORAGE_MAILBOX_GPA);
+    assert_eq!(image.initrd + INITRD_SIZE, usable);
+    assert_eq!(GuestRole::Driver.boot_ram_size(false), GUEST_SIZE);
+    assert_eq!(GuestRole::Application.boot_ram_size(true), GUEST_SIZE);
+    assert_eq!(GuestRole::Single.boot_ram_size(true), GUEST_SIZE);
+}
