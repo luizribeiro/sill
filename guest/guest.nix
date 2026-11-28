@@ -12,6 +12,7 @@
   guestKernel ? linuxPackages.kernel,
   staticBusybox ? pkgsStatic.busybox,
   customInit ? null,
+  controlTool ? null,
   persistentStorage ? false,
 }:
 
@@ -42,6 +43,7 @@ let
   buildPayload = ''
     export SILL_STORAGE_MODULE=${storageModule}/sill_storage.ko
     export SILL_STORAGE_SERVICE=${storageService}/bin/sill-storage
+    ${if controlTool == null then "" else "export SILL_CONTROL_TOOL=${controlTool}/bin/sillctl"}
     ${if persistentStorage then "export SILL_PATA_MODULES=${pataModules}" else ""}
     bash ./build-payload.sh \
       ${guestKernel}/bzImage \

@@ -21,6 +21,9 @@ else
   install -D -m 0755 "$source_dir/init" "$staging/init"
   install -D -m 0755 "$source_dir/proxy" "$staging/proxy"
   install -D -m 0644 "$source_dir/index.html" "$staging/www/index.html"
+  if [[ -n ${SILL_CONTROL_TOOL:-} ]]; then
+    install -D -m 0755 "$SILL_CONTROL_TOOL" "$staging/bin/sillctl"
+  fi
   if [[ -n ${SILL_STORAGE_MODULE:-} ]]; then
     install -D -m 0644 "$SILL_STORAGE_MODULE" "$staging/modules/sill_storage.ko"
     install -D -m 0755 "$SILL_STORAGE_SERVICE" "$staging/bin/sill-storage"

@@ -40,6 +40,24 @@
         SILL_GUEST_KERNEL = "${guest}/bzImage";
         SILL_GUEST_INITRD = "${guest}/initramfs.cpio.gz";
       };
+      controlTool = pkgs.pkgsStatic.stdenv.mkDerivation {
+        name = "sillctl";
+        src = ./guest/sillctl.c;
+        dontUnpack = true;
+        buildPhase = ''
+          "$CC" -std=c17 -O2 -Wall -Wextra -Werror "$src" -o sillctl
+        '';
+        installPhase = ''
+          install -Dm755 sillctl "$out/bin/sillctl"
+        '';
+      };
+      managedGuest = guest.override { inherit controlTool; };
+      managedImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${managedGuest}/bzImage";
+          SILL_GUEST_INITRD = "${managedGuest}/initramfs.cpio.gz";
+        };
+      };
       backendStopGuest = guest.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           install -m 0755 ${./nix/backend-stop-smoke.sh} storage-smoke
@@ -182,6 +200,7 @@
     in
     {
       packages.${system} = {
+        managed-image = managedImage;
         default = bootImage;
         boot-image = bootImage;
         guest = guest;
@@ -230,6 +249,7 @@
 
       checks.${system} = {
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
+        lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
@@ -368,6 +388,12 @@
           python3 ${./tests}/qemu-serial.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        managed-lifecycle =
+          pkgs.runCommand "sill-managed-lifecycle" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-lifecycle.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              touch "$out"
+            '';
         boot-ram = qemuCheck "sill-boot-ram" "${bootImage}/sill-monitor.bin" [
           "--expect"
           "SILL_BOOT_RAM_VERIFIED"
