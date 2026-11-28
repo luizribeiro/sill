@@ -164,6 +164,7 @@
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
+        boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
         storage-persistence =
           pkgs.runCommand "sill-storage-persistence"
@@ -242,6 +243,27 @@
               touch "$out"
             '';
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
+        boot-ram = qemuCheck "sill-boot-ram" "${bootImage}/sill-monitor.bin" [
+          "--expect"
+          "SILL_BOOT_RAM_VERIFIED"
+          "--expect"
+          "SILL_DRIVER_USERSPACE_READY"
+          "--expect"
+          "SILL_APPLICATION_USERSPACE_READY"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.boot.verify-ram"
+          "-machine"
+          "q35"
+          "-icount"
+          "shift=3,align=off,sleep=off"
+          "-seed"
+          "3"
+          "-rtc"
+          "base=2026-01-01T00:00:00,clock=vm"
+        ];
         preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
