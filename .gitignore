@@ -1,4 +1,5 @@
 /.pre-commit-config.yaml
 /monitor/target/
+/driver/storage/target/
 /result
 /tests/__pycache__/
