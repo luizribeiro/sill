@@ -16,7 +16,7 @@ Build the boot image.
 nix build .#boot-image
 ```
 
-The build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, booting both VMs, loopback HTTP, monitor contracts, and pre-commit linting.
+The build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, loopback HTTP, file-backed virtio block I/O, monitor contracts, and pre-commit linting.
 
 ```sh
 nix flake check
@@ -36,6 +36,8 @@ python3 tests/qemu-http-smoke.py result/sill-monitor.bin
 
 QEMU forwards a host loopback port to its emulated PCI NE2000 NIC. The Linux driver VM accesses the NIC through programmed I/O (PIO) and proxies HTTP to the application VM over a virtio-net link. The test waits for both guests to reach userspace and checks for HTTP 200 with the exact body `SILL_APPLICATION_HTTP_READY` followed by a newline.
 
+Run the nested block storage test with `nix build .#checks.x86_64-linux.block`. The application guest writes and flushes a sector to `/dev/vda`, then reads it back with direct I/O. The driver guest checks the bytes in its own raw image file. The test stores the file in guest RAM and starts with a fresh image each time.
+
 ## Project status
 
-The prototype assumes trusted guests, uses cooperative scheduling, and exercises an emulated NIC. Virtio block storage and IOMMU-backed physical device assignment are planned. See [PLAN.md](PLAN.md) for the project roadmap.
+The prototype assumes trusted guests and uses cooperative scheduling. Persistent block storage and IOMMU-backed physical device assignment are planned. See [PLAN.md](PLAN.md) for the project roadmap.

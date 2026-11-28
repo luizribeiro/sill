@@ -50,7 +50,8 @@ We will use a custom hypervisor to measure what this design actually requires. F
 
 - The pinned QEMU checks boot both Linux roles in separate guest RAM ranges and reach the application over HTTP through the driver VM's emulated NIC and virtio link.
 - The standalone PATA check verifies a sector write and cache flush before reboot, then checks the bytes from a second QEMU process. The Linux volume backend passes bounded I/O and reopen tests.
-- The next storage acceptance test connects the application VM's virtio-blk device to a volume owned by the driver VM and verifies persistence across a fresh launch.
+- The nested block check verifies a sector write, flush request, and direct readback through the application VM's virtio-blk device. The Linux driver VM opens a disposable raw file and independently verifies its contents.
+- The next storage acceptance test puts the driver VM's volume file on an emulated disk and confirms that a flushed application write persists across a fresh launch.
 
 ## Rust VMM reuse
 
