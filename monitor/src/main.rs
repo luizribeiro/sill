@@ -78,11 +78,15 @@ fn boot_selection(
     let length = if info[0] & (1 << 2) == 0 {
         0
     } else {
-        read_boot_command(
-            info[4] as usize,
-            physical_end.min(1 << 30) as usize,
-            command,
-        )
+        // SAFETY: The flagged pointer comes from the Multiboot loader.
+        unsafe {
+            read_boot_string(
+                info[4] as usize,
+                physical_end.min(1 << 30) as usize,
+                command,
+                "command line",
+            )
+        }
     };
     let arguments = &command[..length];
     let roles = boot_options::roles(arguments);
@@ -126,19 +130,16 @@ fn boot_selection(
     )
 }
 
-fn read_boot_command(address: usize, end: usize, command: &mut [u8]) -> usize {
-    assert!(
-        address != 0 && address < end,
-        "invalid Multiboot command line"
-    );
-    for (index, byte) in command.iter_mut().take(end - address).enumerate() {
-        // SAFETY: The command line is bootloader-provided and bounded by available mapped RAM.
+unsafe fn read_boot_string(address: usize, end: usize, bytes: &mut [u8], object: &str) -> usize {
+    assert!(address != 0 && address < end, "invalid Multiboot {object}");
+    for (index, byte) in bytes.iter_mut().take(end - address).enumerate() {
+        // SAFETY: The string is bootloader-provided and bounded by the initial mapping.
         *byte = unsafe { ((address + index) as *const u8).read() };
         if *byte == 0 {
             return index;
         }
     }
-    panic!("unterminated Multiboot command line");
+    panic!("unterminated Multiboot {object}");
 }
 
 #[panic_handler]
