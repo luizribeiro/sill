@@ -63,6 +63,9 @@ def main():
     try:
         port = loopback_port()
         options = [
+            "-icount", "shift=3,align=off,sleep=off",
+            "-seed", "3",
+            "-rtc", "base=2026-01-01T00:00:00,clock=vm",
             "-append", "sill.dual sill.net",
             "-netdev", f"user,id=uplink,restrict=on,hostfwd=tcp:{HOST}:{port}-10.0.2.15:8080",
             "-device", "ne2k_pci,netdev=uplink,addr=0x05",
