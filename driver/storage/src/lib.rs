@@ -52,6 +52,15 @@ impl Volume {
         self.file.write_all_at(data, position)
     }
 
+    pub fn flush(&mut self) -> io::Result<()> {
+        loop {
+            match self.file.sync_all() {
+                Err(error) if error.kind() == ErrorKind::Interrupted => {}
+                result => return result,
+            }
+        }
+    }
+
     fn file_offset(&self, offset: u64, length: usize) -> io::Result<u64> {
         let length = u64::try_from(length)
             .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "request length overflows"))?;
