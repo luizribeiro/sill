@@ -21,6 +21,14 @@ pub(in crate::virtio) struct Chain {
 }
 
 impl Chain {
+    pub(in crate::virtio) fn readable_len(&self) -> usize {
+        self.len - self.write_len
+    }
+
+    pub(in crate::virtio) fn writable_len(&self) -> usize {
+        self.write_len
+    }
+
     pub(super) fn read(
         ram: &[u8],
         ring: Ring,
@@ -102,9 +110,9 @@ impl Chain {
 
     fn check_size(&self, writable: bool, offset: usize, length: usize) -> Result<(), Error> {
         let capacity = if writable {
-            self.write_len
+            self.writable_len()
         } else {
-            self.len - self.write_len
+            self.readable_len()
         };
         if offset.checked_add(length).is_none_or(|end| end > capacity) {
             return Err(Error::Descriptor);

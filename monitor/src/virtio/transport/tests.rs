@@ -23,9 +23,11 @@ fn one_queue_device_exposes_its_own_identity_and_features_across_reset() {
     transport.write(0x020, 1 << 9);
     transport.write(0x070, 15);
     assert!(transport.active());
+    assert!(transport.negotiated(1 << 9));
 
     transport.write(0x070, 0);
     assert!(!transport.active());
+    assert!(!transport.negotiated(1 << 9));
     assert_eq!(transport.read(0x044), 0);
     assert_eq!(transport.read(0x070), 0);
     assert!(!transport.interrupt_pending());

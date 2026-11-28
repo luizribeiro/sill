@@ -29,6 +29,7 @@ fn mixed_chains_copy_only_in_the_allowed_direction() {
     ));
 
     let chain = queue.next_chain(&ram, None).unwrap().unwrap();
+    assert_eq!((chain.readable_len(), chain.writable_len()), (2, 2));
     let mut read = [0; 2];
     assert_eq!(chain.copy_out(&ram, 1, &mut read), Err(Error::Descriptor));
     assert_eq!(read, [0, 0]);

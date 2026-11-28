@@ -54,6 +54,10 @@ impl<const N: usize> Transport<N> {
         self.status & (READY_STATUS | DEVICE_NEEDS_RESET | DRIVER_FAILED) == READY_STATUS
     }
 
+    pub(super) fn negotiated(&self, feature: u64) -> bool {
+        self.driver_features & feature == feature
+    }
+
     pub(super) fn complete(
         &mut self,
         index: usize,
@@ -84,7 +88,7 @@ impl<const N: usize> Transport<N> {
         let mut status = self.status | (value & (READY_STATUS | DRIVER_FAILED));
         if self.invalid_features
             || self.driver_features & !self.device_features != 0
-            || self.driver_features & VERSION_1_FEATURE == 0
+            || !self.negotiated(VERSION_1_FEATURE)
         {
             status &= !(FEATURES_OK | DRIVER_OK);
         }
