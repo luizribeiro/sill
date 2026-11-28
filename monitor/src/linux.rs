@@ -2,7 +2,7 @@ use core::{fmt, fmt::Write, slice};
 
 use crate::{
     boot_options::DiskSmoke,
-    memory::{GUEST_SIZE, GuestRam, GuestRole},
+    memory::{BootRamLayout, GUEST_SIZE, GuestRam, GuestRole},
 };
 
 #[path = "linux_image.rs"]
@@ -74,34 +74,61 @@ pub fn load(
     let ram =
         unsafe { slice::from_raw_parts_mut(GuestRam::for_role(role).base as *mut u8, GUEST_SIZE) };
     ram.fill(0);
-    copy_to(ram, image.entry, image.payload);
-    copy_to(ram, image.initrd, initrd);
-    copy_to(ram, CMDLINE, &command.bytes[..command.len]);
+    write_boot_image(
+        &image,
+        initrd,
+        &command.bytes[..command.len],
+        &layout,
+        |gpa, data| {
+            let end = gpa
+                .checked_add(data.len())
+                .ok_or("Linux boot write overflows")?;
+            ram.get_mut(gpa..end)
+                .ok_or("Linux boot write exceeds guest RAM")?
+                .copy_from_slice(data);
+            Ok(())
+        },
+    )?;
+    Ok(image.entry as u64)
+}
 
-    let params = &mut ram[BOOT_PARAMS..BOOT_PARAMS + 4096];
-    copy_to(params, image::BOOT_HEADER, image.header);
+fn write_boot_image(
+    image: &image::LinuxImage<'_>,
+    initrd: &[u8],
+    command: &[u8],
+    layout: &BootRamLayout,
+    mut write: impl FnMut(usize, &[u8]) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    write(image.entry, image.payload)?;
+    write(image.initrd, initrd)?;
+    write(CMDLINE, command)?;
+    write(CMDLINE + command.len(), &[0])?;
+
+    let usable_ram = layout.high.end;
+    let mut params = [0; 4096];
+    copy_to(&mut params, image::BOOT_HEADER, image.header);
     params[0x210] = 0xff;
-    write_u32(params, 0x214, image.entry as u32);
-    write_u32(params, 0x218, image.initrd as u32);
-    write_u32(params, 0x21c, initrd.len() as u32);
-    write_u32(params, 0x228, CMDLINE as u32);
+    write_u32(&mut params, 0x214, image.entry as u32);
+    write_u32(&mut params, 0x218, image.initrd as u32);
+    write_u32(&mut params, 0x21c, initrd.len() as u32);
+    write_u32(&mut params, 0x228, CMDLINE as u32);
     params[E820_COUNT] = 3;
     e820_entry(
-        params,
+        &mut params,
         0,
         layout.low.start as u64,
         layout.low.len() as u64,
         1,
     );
     e820_entry(
-        params,
+        &mut params,
         1,
         layout.low.end as u64,
         (layout.high.start - layout.low.end) as u64,
         2,
     );
     e820_entry(
-        params,
+        &mut params,
         2,
         layout.high.start as u64,
         layout.high.len() as u64,
@@ -109,7 +136,7 @@ pub fn load(
     );
     if usable_ram != GUEST_SIZE {
         e820_entry(
-            params,
+            &mut params,
             3,
             usable_ram as u64,
             (GUEST_SIZE - usable_ram) as u64,
@@ -118,9 +145,9 @@ pub fn load(
         params[E820_COUNT] += 1;
     }
 
-    copy_to(ram, GDT + 16, &0x00cf9b000000ffffu64.to_le_bytes());
-    copy_to(ram, GDT + 24, &0x00cf93000000ffffu64.to_le_bytes());
-    Ok(image.entry as u64)
+    write(BOOT_PARAMS, &params)?;
+    write(GDT + 16, &0x00cf9b000000ffffu64.to_le_bytes())?;
+    write(GDT + 24, &0x00cf93000000ffffu64.to_le_bytes())
 }
 
 struct CommandLine {
