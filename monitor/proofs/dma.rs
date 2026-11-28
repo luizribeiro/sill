@@ -42,3 +42,23 @@ fn read_u16_matches_little_endian_bytes() {
         assert_eq!(result, Err(Error::Memory));
     }
 }
+
+#[kani::proof]
+fn checked_spans_overlap_exactly_when_their_intersection_is_nonempty() {
+    let ram_size: usize = kani::any();
+    let first_address: u64 = kani::any();
+    let first_size: usize = kani::any();
+    let second_address: u64 = kani::any();
+    let second_size: usize = kani::any();
+    let (Ok(first), Ok(second)) = (
+        Span::checked(first_address, first_size, ram_size),
+        Span::checked(second_address, second_size, ram_size),
+    ) else {
+        return;
+    };
+    let first_start = u128::from(first_address);
+    let second_start = u128::from(second_address);
+    let overlap_start = first_start.max(second_start);
+    let overlap_end = (first_start + first_size as u128).min(second_start + second_size as u128);
+    assert_eq!(first.overlaps(second), overlap_start < overlap_end);
+}
