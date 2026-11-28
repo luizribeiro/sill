@@ -1,5 +1,7 @@
 use core::arch::{asm, x86_64::_rdtsc};
 
+use super::{Registers, Vmcb};
+
 const PIT_HZ: u64 = 1_193_182;
 const SAMPLE_COUNTDOWN: u16 = 11_932;
 const SPEAKER: u16 = 0x61;
@@ -32,6 +34,18 @@ pub fn calibrate_tsc_khz() -> u64 {
 pub fn timestamp() -> u64 {
     // SAFETY: The SVM target CPU provides the TSC.
     unsafe { _rdtsc() }
+}
+
+pub(super) fn emulate_tsc(vmcb: &mut Vmcb, registers: &mut Registers) {
+    let value = timestamp();
+    vmcb.set_rax(u64::from(value as u32));
+    registers.rdx = value >> 32;
+    if vmcb.exit_code() == 0x87 {
+        registers.rcx = 0;
+        vmcb.advance(3);
+    } else {
+        vmcb.advance(2);
+    }
 }
 
 fn input(port: u16) -> u8 {
