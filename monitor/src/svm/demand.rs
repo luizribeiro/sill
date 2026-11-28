@@ -1,0 +1,74 @@
+mod classifier;
+mod frames;
+mod ranges;
+
+use core::{
+    fmt::Write,
+    ptr::copy_nonoverlapping,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+use crate::{memory::GuestRole, serial::Serial};
+
+use super::{PAGE_SIZE, Vmcb};
+
+const APP: GuestRole = GuestRole::Application;
+
+static FAULTS: AtomicUsize = AtomicUsize::new(0);
+
+/// # Safety
+/// The admitted Application window and leaf tables must be exclusive to this
+/// profile on the monitor's single CPU, with the vCPU stopped for every update.
+pub(crate) unsafe fn prepare() {
+    assert!(super::platform::is_qemu_tcg());
+    frames::prepare();
+    let layout = APP.boot_ram_layout(false);
+    // Linux reads the legacy firmware area even though E820 reserves it.
+    for page in layout.low.end / PAGE_SIZE..layout.high.start / PAGE_SIZE {
+        assert!(frames::map(page, frames::FIRMWARE).is_some());
+    }
+}
+
+pub(super) fn leaf_tables() -> usize {
+    frames::leaf_tables()
+}
+
+pub(crate) fn write(gpa: usize, data: &[u8]) -> Result<(), &'static str> {
+    let chunks = ranges::Chunks::new(&APP.boot_ram_layout(false), gpa as u64, data.len() as u64)
+        .ok_or("Linux boot write outside sparse Application RAM")?;
+    let mut data = data;
+    for chunk in chunks {
+        let (frame, _) =
+            frames::map(chunk.page_index, frames::RAM).ok_or("invalid Application RAM leaf")?;
+        let (piece, rest) = data.split_at(chunk.len);
+        // SAFETY: The admitted frame is uniquely owned and the chunk fits within its page.
+        unsafe { copy_nonoverlapping(piece.as_ptr(), frame.add(chunk.page_offset), piece.len()) };
+        data = rest;
+    }
+    Ok(())
+}
+
+pub(super) fn handle(role: GuestRole, vmcb: &Vmcb) -> bool {
+    let Some(fault) =
+        classifier::classify(role, vmcb.exit_code(), vmcb.exit_info1(), vmcb.exit_info2())
+    else {
+        return false;
+    };
+    if !frames::map(fault.page_index, frames::RAM).is_some_and(|(_, newly_mapped)| newly_mapped) {
+        return false;
+    }
+    let faults = FAULTS.fetch_add(1, Ordering::Relaxed) + 1;
+    if faults <= 16 || faults.is_power_of_two() {
+        report();
+    }
+    true
+}
+
+pub(super) fn report() {
+    let resident = frames::resident();
+    let faults = FAULTS.load(Ordering::Relaxed);
+    let _ = writeln!(
+        Serial,
+        "\nSILL_DEMAND_APPLICATION_PAGES resident={resident} faults={faults}"
+    );
+}
