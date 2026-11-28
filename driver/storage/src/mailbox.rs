@@ -1,4 +1,5 @@
 mod operation;
+mod readiness;
 
 use std::{
     ptr::{NonNull, read_volatile, write_volatile},
@@ -7,6 +8,7 @@ use std::{
 
 use crate::Volume;
 use operation::{MAX_PAYLOAD, execute};
+use readiness::Readiness;
 
 const HEADER: usize = 4;
 const STATUS: usize = 28;
@@ -18,27 +20,50 @@ const RESPONSE: u32 = 2;
 pub struct Mailbox {
     base: NonNull<u8>,
     bounce: Box<[u8]>,
+    can_poll: bool,
 }
 
 impl Mailbox {
     /// # Safety
     ///
     /// `base` must point to `len` initialized, writable bytes of coherent RAM
-    /// for the lifetime of this endpoint. Both peers must use atomic 32-bit
-    /// accesses for state. Only the Linux endpoint may access the rest of the
-    /// mailbox while state is REQUEST. The peer must drain RESPONSE before
-    /// reusing the mailbox, even if it cancels a request.
+    /// for the lifetime of this endpoint. Both peers must use atomic accesses
+    /// for state and readiness. The peer must publish any offer before this
+    /// call and keep it fixed. A REQUEST transfers use of the request header
+    /// and payload to Linux until it publishes a RESPONSE. The peer must drain
+    /// that response before reusing the mailbox, even if it cancels a request.
     pub unsafe fn from_mapping(base: NonNull<u8>, len: usize) -> Option<Self> {
-        if len < DATA || !base.cast::<AtomicU32>().is_aligned() {
+        if len < DATA || !base.cast::<Readiness>().is_aligned() {
             return None;
         }
+        // SAFETY: The control bytes include the aligned readiness record.
+        let readiness = unsafe { base.add(readiness::OFFSET).cast::<Readiness>().as_ref() };
         Some(Self {
             base,
             bounce: vec![0; (len - DATA).min(MAX_PAYLOAD)].into_boxed_slice(),
+            can_poll: readiness.epoch.load(Ordering::Acquire) == 0,
         })
     }
 
+    /// Claims a fixed attachment after the caller acquires the service lock.
+    /// Use this same volume for the life of the endpoint.
+    pub fn claim_attachment(&mut self, image: Option<u64>, volume: &Volume) -> std::io::Result<()> {
+        // SAFETY: The live mapping contains the aligned readiness record.
+        let readiness = unsafe {
+            self.base
+                .add(readiness::OFFSET)
+                .cast::<Readiness>()
+                .as_ref()
+        };
+        readiness.claim(image, volume.capacity(), !volume.writable)?;
+        self.can_poll = true;
+        Ok(())
+    }
+
     pub fn poll(&mut self, volume: &mut Volume) -> bool {
+        if !self.can_poll {
+            return false;
+        }
         let base = self.base.as_ptr();
         // SAFETY: The mapping contract reserves an aligned atomic state word.
         let state = unsafe { AtomicU32::from_ptr(base.cast()) };

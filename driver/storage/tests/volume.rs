@@ -200,13 +200,17 @@ fn read_only_volume_rejects_descriptors_with_the_wrong_access_mode() {
 
 #[test]
 fn validates_mapping_and_publishes_one_response_without_touching_the_header() {
-    let words = [const { std::sync::atomic::AtomicU32::new(0) }; 1025];
-    let base = std::ptr::NonNull::from(&words).cast::<u8>();
+    #[repr(align(8))]
+    struct Fixture([std::sync::atomic::AtomicU32; 1025]);
+    let fixture = Fixture([const { std::sync::atomic::AtomicU32::new(0) }; 1025]);
+    let words = &fixture.0;
+    let base = std::ptr::NonNull::from(words).cast::<u8>();
     // SAFETY: The memory stays live and the test peer observes state ownership.
     let mut mailbox = unsafe {
         assert!(Mailbox::from_mapping(base, 4095).is_none());
         assert!(Mailbox::from_mapping(base.add(1), 4096).is_none());
-        Mailbox::from_mapping(base, size_of_val(&words)).unwrap()
+        assert!(Mailbox::from_mapping(base.add(4), 4096).is_none());
+        Mailbox::from_mapping(base, size_of_val(words)).unwrap()
     };
     let (_scratch, file) = ScratchFile::create(8);
     let mut volume = Volume::new(file, 0, 8).unwrap();
