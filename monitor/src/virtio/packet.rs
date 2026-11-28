@@ -22,4 +22,29 @@ impl Net {
         }
         Ok(Some(size))
     }
+
+    pub fn put_rx(&mut self, ram: &mut [u8], packet: &[u8]) -> Result<bool, Error> {
+        if packet.is_empty() || packet.len() > MAX_PACKET_SIZE {
+            return Err(Error::PacketSize);
+        }
+        if !self.active() {
+            return Ok(false);
+        }
+        let Some(chain) = self.accept(self.queues[RX].next_chain(ram, true))? else {
+            return Ok(false);
+        };
+        let len = HEADER_SIZE + packet.len();
+        if chain.len < len {
+            return self.accept(Err(Error::Descriptor));
+        }
+        let mut header = [0; HEADER_SIZE];
+        header[10] = 1;
+        chain.copy_in(ram, &header, 0);
+        chain.copy_in(ram, packet, HEADER_SIZE);
+        let completion = self.queues[RX].complete(ram, chain.head, len as u32);
+        if self.accept(completion)? {
+            self.interrupt |= USED_INTERRUPT;
+        }
+        Ok(true)
+    }
 }
