@@ -9,6 +9,10 @@ const PAGE_WALK: u64 = 1 << 33;
 pub(super) trait Device {
     const BASE: u64;
 
+    fn valid_access(&self, offset: u64, access: &mmio_decode::Access) -> bool {
+        !access.write || offset < 0x100
+    }
+
     fn read(&self, offset: u64) -> u32;
     fn write(&mut self, offset: u64, value: u32);
 }
@@ -35,14 +39,15 @@ pub(super) fn handle<D: Device>(
         return None;
     }
 
+    if !device.valid_access(offset, &access) {
+        return None;
+    }
+
     let value = registers.read(vmcb, access.register);
     let bits = u32::from(access.width) * 8;
     let mask = (1u64 << bits) - 1;
     let shift = if access.high_byte { 8 } else { 0 };
     if access.write {
-        if offset >= 0x100 {
-            return None;
-        }
         device.write(offset, ((value >> shift) & mask) as u32);
     } else {
         let read = u64::from(device.read(offset)) & mask;

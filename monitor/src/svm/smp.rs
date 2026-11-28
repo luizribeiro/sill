@@ -94,7 +94,7 @@ impl GuestLapic {
     }
 }
 
-fn register(gpa: u64, width: u8) -> Option<u64> {
+pub(super) fn register(gpa: u64, width: u8) -> Option<u64> {
     let offset = gpa.checked_sub(LAPIC_BASE)?;
     (width == 4 && matches!(offset, 0x20 | 0x300 | 0x310)).then_some(offset)
 }
