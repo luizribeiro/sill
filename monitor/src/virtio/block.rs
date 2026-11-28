@@ -74,4 +74,19 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
             _ => self.transport.read(offset),
         }
     }
+
+    pub(super) fn write(&mut self, offset: u64, value: u32) {
+        self.transport.write(offset, value);
+        if !self.transport.active() || !self.transport.queue(QUEUE).ready {
+            self.pending = None;
+        }
+    }
+
+    pub(super) fn interrupt_pending(&self) -> bool {
+        self.transport.interrupt_pending()
+    }
+}
+
+fn ram_identity(ram: &[u8]) -> (usize, usize) {
+    (ram.as_ptr() as usize, ram.len())
 }

@@ -2,6 +2,50 @@ use super::{super::Completion, DATA, Guest, HEADER, HEADER_SIZE, RAM_SIZE, SECTO
 use crate::virtio::Error;
 
 #[test]
+fn cancels_device_and_queue_reset_with_a_distinct_next_request_id() {
+    for reset in [0x044, 0x070] {
+        let mut guest = Guest::new(2, true);
+        guest.request(4, 0, None);
+        let stale = guest.block.dispatch(&mut guest.ram).unwrap().unwrap().id;
+        guest.block.write(reset, 0);
+        assert!(
+            !guest
+                .block
+                .complete(&mut guest.ram, stale, Completion::Ack)
+                .unwrap()
+        );
+        assert_eq!(guest.used(0), (0, 0, 0));
+        assert_eq!(guest.ram[STATUS], 0xff);
+
+        guest.block.write(0x070, 0);
+        guest.ram.fill(0);
+        guest.initialize(true);
+        guest.request(4, 0, None);
+        let current = guest.block.dispatch(&mut guest.ram).unwrap().unwrap().id;
+        assert_ne!(stale, current);
+        assert!(
+            !guest
+                .block
+                .complete(&mut guest.ram, stale, Completion::Ack)
+                .unwrap()
+        );
+        assert!(
+            guest
+                .block
+                .complete(&mut guest.ram, current, Completion::Ack)
+                .unwrap()
+        );
+        assert!(
+            !guest
+                .block
+                .complete(&mut guest.ram, current, Completion::Ack)
+                .unwrap()
+        );
+        assert_eq!(guest.used(0), (1, 0, 1));
+    }
+}
+
+#[test]
 fn permits_only_one_inflight_request_bound_to_its_guest_ram() {
     let mut guest = Guest::new(2, true);
     guest.request(4, 0, None);
