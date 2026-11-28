@@ -1,0 +1,57 @@
+pub const UART_PORT: u16 = 0x3f8;
+
+pub struct Uart {
+    registers: [u8; 8],
+    divisor: [u8; 2],
+    fifo: bool,
+    tx_irq: bool,
+    receive: [u8; 16],
+    received: usize,
+}
+
+impl Uart {
+    pub const fn new() -> Self {
+        Self {
+            registers: [0; 8],
+            divisor: [0; 2],
+            fifo: false,
+            tx_irq: false,
+            receive: [0; 16],
+            received: 0,
+        }
+    }
+
+    pub fn interrupts_pending(&self) -> bool {
+        (self.received != 0 && self.registers[1] & 1 != 0)
+            || (self.tx_irq && self.registers[1] & 2 != 0)
+    }
+
+    pub fn read(&mut self, index: usize) -> u8 {
+        if index < 2 && self.registers[3] & 0x80 != 0 {
+            return self.divisor[index];
+        }
+        match index {
+            0 if self.received != 0 => {
+                let value = self.receive[0];
+                self.receive.copy_within(1..self.received, 0);
+                self.received -= 1;
+                value
+            }
+            0 => 0,
+            2 => {
+                let reason = if self.received != 0 && self.registers[1] & 1 != 0 {
+                    0x04
+                } else if self.tx_irq && self.registers[1] & 2 != 0 {
+                    self.tx_irq = false;
+                    0x02
+                } else {
+                    0x01
+                };
+                reason | if self.fifo { 0xc0 } else { 0 }
+            }
+            5 => 0x60 | u8::from(self.received != 0),
+            6 => self.modem_status(),
+            _ => self.registers[index],
+        }
+    }
+}
