@@ -42,3 +42,49 @@ fn rejects_truncated_and_unsupported_headers() {
         );
     }
 }
+
+#[test]
+fn permits_an_empty_transfer_at_the_end_of_the_device() {
+    assert_eq!(
+        Request::parse(&header(0, 64), 0, 64, 0),
+        Ok(Request::Read {
+            offset: 32768,
+            len: 0
+        })
+    );
+    assert_eq!(
+        Request::parse(&header(0, 65), 0, 64, 0),
+        Err(Error::Capacity)
+    );
+}
+
+#[test]
+fn rejects_data_that_exceeds_the_bounce_buffer_or_device() {
+    for (sector, length, bounce, expected) in [
+        (4, 511, 4096, Error::UnalignedLength),
+        (4, 1024, 512, Error::BounceLimit),
+        (63, 1024, 4096, Error::Capacity),
+        (64, 512, 4096, Error::Capacity),
+        (u64::MAX, 512, 4096, Error::Capacity),
+    ] {
+        assert_eq!(
+            Request::parse(&header(1, sector), length, 64, bounce),
+            Err(expected)
+        );
+    }
+}
+
+#[test]
+fn rejects_a_byte_offset_or_end_that_cannot_fit_in_u64() {
+    let sector = u64::MAX / SECTOR_SIZE as u64;
+    for start in [sector, sector + 1] {
+        assert_eq!(
+            Request::parse(&header(0, start), SECTOR_SIZE, u64::MAX, 4096),
+            Err(Error::OffsetOverflow)
+        );
+    }
+    assert_eq!(
+        Request::parse(&header(0, u64::MAX), SECTOR_SIZE, u64::MAX, 4096),
+        Err(Error::Capacity)
+    );
+}
