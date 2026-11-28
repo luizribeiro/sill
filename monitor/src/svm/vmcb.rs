@@ -83,6 +83,11 @@ impl Vmcb {
         self.write(TLB_CONTROL, 1u8);
     }
 
+    pub(super) fn request_revocation_flush(&mut self) {
+        self.write(EXIT_CODE, u64::MAX);
+        self.flush_tlb();
+    }
+
     pub fn resume_hlt(&mut self) {
         self.advance(1);
         self.write(INTERRUPT_STATE, self.read(INTERRUPT_STATE) as u32 & !1);

@@ -137,6 +137,7 @@ pub fn run(
     });
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; 2];
+    let mut revocation = demand::revocation::Revocation::Dormant;
     loop {
         for &role in roles {
             if stopped[role.slot()] {
@@ -165,7 +166,12 @@ pub fn run(
             // SAFETY: VMCB and host save state have fixed, aligned identity-mapped addresses.
             unsafe {
                 if let Some(xstate) = xstate {
-                    vmcb.flush_tlb();
+                    let flush = revocation.request(role);
+                    if flush.is_some() {
+                        vmcb.request_revocation_flush();
+                    } else {
+                        vmcb.flush_tlb();
+                    }
                     if let Some(network) = &mut network {
                         network.poll(role, legacy);
                     }
@@ -191,6 +197,14 @@ pub fn run(
                         && quantum.finish(vmcb.exit_code())
                     {
                         continue;
+                    }
+                    if let Some(exit) = flush.as_ref().map(|_| vmcb.exit_code())
+                        && revocation.observe(flush, exit)
+                    {
+                        let _ = writeln!(
+                            Serial,
+                            "\nSILL_DEMAND_QEMU_TLB_FLUSH_CONFIRMED exit={exit:#x}"
+                        );
                     }
                 } else {
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
@@ -221,6 +235,8 @@ pub fn run(
                 );
                 if demand_application && role == GuestRole::Application {
                     demand::retire();
+                    revocation.detached();
+                    let _ = writeln!(Serial, "\nSILL_DEMAND_CPU_REVOCATION_PENDING");
                 }
             }
         }

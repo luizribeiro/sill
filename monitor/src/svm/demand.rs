@@ -1,6 +1,7 @@
 mod classifier;
 mod frames;
 mod ranges;
+pub(super) mod revocation;
 
 use core::{
     fmt::Write,
