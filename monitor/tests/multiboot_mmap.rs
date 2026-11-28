@@ -1,9 +1,15 @@
+#[path = "../src/boot_options.rs"]
+mod boot_options;
 #[path = "../src/boot_ram.rs"]
 mod boot_ram;
+#[allow(dead_code)]
+#[path = "../src/memory.rs"]
+mod memory;
 #[path = "../src/multiboot_mmap.rs"]
 mod multiboot_mmap;
 
-use boot_ram::{RamError, check_usable_ram};
+use boot_ram::{BootLayoutError, RamError, check_fixed_layout, check_usable_ram};
+use memory::{GUEST_BASE, GUEST_END};
 use multiboot_mmap::{MapError, Region, regions};
 
 fn entry(start: u64, length: u64, kind: u32, extension: &[u8]) -> Vec<u8> {
@@ -90,5 +96,45 @@ fn checks_past_an_entry_that_already_covers_the_full_range() {
     assert_eq!(
         check_usable_ram(&map, 0x100000..0x100000),
         Err(RamError::InvalidRange)
+    );
+}
+
+#[test]
+fn fixed_layout_checks_the_selected_guest_window_and_preserves_boot_objects() {
+    let monitor = 0x100000..0x200000;
+    let mut map = entry(monitor.start, monitor.end - monitor.start, 1, &[]);
+    map.extend(entry(
+        GUEST_BASE as u64,
+        (GUEST_END - GUEST_BASE) as u64,
+        1,
+        &[],
+    ));
+    let data = [0x9500..0x9534, 0x9000..0x9030];
+    let single = boot_options::roles(b"");
+    let dual = boot_options::roles(b"sill.dual");
+    assert_eq!(
+        check_fixed_layout(&map, monitor.clone(), &data, single),
+        Ok(())
+    );
+    assert_eq!(
+        check_fixed_layout(&map, monitor.clone(), &data, dual),
+        Err(BootLayoutError::GuestRam(RamError::MissingRam(
+            GUEST_END as u64
+        )))
+    );
+    let crosses_guest_start = GUEST_BASE as u64 - 1..GUEST_BASE as u64 + 1;
+    assert_eq!(
+        check_fixed_layout(&map, monitor.clone(), &[crosses_guest_start], single),
+        Err(BootLayoutError::BootDataOverlap(0))
+    );
+    let overlaps_monitor = monitor.start..monitor.start + 52;
+    assert_eq!(
+        check_fixed_layout(&map, monitor.clone(), &[overlaps_monitor], single),
+        Err(BootLayoutError::BootDataOverlap(0))
+    );
+    let outside_identity_map = (1 << 30) - 1..(1 << 30) + 1;
+    assert_eq!(
+        check_fixed_layout(&map, monitor, &[outside_identity_map], single),
+        Err(BootLayoutError::InvalidBootData(0))
     );
 }
