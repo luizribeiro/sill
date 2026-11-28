@@ -1,0 +1,5 @@
+#!/bin/busybox sh
+set -eu
+
+printf '\n%s\n' SILL_LINUX_USERSPACE_READY
+exec /bin/busybox halt -f
