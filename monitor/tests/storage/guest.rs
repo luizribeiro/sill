@@ -42,4 +42,47 @@ impl<'a> Guest<'a> {
         }
         assert_eq!(self.block.read(0x070), 15);
     }
+
+    pub fn request(&mut self, op: u32, sector: u64, len: usize) {
+        self.ram[HEADER..HEADER + 4].copy_from_slice(&op.to_le_bytes());
+        self.ram[HEADER + 8..HEADER + 16].copy_from_slice(&sector.to_le_bytes());
+        self.descriptor(0, HEADER, 16, false, Some(1));
+        let last = if op == 4 {
+            1
+        } else {
+            self.descriptor(1, DATA, len, op == 0, Some(2));
+            2
+        };
+        self.ram[STATUS] = 0xff;
+        self.descriptor(last, STATUS, 1, true, None);
+        let available = self.ring_index(AVAIL);
+        let entry = AVAIL + 4 + usize::from(available % 8) * 2;
+        self.ram[entry..entry + 2].fill(0);
+        self.ram[AVAIL + 2..AVAIL + 4].copy_from_slice(&(available + 1).to_le_bytes());
+        self.block.write(0x050, 0);
+    }
+
+    pub fn used(&self) -> u16 {
+        self.ring_index(USED)
+    }
+
+    fn ring_index(&self, ring: usize) -> u16 {
+        u16::from_le_bytes(self.ram[ring + 2..ring + 4].try_into().unwrap())
+    }
+
+    fn descriptor(
+        &mut self,
+        index: usize,
+        address: usize,
+        len: usize,
+        write: bool,
+        next: Option<u16>,
+    ) {
+        let at = DESC + index * 16;
+        self.ram[at..at + 8].copy_from_slice(&(address as u64).to_le_bytes());
+        self.ram[at + 8..at + 12].copy_from_slice(&(len as u32).to_le_bytes());
+        let flags = u16::from(next.is_some()) | u16::from(write) << 1;
+        self.ram[at + 12..at + 14].copy_from_slice(&flags.to_le_bytes());
+        self.ram[at + 14..at + 16].copy_from_slice(&next.unwrap_or_default().to_le_bytes());
+    }
 }
