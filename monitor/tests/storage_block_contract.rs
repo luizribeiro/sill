@@ -20,6 +20,34 @@ fn connect(memory: &MailboxMemory) -> (Mailbox, Volume) {
 }
 
 #[test]
+fn driver_acknowledges_the_monitor_offer_and_rejects_a_replacement() {
+    for (capacity, read_only) in [(512, false), (1024, true)] {
+        let memory = MailboxMemory::new();
+        memory.offer_attachment(5, 7, capacity, read_only);
+        let (mut driver, volume) = connect(&memory);
+        assert!(driver.claim_attachment(Some(7), &volume).is_err());
+        assert_eq!(memory.acknowledged_epoch(), 0);
+    }
+
+    let memory = MailboxMemory::new();
+    memory.offer_attachment(5, 7, 1024, false);
+    let (mut driver, mut volume) = connect(&memory);
+    assert!(driver.claim_attachment(Some(8), &volume).is_err());
+    assert_eq!(memory.acknowledged_epoch(), 0);
+    driver.claim_attachment(Some(7), &volume).unwrap();
+    assert_eq!(memory.acknowledged_epoch(), 5);
+    drop(driver);
+
+    let (mut replacement, _) = connect(&memory);
+    assert!(replacement.claim_attachment(Some(7), &volume).is_err());
+    let mut guest = Guest::new(&memory);
+    guest.request(0, 0, SECTOR);
+    guest.block.poll(&mut guest.ram, 0).unwrap();
+    assert!(!replacement.poll(&mut volume));
+    assert_eq!(guest.used(), 0);
+}
+
+#[test]
 fn dispatches_file_io_and_completes_the_guest_queue() {
     assert!(size_of::<BlockMailbox<'_>>() < 8192);
     let memory = MailboxMemory::new();

@@ -27,7 +27,13 @@ pub struct MailboxMemory {
     offset: AtomicU64,
     len: AtomicU32,
     pub(super) status: AtomicU32,
-    reserved: [u8; CONTROL_SIZE - 32],
+    offer_epoch: AtomicU64,
+    attachment_image: AtomicU64,
+    attachment_capacity: AtomicU64,
+    attachment_flags: AtomicU32,
+    attachment_version: AtomicU32,
+    acknowledged_epoch: AtomicU64,
+    reserved: [u8; CONTROL_SIZE - 0x48],
     payload: [AtomicU8; PAYLOAD_SIZE],
 }
 
@@ -38,6 +44,12 @@ const _: () = {
     assert!(offset_of!(MailboxMemory, offset) == 16);
     assert!(offset_of!(MailboxMemory, len) == 24);
     assert!(offset_of!(MailboxMemory, status) == 28);
+    assert!(offset_of!(MailboxMemory, offer_epoch) == 0x20);
+    assert!(offset_of!(MailboxMemory, attachment_image) == 0x28);
+    assert!(offset_of!(MailboxMemory, attachment_capacity) == 0x30);
+    assert!(offset_of!(MailboxMemory, attachment_flags) == 0x38);
+    assert!(offset_of!(MailboxMemory, attachment_version) == 0x3c);
+    assert!(offset_of!(MailboxMemory, acknowledged_epoch) == 0x40);
     assert!(offset_of!(MailboxMemory, payload) == CONTROL_SIZE);
     assert!(size_of::<MailboxMemory>() == MAILBOX_SIZE);
 };
@@ -52,9 +64,35 @@ impl MailboxMemory {
             offset: AtomicU64::new(0),
             len: AtomicU32::new(0),
             status: AtomicU32::new(0),
-            reserved: [0; CONTROL_SIZE - 32],
+            offer_epoch: AtomicU64::new(0),
+            attachment_image: AtomicU64::new(0),
+            attachment_capacity: AtomicU64::new(0),
+            attachment_flags: AtomicU32::new(0),
+            attachment_version: AtomicU32::new(0),
+            acknowledged_epoch: AtomicU64::new(0),
+            reserved: [0; CONTROL_SIZE - 0x48],
             payload: [const { AtomicU8::new(0) }; PAYLOAD_SIZE],
         }
+    }
+
+    /// Called once on the fresh mailbox before starting either guest.
+    #[cfg(test)]
+    pub fn offer_attachment(&self, epoch: u64, image: u64, capacity: u64, read_only: bool) {
+        assert!(epoch != 0 && self.offer_epoch.load(Ordering::Relaxed) == 0);
+        self.attachment_image
+            .store(image.to_le(), Ordering::Relaxed);
+        self.attachment_capacity
+            .store(capacity.to_le(), Ordering::Relaxed);
+        self.attachment_flags
+            .store(u32::from(read_only).to_le(), Ordering::Relaxed);
+        self.attachment_version
+            .store(1u32.to_le(), Ordering::Relaxed);
+        self.offer_epoch.store(epoch.to_le(), Ordering::Release);
+    }
+
+    #[cfg(test)]
+    pub fn acknowledged_epoch(&self) -> u64 {
+        u64::from_le(self.acknowledged_epoch.load(Ordering::Acquire))
     }
 
     pub(super) fn header(&self) -> Header {
