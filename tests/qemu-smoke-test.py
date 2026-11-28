@@ -44,6 +44,17 @@ class MarkerTests(unittest.TestCase):
         self.assertIn(b"before seeing APP_READY", result.stderr)
         self.assertNotIn(b"before seeing APP_READY, DRIVER_READY", result.stderr)
 
+    def test_ordered_markers_require_new_occurrences(self):
+        markers = (
+            "--ordered", "--expect", "STOPPED", "--expect", "HEARTBEAT",
+            "--expect", "HEARTBEAT",
+        )
+        early = self.run_smoke(b"HEARTBEAT\r\nSTOPPED\r\nHEARTBEAT\r\n", *markers)
+        self.assertEqual(early.returncode, 1, early.stderr)
+        self.assertIn(b"before seeing HEARTBEAT", early.stderr)
+        ordered = self.run_smoke(b"STOPPED\r\nHEARTBEAT\r\nHEARTBEAT\r\n", *markers)
+        self.assertEqual(ordered.returncode, 0, ordered.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
