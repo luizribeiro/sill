@@ -9,6 +9,7 @@ mount -t devtmpfs devtmpfs /dev
 role=
 network=
 block=
+serial=
 virtio_device=4K@0xf0000000:10
 read -r cmdline </proc/cmdline
 for argument in $cmdline; do
@@ -16,6 +17,7 @@ for argument in $cmdline; do
     sill.role=*) role=${argument#*=} ;;
     sill.network=*) network=${argument#*=} ;;
     sill.block=*) block=${argument#*=} ;;
+    sill.serial) serial=1 ;;
     virtio_mmio.device=*) virtio_device=${argument#*=} ;;
   esac
 done
@@ -36,6 +38,12 @@ if [ "$network" != 1 ] || [ -z "$role" ]; then
   printf '\n%s\n' "$marker"
   if [ -z "$role" ]; then
     exec halt -f
+  fi
+  if [ "$serial" = 1 ]; then
+    export TERM=vt100 PS1="$role# "
+    while :; do
+      setsid sh -c 'exec sh -i 0<>/dev/ttyS0 1>&0 2>&0' || sleep 1
+    done
   fi
   exec sleep infinity
 fi
