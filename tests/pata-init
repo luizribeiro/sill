@@ -1,0 +1,54 @@
+#!/bin/busybox sh
+set -eu
+
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+phase=
+nonce=
+read -r cmdline </proc/cmdline
+for argument in $cmdline; do
+  case "$argument" in
+    sill.pata.phase=*) phase=${argument#*=} ;;
+    sill.pata.nonce=*) nonce=${argument#*=} ;;
+  esac
+done
+test -n "$nonce"
+
+while read -r module; do
+  case "$module" in
+    libata.ko) insmod "/modules/$module" dma=0 ;;
+    pata_legacy.ko) insmod "/modules/$module" all=1 probe_mask=1 ;;
+    *) insmod "/modules/$module" ;;
+  esac
+done </modules/load
+
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  if [ -b /dev/sda ]; then
+    break
+  fi
+  sleep 1
+done
+test -b /dev/sda
+test "$(cat /sys/class/ata_device/dev1.0/xfer_mode)" = XFER_PIO_0
+grep -E '^[[:space:]]*14:[[:space:]]+[1-9][0-9]*.*platform\[pata_legacy\.0\]' /proc/interrupts
+
+dd if=/dev/zero of=/expected bs=512 count=1
+printf '%s\n' "$nonce" | dd of=/expected bs=512 count=1 conv=notrunc
+case "$phase" in
+  write)
+    dd if=/expected of=/dev/sda bs=512 seek=8 count=1 conv=fsync
+    printf '\nSILL_PATA_FLUSHED\n'
+    ;;
+  read)
+    dd if=/dev/sda of=/actual bs=512 skip=8 count=1
+    cmp /expected /actual
+    printf '\nSILL_PATA_PERSISTED\n'
+    ;;
+  *) exit 1 ;;
+esac
+
+exec reboot -f
