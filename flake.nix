@@ -97,6 +97,17 @@
               done
               touch "$out"
             '';
+        storage-contracts =
+          pkgs.runCommandCC "sill-storage-contracts" { nativeBuildInputs = [ toolchain ]; }
+            ''
+              export CARGO_HOME="$TMPDIR/cargo-home"
+              export CARGO_TARGET_DIR="$TMPDIR/cargo-target"
+              cargo build --offline --locked --lib --manifest-path ${./driver/storage}/Cargo.toml
+              rustc --edition=2024 --test ${./monitor}/tests/storage_block_contract.rs \
+                --extern sill_storage="$CARGO_TARGET_DIR/debug/libsill_storage.rlib" -o storage-block
+              ./storage-block --skip virtio::
+              touch "$out"
+            '';
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
         dual-boot = qemuCheck "sill-dual-boot" "${bootImage}/sill-monitor.bin" [
           "--expect"
