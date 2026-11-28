@@ -2,6 +2,7 @@ use std::{
     ffi::OsStr,
     fs,
     os::unix::fs::{DirBuilderExt, FileExt, PermissionsExt, symlink},
+    process::Command,
     sync::Barrier,
 };
 
@@ -33,6 +34,33 @@ impl Drop for ScratchDirectory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn cli_publishes_only_complete_fixed_capacity_images() {
+    const SIZE: u64 = 1024 * 1024;
+    let (directory, _file) = ScratchDirectory::create();
+    let (source, file) = ScratchFile::create(SIZE - 1);
+    let import = || {
+        Command::new(env!("CARGO_BIN_EXE_sill-storage"))
+            .arg("--import")
+            .arg(&source.0)
+            .arg(&directory.0)
+            .arg("app.raw")
+            .output()
+            .unwrap()
+    };
+    let published = directory.0.join("app.raw");
+    assert!(!import().status.success());
+    assert!(!published.exists());
+    file.write_all_at(&[0xa4], SIZE - 1).unwrap();
+    let result = import();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    assert_eq!(fs::read(&published).unwrap(), fs::read(&source.0).unwrap());
+    file.write_all_at(&[0x5b], SIZE - 1).unwrap();
+    assert!(!import().status.success());
+    assert_eq!(fs::read(published).unwrap()[SIZE as usize - 1], 0xa4);
+    assert_eq!(fs::read_dir(&directory.0).unwrap().count(), 1);
 }
 
 #[test]

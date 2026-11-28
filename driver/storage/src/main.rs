@@ -1,4 +1,5 @@
 mod image;
+mod import_command;
 
 use std::{
     env,
@@ -67,7 +68,11 @@ fn parse_args(
 }
 
 fn main() -> io::Result<()> {
-    let (image, read_only, attachment) = parse_args(env::args_os().skip(1))?;
+    let mut args = env::args_os().skip(1).peekable();
+    if args.next_if(|arg| arg == "--import").is_some() {
+        return import_command::run(args);
+    }
+    let (image, read_only, attachment) = parse_args(args)?;
     let mut volume = image::open_volume(&image, read_only)?;
 
     let device = File::options()

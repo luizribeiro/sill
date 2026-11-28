@@ -36,5 +36,10 @@ runCommand "sill-storage"
       cat "$TMPDIR/image-error" >&2
       exit 1
     fi
+    if timeout 2 "$binary" --import "$TMPDIR/not-an-image" "$TMPDIR" volume.raw > "$TMPDIR/import-error" 2>&1 ||
+      ! grep -q 'image must be a regular file' "$TMPDIR/import-error"; then
+      cat "$TMPDIR/import-error" >&2
+      exit 1
+    fi
     install -D -m 755 "$binary" "$out/bin/sill-storage"
   ''
