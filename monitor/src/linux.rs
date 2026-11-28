@@ -1,6 +1,9 @@
 use core::{fmt, fmt::Write, slice};
 
-use crate::memory::{GUEST_SIZE, GuestRam, GuestRole};
+use crate::{
+    boot_options::DiskSmoke,
+    memory::{GUEST_SIZE, GuestRam, GuestRole},
+};
 
 #[path = "linux_image.rs"]
 mod image;
@@ -21,6 +24,7 @@ pub fn load(
     tsc_khz: Option<u64>,
     networking: bool,
     storage_mailbox: bool,
+    disk_smoke: Option<&DiskSmoke<'_>>,
 ) -> Result<u64, &'static str> {
     let role_option = match role {
         GuestRole::Single => "",
@@ -47,6 +51,14 @@ pub fn load(
     let usable_ram = role.boot_ram_size(storage_mailbox);
     if storage_mailbox {
         write!(command, " sill.block=1").map_err(|_| "Linux command line overflow")?;
+    }
+    if let Some(smoke) = disk_smoke {
+        write!(
+            command,
+            " sill.block.disk=1 sill.block.phase={} sill.block.nonce={}",
+            smoke.phase, smoke.nonce,
+        )
+        .map_err(|_| "Linux command line overflow")?;
     }
     if usable_ram != GUEST_SIZE {
         write!(command, " sill.storage_mailbox={usable_ram:#x}")

@@ -73,6 +73,7 @@ pub fn run(
     tsc_khz: Option<u64>,
     networking: bool,
     storage_mailbox: bool,
+    disk_smoke: bool,
 ) -> ! {
     initialize_svm();
     let virtual_legacy = roles.len() > 1;
@@ -82,10 +83,11 @@ pub fn run(
     });
     let mut storage =
         storage_mailbox.then(|| storage::initialize(tsc_khz.expect("storage requires a TSC rate")));
+    let pata = disk_smoke.then(pata::Pata::initialize);
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
-        false,
+        pata.is_some(),
     );
     let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
     let mut registers = [Registers::default(), Registers::default()];
@@ -118,6 +120,11 @@ pub fn run(
                         && let Some(storage) = &mut storage
                     {
                         storage::poll(storage, legacy);
+                    }
+                    if role == GuestRole::Driver
+                        && pata.as_ref().is_some_and(pata::Pata::take_interrupt)
+                    {
+                        legacy.pic.raise(pata::DRIVER_IRQ);
                     }
                     legacy.poll(vmcb);
                     let guest = &mut *addr_of_mut!(GUEST_XSTATE[role.slot()]);

@@ -23,18 +23,44 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 #[unsafe(no_mangle)]
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
-    let (roles, networking, storage_mailbox) = boot_selection(boot_magic, boot_info);
+    let mut command = [0; 1024];
+    let (roles, networking, storage_mailbox, disk_smoke) =
+        boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
     let mut entries = [0; 2];
     for (&role, entry) in roles.iter().zip(&mut entries) {
-        *entry = linux::load(KERNEL, INITRD, role, tsc_khz, networking, storage_mailbox)
-            .unwrap_or_else(|message| panic!("{message}"));
+        *entry = linux::load(
+            KERNEL,
+            INITRD,
+            role,
+            tsc_khz,
+            networking,
+            storage_mailbox,
+            disk_smoke.as_ref(),
+        )
+        .unwrap_or_else(|message| panic!("{message}"));
     }
-    svm::run(roles, entries, tsc_khz, networking, storage_mailbox)
+    svm::run(
+        roles,
+        entries,
+        tsc_khz,
+        networking,
+        storage_mailbox,
+        disk_smoke.is_some(),
+    )
 }
 
-fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRole], bool, bool) {
+fn boot_selection(
+    boot_magic: u32,
+    boot_info: u32,
+    command: &mut [u8],
+) -> (
+    &'static [memory::GuestRole],
+    bool,
+    bool,
+    Option<boot_options::DiskSmoke<'_>>,
+) {
     assert_eq!(
         boot_magic, 0x2badb002,
         "expected Multiboot v1 boot information"
@@ -44,14 +70,13 @@ fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRo
     let info = unsafe { &*(boot_info as *const [u32; 5]) };
     assert!(info[0] & 1 != 0, "Multiboot memory size is required");
     let physical_end = 0x100000 + u64::from(info[2]) * 1024;
-    let mut command = [0; 1024];
     let length = if info[0] & (1 << 2) == 0 {
         0
     } else {
         read_boot_command(
             info[4] as usize,
             physical_end.min(1 << 30) as usize,
-            &mut command,
+            command,
         )
     };
     let arguments = &command[..length];
@@ -70,7 +95,12 @@ fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRo
         !storage_mailbox || roles.len() == 2,
         "sill.block requires sill.dual"
     );
-    (roles, networking, storage_mailbox)
+    let disk_smoke = boot_options::disk_smoke(arguments);
+    assert!(
+        disk_smoke.is_none() || (storage_mailbox && !networking),
+        "sill.block.disk requires sill.block without sill.net"
+    );
+    (roles, networking, storage_mailbox, disk_smoke)
 }
 
 fn read_boot_command(address: usize, end: usize, command: &mut [u8]) -> usize {
