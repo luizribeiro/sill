@@ -23,3 +23,6 @@ fn read_sector(offset: u64) -> Request {
         len: DATA_LEN,
     }
 }
+
+#[cfg(mailbox_trace)]
+mod trace;
