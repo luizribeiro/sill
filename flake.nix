@@ -51,6 +51,32 @@
           SILL_GUEST_INITRD = "${backendStopGuest}/initramfs.cpio.gz";
         };
       };
+      readinessMismatchGuest = guest.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          install -m 0755 ${./tests/storage-readiness-mismatch-init} init
+        '';
+      });
+      readinessMismatchImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${readinessMismatchGuest}/bzImage";
+          SILL_GUEST_INITRD = "${readinessMismatchGuest}/initramfs.cpio.gz";
+        };
+      };
+      readinessQemuOptions = [
+        "--"
+        "-machine"
+        "q35"
+        "-m"
+        "768M"
+        "-append"
+        "sill.dual sill.block sill.preempt sill.block.ready"
+        "-icount"
+        "shift=3,align=off,sleep=off"
+        "-seed"
+        "3"
+        "-rtc"
+        "base=2026-01-01T00:00:00,clock=vm"
+      ];
       persistenceGuest = guest.override { persistentStorage = true; };
       persistenceImage = bootImage.override {
         guestPaths = {
@@ -261,6 +287,54 @@
               ./storage-block --skip virtio::
               touch "$out"
             '';
+        storage-readiness = qemuCheck "sill-storage-readiness" "${backendStopImage}/sill-monitor.bin" (
+          [
+            "--timeout"
+            "240"
+            "--ordered"
+            "--expect"
+            "SILL_DRIVER_USERSPACE_READY"
+            "--expect"
+            "SILL_STORAGE_DRIVER_DELAYING"
+            "--expect"
+            "SILL_STORAGE_ATTACHMENT_READY"
+            "--expect"
+            "SILL_APPLICATION_USERSPACE_READY"
+            "--expect"
+            "SILL_APPLICATION_BLOCK_BACKEND_HEALTHY"
+            "--expect"
+            "SILL_DRIVER_BACKEND_STOPPED"
+            "--expect"
+            "SILL_APPLICATION_BLOCK_EIO"
+            "--expect"
+            "SILL_DRIVER_HEARTBEAT"
+            "--expect"
+            "SILL_DRIVER_HEARTBEAT"
+          ]
+          ++ readinessQemuOptions
+        );
+        storage-readiness-expiry =
+          qemuCheck "sill-storage-readiness-expiry" "${readinessMismatchImage}/sill-monitor.bin"
+            (
+              [
+                "--timeout"
+                "240"
+                "--ordered"
+                "--reject"
+                "SILL_STORAGE_ATTACHMENT_READY"
+                "--reject"
+                "SILL_APPLICATION_USERSPACE_READY"
+                "--expect"
+                "SILL_STORAGE_CLAIM_REJECTED"
+                "--expect"
+                "SILL_STORAGE_STARTUP_EXPIRED"
+                "--expect"
+                "SILL_DRIVER_HEARTBEAT"
+                "--expect"
+                "SILL_DRIVER_HEARTBEAT"
+              ]
+              ++ readinessQemuOptions
+            );
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
         boot-ram = qemuCheck "sill-boot-ram" "${bootImage}/sill-monitor.bin" [
           "--expect"
