@@ -52,7 +52,7 @@ We will use a custom hypervisor to measure what this design actually requires. F
 - The standalone PATA check verifies a sector write and cache flush before reboot, then checks the bytes from a second QEMU process. The Linux volume backend passes bounded I/O and reopen tests.
 - The nested block check verifies a sector write, flush request, and direct readback through the application VM's virtio-blk device. The Linux driver VM opens a disposable raw file and independently verifies its contents.
 - The QEMU persistence check puts the driver VM's raw file on an ext4 filesystem on an emulated IDE disk. It verifies the target ATA write and flush, reads the same sector in a fresh QEMU process, and checks every other byte of the raw volume file offline.
-- The storage appliance milestone still requires read-only attachments, separate volumes per application VM, and image import through the management API.
+- The read-only QEMU check verifies the guest-visible flag, direct reads, write rejection, and the backing file contents. A Rust contract checks that a raw write is rejected even when the guest declines the read-only feature. The appliance still needs separate volumes per application VM and image import through the management API.
 - The QEMU panic check verifies that an application kernel panic stops that guest and leaves the driver guest responsive. The backend-stop check verifies that a stalled storage service produces a guest I/O error at the bounded deadline.
 - The opt-in QEMU preemption check uses a monitor-owned APIC timer to interrupt a guest spinning with interrupts disabled and keep a peer running. The QEMU test profile also ran two Linux guests and forwarded HTTP with preemption enabled.
 

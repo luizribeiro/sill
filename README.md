@@ -38,6 +38,8 @@ QEMU forwards a host loopback port to its emulated PCI NE2000 NIC. The Linux dri
 
 Run the nested block storage test with `nix build .#checks.x86_64-linux.block`. The application guest writes and flushes a sector to `/dev/vda`, then reads it back with direct I/O. The driver guest checks the bytes in its own raw image file. The test stores the file in guest RAM and starts with a fresh image each time.
 
+Run `nix build .#checks.x86_64-linux.block-read-only` to verify a read-only RAM-backed attachment. The application guest reads the seeded sector and gets an error on write. The driver guest checks that the entire backing file retains its contents.
+
 Run `nix build .#checks.x86_64-linux.storage-persistence` to repeat the test with the driver file on ext4 on an emulated QEMU IDE disk. The check verifies the ATA write and flush sequence, then boots a fresh QEMU process and reads the same sector. It also checks neighboring bytes in the image offline.
 
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
