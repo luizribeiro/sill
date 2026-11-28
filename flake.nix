@@ -74,6 +74,10 @@
 
       checks.${system} = {
         pre-commit = hooks;
+        serial-markers = pkgs.runCommand "sill-serial-markers" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-smoke-test.py
+          touch "$out"
+        '';
         boot-contract = pkgs.runCommandCC "sill-boot-contract" { nativeBuildInputs = [ toolchain ]; } ''
           rustc --edition=2024 --test ${./monitor}/tests/boot_contract.rs -o boot-contract
           ./boot-contract

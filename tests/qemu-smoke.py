@@ -7,9 +7,10 @@ import sys
 import time
 
 
-def wait_for_marker(qemu, marker, timeout):
+def wait_for_markers(qemu, markers, timeout):
     deadline = time.monotonic() + timeout
     pending = b""
+    missing = {marker.encode() for marker in markers}
 
     with selectors.DefaultSelector() as selector:
         selector.register(qemu.stdout, selectors.EVENT_READ)
@@ -20,14 +21,16 @@ def wait_for_marker(qemu, marker, timeout):
             sys.stdout.buffer.write(output)
             sys.stdout.buffer.flush()
             *lines, pending = (pending + output).split(b"\n")
-            if any(line.rstrip(b"\r") == marker for line in lines):
+            missing.difference_update(line.rstrip(b"\r") for line in lines)
+            if not missing:
                 return
             if time.monotonic() >= deadline:
                 break
 
     status = qemu.poll()
     detail = f"QEMU exited with status {status}" if status is not None else "serial check timed out"
-    raise RuntimeError(f"{detail} before seeing {marker.decode()}")
+    expected = ", ".join(line.decode() for line in sorted(missing))
+    raise RuntimeError(f"{detail} before seeing {expected}")
 
 
 def stop(qemu):
@@ -44,7 +47,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("boot_image")
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
-    parser.add_argument("marker", nargs="?", default="SILL_LINUX_USERSPACE_READY")
+    parser.add_argument("marker", nargs="?")
+    parser.add_argument("--expect", action="append", default=[])
     parser.add_argument("--timeout", type=float, default=90)
     arguments = sys.argv[1:]
     qemu_options = []
@@ -54,6 +58,11 @@ def main():
     args = parser.parse_args(arguments)
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a finite positive number")
+    markers = args.expect.copy()
+    if args.marker is not None:
+        markers.append(args.marker)
+    if not markers:
+        markers.append("SILL_LINUX_USERSPACE_READY")
 
     command = [
         args.qemu,
@@ -74,7 +83,7 @@ def main():
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
         ) as qemu:
             try:
-                wait_for_marker(qemu, args.marker.encode(), args.timeout)
+                wait_for_markers(qemu, markers, args.timeout)
             finally:
                 stop(qemu)
     except (OSError, RuntimeError) as error:
