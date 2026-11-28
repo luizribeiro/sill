@@ -10,7 +10,7 @@ use std::ptr::NonNull;
 
 use guest::{DATA, Guest, STATUS};
 use sill_storage::{Mailbox, Volume};
-use virtio::{BlockMailbox, MAILBOX_SIZE, MailboxMemory};
+use virtio::{BlockMailbox, Error, MAILBOX_SIZE, MailboxMemory};
 
 const SECTOR: usize = 512;
 
@@ -55,4 +55,32 @@ fn dispatches_file_io_and_completes_the_guest_queue() {
             assert_eq!(guest.ram[DATA..DATA + SECTOR], [expected; SECTOR]);
         }
     }
+}
+
+#[test]
+fn reset_drains_old_response_before_dispatching_new_guest_request() {
+    let memory = MailboxMemory::new();
+    let (mut driver, mut volume) = connect(&memory);
+    let mut guest = Guest::new(&memory);
+    guest.request(0, 0, SECTOR);
+    guest.block.poll(&mut guest.ram).unwrap();
+    guest.block.write(0x070, 0);
+    guest.initialize();
+    guest.request(0, 1, SECTOR);
+    guest.ram[DATA..DATA + SECTOR].fill(0xa5);
+    guest.block.poll(&mut guest.ram).unwrap();
+
+    assert!(driver.poll(&mut volume));
+    guest.block.poll(&mut guest.ram).unwrap();
+    assert_eq!(guest.used(), 0);
+    assert_eq!(guest.ram[STATUS], 0xff);
+    assert_eq!(guest.ram[DATA..DATA + SECTOR], [0xa5; SECTOR]);
+    assert!(!guest.block.interrupt_pending());
+
+    assert!(driver.poll(&mut volume));
+    assert_eq!(guest.block.poll(&mut vec![0; 0x4000]), Err(Error::Memory));
+    guest.block.poll(&mut guest.ram).unwrap();
+    assert_eq!(guest.used(), 1);
+    assert_eq!(guest.ram[STATUS], 0);
+    assert_eq!(guest.ram[DATA..DATA + SECTOR], [0; SECTOR]);
 }
