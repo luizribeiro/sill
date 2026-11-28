@@ -24,7 +24,7 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
     let mut command = [0; 1024];
-    let (roles, networking, storage_mailbox, disk_smoke) =
+    let (roles, networking, storage_mailbox, disk_smoke, preemption) =
         boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
@@ -48,6 +48,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         networking,
         storage_mailbox,
         disk_smoke.is_some(),
+        preemption,
     )
 }
 
@@ -60,6 +61,7 @@ fn boot_selection(
     bool,
     bool,
     Option<boot_options::DiskSmoke<'_>>,
+    bool,
 ) {
     assert_eq!(
         boot_magic, 0x2badb002,
@@ -100,7 +102,16 @@ fn boot_selection(
         disk_smoke.is_none() || (storage_mailbox && !networking),
         "sill.block.disk requires sill.block without sill.net"
     );
-    (roles, networking, storage_mailbox, disk_smoke)
+    let preemption = boot_options::has_argument(arguments, b"sill.preempt");
+    assert!(
+        !preemption || roles.len() == 2,
+        "sill.preempt requires sill.dual"
+    );
+    assert!(
+        !preemption || disk_smoke.is_none(),
+        "sill.preempt and sill.block.disk require separate outer IRQ routing"
+    );
+    (roles, networking, storage_mailbox, disk_smoke, preemption)
 }
 
 fn read_boot_command(address: usize, end: usize, command: &mut [u8]) -> usize {

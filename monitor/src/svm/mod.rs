@@ -26,6 +26,7 @@ mod paging;
 mod pata;
 mod pic;
 mod platform;
+mod quantum;
 pub(crate) mod storage;
 mod tables;
 mod uart;
@@ -75,10 +76,12 @@ pub fn run(
     networking: bool,
     storage_mailbox: bool,
     disk_smoke: bool,
+    preemption: bool,
 ) -> ! {
     initialize_svm();
     let virtual_legacy = roles.len() > 1;
     let xstate = virtual_legacy.then(XstatePolicy::detect);
+    let mut quantum = preemption.then(quantum::Quantum::initialize);
     let mut network = networking.then(|| {
         network::Network::discover(storage_mailbox).expect("missing QEMU upstream NIC at 00:05.0")
     });
@@ -96,7 +99,14 @@ pub fn run(
         let tables = tables::initialize_guest(role);
         // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
         let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
-        vmcb.initialize(tables.io, tables.msrs, tables.nested, entry, virtual_legacy);
+        vmcb.initialize(
+            tables.io,
+            tables.msrs,
+            tables.nested,
+            entry,
+            virtual_legacy,
+            preemption,
+        );
         registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
     }
     let _ = writeln!(Serial, "SILL_GUEST_START");
@@ -130,8 +140,16 @@ pub fn run(
                     legacy.poll(vmcb);
                     let guest = &mut *addr_of_mut!(GUEST_XSTATE[role.slot()]);
                     xstate.load(guest);
+                    if let Some(quantum) = &mut quantum {
+                        quantum.arm();
+                    }
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
                     xstate.save(guest);
+                    if let Some(quantum) = &quantum
+                        && quantum.finish(vmcb.exit_code())
+                    {
+                        continue;
+                    }
                 } else {
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
                 }

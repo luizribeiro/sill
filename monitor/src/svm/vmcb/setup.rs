@@ -2,6 +2,7 @@ use crate::linux;
 
 use super::{STATE, Vmcb};
 
+const INTERCEPT_INTR: u32 = 1;
 const INTERCEPT_RDTSC: u32 = 1 << 14;
 const INTERCEPT_CPUID: u32 = 1 << 18;
 const INTERCEPT_PAUSE: u32 = 1 << 23;
@@ -21,7 +22,9 @@ impl Vmcb {
         nested: u64,
         entry: u64,
         virtual_legacy: bool,
+        preemption: bool,
     ) {
+        let cooperative_tsc = virtual_legacy && !preemption;
         self.write(
             0x0c,
             INTERCEPT_CPUID
@@ -30,15 +33,13 @@ impl Vmcb {
                 | INTERCEPT_IOIO
                 | INTERCEPT_MSR
                 | INTERCEPT_SHUTDOWN
-                | if virtual_legacy {
-                    INTERCEPT_PAUSE | INTERCEPT_RDTSC
-                } else {
-                    0
-                },
+                | if preemption { INTERCEPT_INTR } else { 0 }
+                | if virtual_legacy { INTERCEPT_PAUSE } else { 0 }
+                | if cooperative_tsc { INTERCEPT_RDTSC } else { 0 },
         );
         self.write(
             0x10,
-            INTERCEPT_SVM | if virtual_legacy { INTERCEPT_RDTSCP } else { 0 },
+            INTERCEPT_SVM | if cooperative_tsc { INTERCEPT_RDTSCP } else { 0 },
         );
         self.write(0x40, io);
         self.write(0x48, msrs);
