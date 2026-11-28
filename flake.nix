@@ -296,6 +296,8 @@
             "--expect"
             "SILL_DRIVER_USERSPACE_READY"
             "--expect"
+            "SILL_DRIVER_IMAGE_IMPORTED"
+            "--expect"
             "SILL_STORAGE_DRIVER_DELAYING"
             "--expect"
             "SILL_STORAGE_ATTACHMENT_READY"

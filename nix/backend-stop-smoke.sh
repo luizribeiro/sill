@@ -16,9 +16,15 @@ case "$1" in
     read -r command </proc/cmdline
     case " $command " in
       *' sill.block.ready=1 '*)
+        mkdir -m 0700 /imported
+        /bin/sill-storage --import "$volume" /imported attachment-1.raw
+        cmp "$volume" /imported/attachment-1.raw
+        rm "$volume"
+        volume=/imported/attachment-1.raw
+        printf '\nSILL_DRIVER_IMAGE_IMPORTED\n'
         printf '\nSILL_STORAGE_DRIVER_DELAYING\n'
         sleep 3
-        set -- --attachment-id 1 "$@"
+        set -- --attachment-id 1 "$volume"
         ;;
     esac
     /bin/sill-storage "$@" &
