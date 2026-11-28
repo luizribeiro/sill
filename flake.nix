@@ -42,7 +42,7 @@
       qemuCheck =
         name: image: extraArgs:
         pkgs.runCommand name { nativeBuildInputs = [ pkgs.python3 ]; } ''
-          python3 ${./tests/qemu-smoke.py} ${image} ${pkgs.qemu}/bin/qemu-system-x86_64 ${pkgs.lib.escapeShellArgs extraArgs}
+          python3 ${./tests}/qemu-smoke.py ${image} ${pkgs.qemu}/bin/qemu-system-x86_64 ${pkgs.lib.escapeShellArgs extraArgs}
           touch "$out"
         '';
       hooks = import ./nix/git-hooks.nix {
@@ -78,12 +78,31 @@
           python3 ${./tests}/qemu-smoke-test.py
           touch "$out"
         '';
-        boot-contract = pkgs.runCommandCC "sill-boot-contract" { nativeBuildInputs = [ toolchain ]; } ''
-          rustc --edition=2024 --test ${./monitor}/tests/boot_contract.rs -o boot-contract
-          ./boot-contract
+        monitor-contracts =
+          pkgs.runCommandCC "sill-monitor-contracts" { nativeBuildInputs = [ toolchain ]; }
+            ''
+              for contract in boot_contract runtime_contract virtio_contract; do
+                rustc --edition=2024 --test "${./monitor}/tests/$contract.rs" -o "$contract"
+                "./$contract"
+              done
+              touch "$out"
+            '';
+        boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
+        dual-boot = qemuCheck "sill-dual-boot" "${bootImage}/sill-monitor.bin" [
+          "--expect"
+          "SILL_DRIVER_USERSPACE_READY"
+          "--expect"
+          "SILL_APPLICATION_USERSPACE_READY"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual"
+        ];
+        network = pkgs.runCommand "sill-network-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-http-smoke.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
-        boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
         guest-boot = qemuCheck "sill-guest-smoke" guestPaths.SILL_GUEST_KERNEL [
           "--"
           "-initrd"
