@@ -76,14 +76,14 @@ def drain_pending(read_console, deadline):
 
 
 @contextmanager
-def guest(qemu, boot_image, roles):
+def guest(qemu, boot_image, roles, extra_arguments=()):
     with tempfile.TemporaryDirectory(prefix="sill-ser-") as directory:
         root = Path(directory)
         paths = {name: root / name[0] for name in roles}
         qmp = root / "qmp"
         options = [
             "-S", "-qmp", f"unix:{qmp},server=on,wait=off",
-            "-append", "sill.dual sill.preempt sill.serial",
+            "-append", " ".join(("sill.dual", "sill.preempt", "sill.serial", *extra_arguments)),
             "-icount", "shift=3,align=off,sleep=off", "-seed", "3",
             "-rtc", "base=2026-01-01T00:00:00,clock=vm",
         ]
