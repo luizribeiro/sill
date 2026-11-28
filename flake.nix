@@ -211,6 +211,7 @@
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";
         frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
+        revocation-proof = rustProof "sill-revocation-proof" "revocation";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
         storage-persistence =
           pkgs.runCommand "sill-storage-persistence"
@@ -376,6 +377,10 @@
           "SILL_GUEST_STOPPED Application Shutdown"
           "--expect"
           "SILL_DEMAND_APPLICATION_RETIRED pages=104"
+          "--expect"
+          "SILL_DEMAND_CPU_REVOCATION_PENDING"
+          "--expect"
+          "SILL_DEMAND_QEMU_TLB_FLUSH_CONFIRMED exit=0x78"
           "--expect"
           "SILL_RETIRE_DRIVER_HEARTBEAT"
           "--expect"
