@@ -12,6 +12,7 @@ use super::{
 };
 
 const BLOCK_DEVICE_ID: u32 = 2;
+const READ_ONLY_FEATURE: u64 = 1 << 5;
 const FLUSH_FEATURE: u64 = 1 << 9;
 const LIMIT_FEATURES: u64 = (1 << 1) | (1 << 2);
 const SEGMENT_SIZE: usize = 4096;
@@ -46,20 +47,24 @@ struct Pending {
 pub(super) struct Block<const BOUNCE: usize> {
     transport: Transport<1>,
     capacity: u64,
+    read_only: bool,
     bounce: [u8; BOUNCE],
     pending: Option<Pending>,
     next_id: u64,
 }
 
 impl<const BOUNCE: usize> Block<BOUNCE> {
-    pub(super) fn new(capacity_sectors: u64) -> Self {
+    pub(super) fn new(capacity_sectors: u64, read_only: bool) -> Self {
         const {
             assert!(BOUNCE >= SEGMENT_SIZE && BOUNCE.is_multiple_of(SEGMENT_SIZE));
             assert!(BOUNCE / SEGMENT_SIZE <= MAX_QUEUE_SIZE as usize - 2);
         }
+        let features =
+            FLUSH_FEATURE | LIMIT_FEATURES | if read_only { READ_ONLY_FEATURE } else { 0 };
         Self {
-            transport: Transport::new(BLOCK_DEVICE_ID, FLUSH_FEATURE | LIMIT_FEATURES),
+            transport: Transport::new(BLOCK_DEVICE_ID, features),
             capacity: capacity_sectors,
+            read_only,
             bounce: [0; BOUNCE],
             pending: None,
             next_id: 0,

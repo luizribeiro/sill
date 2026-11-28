@@ -21,8 +21,16 @@ pub struct BlockMailbox<'a> {
 
 impl<'a> BlockMailbox<'a> {
     pub fn new(capacity_sectors: u64, memory: &'a MailboxMemory) -> Self {
+        Self::with_read_only(capacity_sectors, memory, false)
+    }
+
+    pub fn with_read_only(
+        capacity_sectors: u64,
+        memory: &'a MailboxMemory,
+        read_only: bool,
+    ) -> Self {
         Self {
-            block: Block::new(capacity_sectors),
+            block: Block::new(capacity_sectors, read_only),
             mailbox: Mailbox::new(memory),
             timeout_ticks: None,
             lease: Lease::Idle,

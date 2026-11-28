@@ -5,7 +5,7 @@ mod lifecycle;
 mod scatter;
 
 use super::super::block_request::{HEADER_SIZE, SECTOR_SIZE};
-use super::{Block, FLUSH_FEATURE, LIMIT_FEATURES, SEGMENT_SIZE};
+use super::{Block, FLUSH_FEATURE, IO_ERROR, LIMIT_FEATURES, READ_ONLY_FEATURE, SEGMENT_SIZE};
 
 const DESCRIPTOR: usize = 0x100;
 const AVAIL: usize = 0x200;
@@ -24,7 +24,7 @@ struct Guest {
 impl Guest {
     fn new(capacity: u64, flush: bool) -> Self {
         let mut guest = Self {
-            block: Block::new(capacity),
+            block: Block::new(capacity, false),
             ram: vec![0; RAM_SIZE],
         };
         guest.initialize(flush);
@@ -32,11 +32,14 @@ impl Guest {
     }
 
     fn initialize(&mut self, flush: bool) {
+        self.initialize_features(LIMIT_FEATURES | if flush { FLUSH_FEATURE } else { 0 });
+    }
+
+    fn initialize_features(&mut self, features: u64) {
         self.block.write(0x070, 3);
         self.block.write(0x024, 1);
         self.block.write(0x020, 1);
         self.block.write(0x024, 0);
-        let features = LIMIT_FEATURES | if flush { FLUSH_FEATURE } else { 0 };
         self.block.write(0x020, features as u32);
         self.block.write(0x070, 11);
         self.block.write(0x038, 8);
@@ -90,5 +93,42 @@ impl Guest {
             u32::from_le_bytes(self.ram[offset..offset + 4].try_into().unwrap()),
             u32::from_le_bytes(self.ram[offset + 4..offset + 8].try_into().unwrap()),
         )
+    }
+}
+
+#[test]
+fn read_only_blocks_writes_even_if_the_driver_declines_the_feature() {
+    for accepted in [false, true] {
+        let mut guest = Guest {
+            block: Block::new(3, true),
+            ram: vec![0; RAM_SIZE],
+        };
+        let negotiated = LIMIT_FEATURES | if accepted { READ_ONLY_FEATURE } else { 0 };
+        guest.initialize_features(negotiated);
+        assert_ne!(guest.block.read(0x010) & READ_ONLY_FEATURE as u32, 0);
+        assert_eq!(
+            guest.block.transport.negotiated(READ_ONLY_FEATURE),
+            accepted
+        );
+
+        guest.ram[DATA..DATA + SECTOR_SIZE].fill(0xa5);
+        guest.request(1, 1, Some((SECTOR_SIZE, false)));
+        assert!(guest.block.dispatch(&mut guest.ram).unwrap().is_none());
+        assert_eq!(guest.used(0), (1, 0, 1));
+        assert_eq!(guest.ram[STATUS], IO_ERROR);
+        assert_eq!(guest.block.bounce, [0; BOUNCE]);
+        assert!(guest.block.interrupt_pending());
+
+        guest.request(0, 1, Some((SECTOR_SIZE, true)));
+        let dispatch = guest.block.dispatch(&mut guest.ram).unwrap().unwrap();
+        let id = dispatch.id;
+        assert!(matches!(dispatch.request, super::Request::Read { .. }));
+        let data = [0x42; SECTOR_SIZE];
+        guest
+            .block
+            .complete(&mut guest.ram, id, super::Completion::Read(&data))
+            .unwrap();
+        assert_eq!(guest.ram[STATUS], 0);
+        assert_eq!(guest.ram[DATA..DATA + SECTOR_SIZE], data);
     }
 }

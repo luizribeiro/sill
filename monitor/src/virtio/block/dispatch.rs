@@ -1,6 +1,6 @@
 use super::{
     super::{Error, block_request::HEADER_SIZE},
-    Block, Dispatch, FLUSH_FEATURE, Pending, QUEUE, Request, RequestId, ram_identity,
+    Block, Dispatch, FLUSH_FEATURE, IO_ERROR, Pending, QUEUE, Request, RequestId, ram_identity,
     request_chain,
 };
 
@@ -32,6 +32,10 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
                 return Ok(None);
             }
         };
+        if self.read_only && matches!(request, Request::Write { .. }) {
+            self.fail(ram, &chain, IO_ERROR)?;
+            return Ok(None);
+        }
 
         let next_id = self.next_id.checked_add(1).ok_or(Error::Descriptor);
         self.next_id = transport.accept(next_id)?;
