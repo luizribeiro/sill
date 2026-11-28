@@ -58,4 +58,18 @@ mod pool {
             assert_eq!(mapping.entry, previous);
         }
     }
+
+    #[kani::proof]
+    fn retirement_is_permanent_and_preserves_the_issued_prefix() {
+        let used: usize = kani::any();
+        kani::assume(used <= PAGE_COUNT);
+        let mut pool = Pool::new();
+        pool.used = used;
+        assert_eq!(pool.retire(), Some(used));
+        assert_eq!(pool.resident(), 0);
+        assert_eq!(pool.map(kani::any(), kani::any()), None);
+        assert_eq!(pool.retire(), None);
+        assert_eq!(pool.used, used);
+        assert!(pool.retired);
+    }
 }

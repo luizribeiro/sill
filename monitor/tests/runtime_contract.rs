@@ -2,6 +2,8 @@
 
 #[path = "../src/svm/io.rs"]
 mod io;
+#[path = "../src/memory.rs"]
+mod memory;
 #[path = "../src/svm/mmio_decode.rs"]
 mod mmio_decode;
 #[path = "../src/svm/paging.rs"]
@@ -12,6 +14,8 @@ mod pata;
 mod pic;
 #[path = "../src/serial.rs"]
 mod serial;
+#[path = "../src/svm/tables.rs"]
+mod tables;
 #[path = "../src/svm/upstream/mod.rs"]
 mod upstream;
 
@@ -19,3 +23,8 @@ mod upstream;
 mod host_idt;
 #[path = "../src/svm/platform.rs"]
 mod platform;
+
+const PAGE_SIZE: usize = 4096;
+
+#[repr(C, align(4096))]
+struct Aligned<T>(T);

@@ -38,4 +38,18 @@ mod pool {
         assert_eq!(pool.map(last, FIRMWARE).unwrap().entry, last);
         assert_eq!(pool.resident(), PAGE_COUNT);
     }
+
+    #[test]
+    fn retirement_accounts_once_and_prevents_new_or_repeated_mappings() {
+        let mut pool = Pool::new();
+        let firmware = pool.map(0, FIRMWARE).unwrap();
+        let ram = pool.map(0, RAM).unwrap();
+        assert_eq!(pool.retire(), Some(2));
+        assert_eq!(pool.resident(), 0);
+        assert_eq!(pool.retire(), None);
+        assert_eq!(pool.map(firmware.entry, FIRMWARE), None);
+        assert_eq!(pool.map(ram.entry, RAM), None);
+        assert_eq!(pool.map(0, RAM), None);
+        assert_eq!(pool.used, 2);
+    }
 }
