@@ -23,19 +23,31 @@ pub(super) struct Mapping {
 
 pub(super) struct Pool {
     used: usize,
+    retired: bool,
 }
 
 impl Pool {
     pub(super) const fn new() -> Self {
-        Self { used: 0 }
+        Self {
+            used: 0,
+            retired: false,
+        }
     }
 
     pub(super) fn resident(&self) -> usize {
-        self.used
+        if self.retired { 0 } else { self.used }
+    }
+
+    pub(super) fn retire(&mut self) -> Option<usize> {
+        if self.retired {
+            return None;
+        }
+        self.retired = true;
+        Some(self.used)
     }
 
     pub(super) fn map(&mut self, previous: u64, flags: u64) -> Option<Mapping> {
-        if !matches!(flags, RAM | FIRMWARE) {
+        if self.retired || !matches!(flags, RAM | FIRMWARE) {
             return None;
         }
         if previous == 0 {

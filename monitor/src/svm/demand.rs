@@ -72,3 +72,10 @@ pub(super) fn report() {
         "\nSILL_DEMAND_APPLICATION_PAGES resident={resident} faults={faults}"
     );
 }
+
+pub(super) fn retire() {
+    super::tables::detach_application();
+    if let Some(pages) = frames::retire() {
+        let _ = writeln!(Serial, "\nSILL_DEMAND_APPLICATION_RETIRED pages={pages}");
+    }
+}

@@ -36,6 +36,11 @@ impl NestedTables {
             pd: [0; 512],
         }
     }
+
+    fn detach(&mut self) {
+        // SAFETY: The stopped vCPU has one populated root entry.
+        unsafe { write_volatile(self.root.as_mut_ptr(), 0) };
+    }
 }
 
 static mut NPT: [Aligned<NestedTables>; 2] =
@@ -131,4 +136,22 @@ pub fn initialize_guest(role: GuestRole, leaf_tables: Option<usize>) -> TableAdd
         msrs: addr_of!(MSRPM) as u64,
         nested,
     }
+}
+
+pub(super) fn detach_application() {
+    // SAFETY: The stopped Application owns a distinct, monitor-only NPT slot.
+    unsafe { (*addr_of_mut!(NPT[GuestRole::Application.slot()].0)).detach() };
+}
+
+#[cfg(test)]
+#[test]
+fn detach_disables_reachability_and_preserves_retired_table_contents() {
+    let mut tables = NestedTables::zero();
+    tables.root[0] = 0x10007;
+    tables.pdpt[0] = 0x20007;
+    tables.pd[0] = 0x30007;
+    tables.detach();
+    assert_eq!(tables.root, [0; 512]);
+    assert_eq!(tables.pdpt[0], 0x20007);
+    assert_eq!(tables.pd[0], 0x30007);
 }

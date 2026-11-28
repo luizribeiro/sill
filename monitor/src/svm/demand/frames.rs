@@ -27,6 +27,11 @@ pub(super) fn resident() -> usize {
     unsafe { (*addr_of!(POOL)).resident() }
 }
 
+pub(super) fn retire() -> Option<usize> {
+    // SAFETY: The monitor owns the pool and has permanently stopped its vCPU.
+    unsafe { (*addr_of_mut!(POOL)).retire() }
+}
+
 pub(super) fn map(index: usize, flags: u64) -> Option<(*mut u8, bool)> {
     assert!(PREPARED.load(Ordering::Relaxed));
     if index >= PAGE_COUNT {

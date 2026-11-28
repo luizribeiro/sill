@@ -193,6 +193,9 @@ pub fn run(
                     Serial,
                     "exit {code:#x} rip {rip:#x} info {info1:#x} {info2:#x}"
                 );
+                if demand_application && role == GuestRole::Application {
+                    demand::retire();
+                }
             }
         }
         if roles.iter().all(|role| stopped[role.slot()]) {
