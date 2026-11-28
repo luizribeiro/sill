@@ -17,6 +17,8 @@ const COMMAND: &str = "console=ttyS0,115200 rdinit=/init nokaslr acpi=off noapic
 const E820_COUNT: usize = 0x1e8;
 const E820_TABLE: usize = 0x2d0;
 
+pub type BootWrite = fn(usize, &[u8]) -> Result<(), &'static str>;
+
 pub fn load(
     kernel: &[u8],
     initrd: &[u8],
@@ -26,6 +28,7 @@ pub fn load(
     storage_mailbox: bool,
     storage_read_only: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
+    sparse_write: Option<BootWrite>,
 ) -> Result<u64, &'static str> {
     let role_option = match role {
         GuestRole::Single => "",
@@ -70,16 +73,17 @@ pub fn load(
             .map_err(|_| "Linux command line overflow")?;
     }
     let image = image::LinuxImage::parse(kernel, initrd.len(), usable_ram, command.len + 1)?;
-    // SAFETY: This range is reserved for the guest in the monitor's linker layout.
-    let ram =
-        unsafe { slice::from_raw_parts_mut(GuestRam::for_role(role).base as *mut u8, GUEST_SIZE) };
-    ram.fill(0);
-    write_boot_image(
-        &image,
-        initrd,
-        &command.bytes[..command.len],
-        &layout,
-        |gpa, data| {
+    let command_bytes = &command.bytes[..command.len];
+    if let Some(write) = sparse_write {
+        write_boot_image(&image, initrd, command_bytes, &layout, write)?;
+        write(STACK - 1, &[0])?;
+    } else {
+        // SAFETY: This range is reserved for the guest in the monitor's linker layout.
+        let ram = unsafe {
+            slice::from_raw_parts_mut(GuestRam::for_role(role).base as *mut u8, GUEST_SIZE)
+        };
+        ram.fill(0);
+        write_boot_image(&image, initrd, command_bytes, &layout, |gpa, data| {
             let end = gpa
                 .checked_add(data.len())
                 .ok_or("Linux boot write overflows")?;
@@ -87,8 +91,8 @@ pub fn load(
                 .ok_or("Linux boot write exceeds guest RAM")?
                 .copy_from_slice(data);
             Ok(())
-        },
-    )?;
+        })?;
+    }
     Ok(image.entry as u64)
 }
 

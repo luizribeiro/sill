@@ -13,6 +13,7 @@ use crate::{
 };
 
 pub(crate) mod clock;
+pub(crate) mod demand;
 mod exits;
 mod gpr;
 mod io;
@@ -78,7 +79,12 @@ pub fn run(
     storage_read_only: bool,
     disk_smoke: bool,
     preemption: bool,
+    demand_application: bool,
 ) -> ! {
+    assert!(
+        !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
+        "sparse Application RAM requires the CPU-only dual profile"
+    );
     initialize_svm();
     let virtual_legacy = roles.len() > 1;
     let xstate = virtual_legacy.then(XstatePolicy::detect);
@@ -101,7 +107,9 @@ pub fn run(
     let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
     let mut registers = [Registers::default(), Registers::default()];
     for (&role, entry) in roles.iter().zip(entries) {
-        let tables = tables::initialize_guest(role);
+        let leaf_tables =
+            (demand_application && role == GuestRole::Application).then(demand::leaf_tables);
+        let tables = tables::initialize_guest(role, leaf_tables);
         // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
         let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
         vmcb.initialize(
@@ -113,6 +121,9 @@ pub fn run(
             preemption,
         );
         registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
+    }
+    if demand_application {
+        demand::report();
     }
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; 2];
@@ -158,6 +169,9 @@ pub fn run(
                 } else {
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
                 }
+            }
+            if demand_application && demand::handle(role, vmcb) {
+                continue;
             }
             if network
                 .as_mut()

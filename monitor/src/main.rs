@@ -27,10 +27,14 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
     let mut command = [0; 1024];
-    let (roles, networking, storage_mailbox, storage_read_only, disk_smoke, preemption) =
+    let (roles, networking, storage_mailbox, storage_read_only, disk_smoke, preemption, demand) =
         boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
+    if demand {
+        // SAFETY: Boot selection verified the exclusive App window before any guest runs.
+        unsafe { svm::demand::prepare() };
+    }
     let mut entries = [0; 2];
     for (&role, entry) in roles.iter().zip(&mut entries) {
         *entry = linux::load(
@@ -42,6 +46,8 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             storage_mailbox,
             storage_read_only,
             disk_smoke.as_ref(),
+            (demand && role == memory::GuestRole::Application)
+                .then_some(svm::demand::write as linux::BootWrite),
         )
         .unwrap_or_else(|message| panic!("{message}"));
     }
@@ -54,6 +60,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         storage_read_only,
         disk_smoke.is_some(),
         preemption,
+        demand,
     )
 }
 
@@ -67,6 +74,7 @@ fn boot_selection(
     bool,
     bool,
     Option<boot_options::DiskSmoke<'_>>,
+    bool,
     bool,
 ) {
     assert_eq!(
@@ -97,17 +105,6 @@ fn boot_selection(
         physical_end >= boot_options::guest_ram_end(roles) as u64,
         "insufficient guest RAM"
     );
-    if boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
-        assert!(
-            svm::platform::is_qemu_tcg(),
-            "sill.boot.verify-ram requires QEMU TCG"
-        );
-        // SAFETY: The direct QEMU Multiboot loader supplies the bounded boot objects.
-        unsafe {
-            boot_verification::verify(boot_info, length, physical_end.min(1 << 30) as usize, roles)
-        };
-        let _ = writeln!(Serial, "SILL_BOOT_RAM_VERIFIED");
-    }
     let networking = boot_options::has_argument(arguments, b"sill.net");
     assert!(
         !networking || roles.len() == 2,
@@ -134,6 +131,22 @@ fn boot_selection(
         !preemption || disk_smoke.is_none(),
         "sill.preempt and sill.block.disk require separate outer IRQ routing"
     );
+    let demand = boot_options::demand_application(
+        arguments,
+        roles.len() == 2,
+        networking || storage_mailbox,
+    );
+    if demand || boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
+        assert!(
+            svm::platform::is_qemu_tcg(),
+            "boot RAM verification requires QEMU TCG"
+        );
+        // SAFETY: The direct QEMU Multiboot loader supplies the bounded boot objects.
+        unsafe {
+            boot_verification::verify(boot_info, length, physical_end.min(1 << 30) as usize, roles)
+        };
+        let _ = writeln!(Serial, "SILL_BOOT_RAM_VERIFIED");
+    }
     (
         roles,
         networking,
@@ -141,6 +154,7 @@ fn boot_selection(
         storage_read_only,
         disk_smoke,
         preemption,
+        demand,
     )
 }
 

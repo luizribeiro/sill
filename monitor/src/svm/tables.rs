@@ -1,6 +1,6 @@
 use core::ptr::{addr_of, addr_of_mut, write_volatile};
 
-use crate::memory::{self, GuestRam, GuestRole};
+use crate::memory::{self, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE};
 
 use super::{Aligned, PAGE_SIZE};
 
@@ -105,13 +105,25 @@ fn set_ports(io: &mut [u8], (first, last): (u16, u16), enabled: bool) {
     }
 }
 
-pub fn initialize_guest(role: GuestRole) -> TableAddresses {
+pub fn initialize_guest(role: GuestRole, leaf_tables: Option<usize>) -> TableAddresses {
     // SAFETY: Each role uses a fixed monitor-owned slot with distinct NPT pages.
     let nested = unsafe {
         let tables = &mut *addr_of_mut!(NPT[role.slot()].0);
         write_volatile(tables.root.as_mut_ptr(), tables.pdpt.as_ptr() as u64 | 7);
         write_volatile(tables.pdpt.as_mut_ptr(), tables.pd.as_ptr() as u64 | 7);
-        tables.pd = memory::guest_page_directory(GuestRam::for_role(role));
+        if let Some(base) = leaf_tables {
+            assert_eq!(role, GuestRole::Application);
+            assert!(base.is_multiple_of(PAGE_SIZE));
+            tables.pd.fill(0);
+            for (index, entry) in tables.pd[..GUEST_SIZE / HUGE_PAGE_SIZE]
+                .iter_mut()
+                .enumerate()
+            {
+                *entry = (base + index * PAGE_SIZE) as u64 | 7;
+            }
+        } else {
+            tables.pd = memory::guest_page_directory(GuestRam::for_role(role));
+        }
         tables.root.as_ptr() as u64
     };
     TableAddresses {
