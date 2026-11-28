@@ -1,4 +1,14 @@
+mod request;
+mod tests;
 mod wire;
+
+use super::block_request::Request;
+use wire::{Header, PAYLOAD_SIZE};
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum Error {
+    InvalidRequest,
+}
 
 #[test]
 fn starts_with_the_expected_idle_wire_layout() {
