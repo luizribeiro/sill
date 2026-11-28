@@ -5,6 +5,7 @@ mod request_chain;
 mod tests;
 
 use super::{
+    Error,
     block_request::Request,
     split::{Chain, MAX_QUEUE_SIZE},
     transport::Transport,
@@ -30,6 +31,7 @@ pub(super) struct Dispatch<'a> {
 
 pub(super) enum Completion<'a> {
     Read(&'a [u8]),
+    BufferedRead(usize),
     Ack,
     IoError,
 }
@@ -84,6 +86,17 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
 
     pub(super) fn interrupt_pending(&self) -> bool {
         self.transport.interrupt_pending()
+    }
+
+    pub(super) fn pending_id(&self) -> Option<RequestId> {
+        self.pending.as_ref().map(|pending| pending.id)
+    }
+
+    pub(super) fn read_buffer(&mut self, ram: &[u8]) -> Result<&mut [u8], Error> {
+        match self.pending.as_ref() {
+            Some(pending) if pending.ram != ram_identity(ram) => Err(Error::Memory),
+            _ => Ok(&mut self.bounce),
+        }
     }
 }
 

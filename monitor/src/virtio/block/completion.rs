@@ -18,6 +18,13 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
         }
         let pending = self.pending.take().unwrap();
         let chain = &pending.chain;
+        let completion = match completion {
+            Completion::BufferedRead(len) => self
+                .bounce
+                .get(..len)
+                .map_or(Completion::IoError, Completion::Read),
+            other => other,
+        };
         match (pending.request, completion) {
             (Request::Read { len, .. }, Completion::Read(data)) if data.len() == len => {
                 self.transport.accept(chain.copy_in(ram, data, 0))?;

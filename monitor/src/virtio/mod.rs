@@ -1,20 +1,13 @@
-#[cfg(test)]
 mod block;
-#[cfg(test)]
 mod block_request;
 mod dma;
 mod packet;
 mod split;
-#[cfg(test)]
 mod storage_block;
-#[cfg(test)]
-#[allow(dead_code)]
 mod storage_mailbox;
 mod transport;
 
-#[cfg(test)]
 pub use storage_block::BlockMailbox;
-#[cfg(test)]
 pub use storage_mailbox::{MAILBOX_SIZE, MailboxMemory};
 use transport::Transport;
 
@@ -34,6 +27,7 @@ pub enum Error {
     Queue,
     Descriptor,
     PacketSize,
+    Storage,
 }
 
 pub struct Net {

@@ -23,5 +23,6 @@ fn inactive_block_frontend_leaves_the_mailbox_idle() {
     assert_eq!(block.read(0x008), 2);
     assert_eq!(block.read(0x100), 8);
     block.write(0x070, 0);
+    assert_eq!(block.poll(&mut []), Ok(()));
     assert!(!block.interrupt_pending());
 }
