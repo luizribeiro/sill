@@ -1,0 +1,77 @@
+mod completion;
+mod dispatch;
+mod request_chain;
+#[cfg(test)]
+mod tests;
+
+use super::{
+    block_request::Request,
+    split::{Chain, MAX_QUEUE_SIZE},
+    transport::Transport,
+};
+
+const BLOCK_DEVICE_ID: u32 = 2;
+const FLUSH_FEATURE: u64 = 1 << 9;
+const LIMIT_FEATURES: u64 = (1 << 1) | (1 << 2);
+const SEGMENT_SIZE: usize = 4096;
+const QUEUE: usize = 0;
+const SUCCESS: u8 = 0;
+const IO_ERROR: u8 = 1;
+const UNSUPPORTED: u8 = 2;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct RequestId(u64);
+
+pub(super) struct Dispatch<'a> {
+    pub(super) id: RequestId,
+    pub(super) request: Request,
+    pub(super) write_data: Option<&'a [u8]>,
+}
+
+pub(super) enum Completion<'a> {
+    Read(&'a [u8]),
+    Ack,
+    IoError,
+}
+
+struct Pending {
+    id: RequestId,
+    request: Request,
+    chain: Chain,
+    ram: (usize, usize),
+}
+
+pub(super) struct Block<const BOUNCE: usize> {
+    transport: Transport<1>,
+    capacity: u64,
+    bounce: [u8; BOUNCE],
+    pending: Option<Pending>,
+    next_id: u64,
+}
+
+impl<const BOUNCE: usize> Block<BOUNCE> {
+    pub(super) fn new(capacity_sectors: u64) -> Self {
+        const {
+            assert!(BOUNCE >= SEGMENT_SIZE && BOUNCE.is_multiple_of(SEGMENT_SIZE));
+            assert!(BOUNCE / SEGMENT_SIZE <= MAX_QUEUE_SIZE as usize - 2);
+        }
+        Self {
+            transport: Transport::new(BLOCK_DEVICE_ID, FLUSH_FEATURE | LIMIT_FEATURES),
+            capacity: capacity_sectors,
+            bounce: [0; BOUNCE],
+            pending: None,
+            next_id: 0,
+        }
+    }
+
+    pub(super) fn read(&self, offset: u64) -> u32 {
+        match offset {
+            0x100..=0x107 => (self.capacity >> ((offset - 0x100) * 8)) as u32,
+            0x108..=0x10f => {
+                let limits = (SEGMENT_SIZE as u64) | ((BOUNCE / SEGMENT_SIZE) as u64) << 32;
+                (limits >> ((offset - 0x108) * 8)) as u32
+            }
+            _ => self.transport.read(offset),
+        }
+    }
+}
