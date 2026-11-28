@@ -13,7 +13,7 @@ nix build .#boot-image
 nix develop --command python3 tests/qemu-smoke.py result/sill-monitor.bin
 ```
 
-The runner prints the serial output and exits successfully when the nested BusyBox Linux guest reaches userspace and emits `SILL_LINUX_USERSPACE_READY`. If software emulation times out on a busy host, append `--timeout 300` to the command. This serial output is a boot log. Guest shell access and VM lifecycle commands are milestones in [PLAN.md](PLAN.md).
+The runner prints the serial output and exits successfully when the nested BusyBox Linux guest reaches userspace and emits `SILL_LINUX_USERSPACE_READY`. If software emulation times out on a busy host, append `--timeout 300` to the command.
 
 ## Try two Linux guests
 
@@ -22,6 +22,31 @@ nix develop --command python3 tests/qemu-http-smoke.py result/sill-monitor.bin
 ```
 
 Sill starts both guests at boot. The test sends an HTTP request to a forwarded loopback port. The request reaches the Driver VM's emulated NIC and travels over virtio-net to the Application VM, which returns HTTP 200 with `SILL_APPLICATION_HTTP_READY` followed by a newline.
+
+## Open a guest shell
+
+The `sill.serial` profile boots both bundled Linux guests with independent root shells. From `nix develop`, create a private directory for the sockets and launch QEMU.
+
+```sh
+serial_dir=$(mktemp -d)
+printf 'Guest consoles: %s\n' "$serial_dir"
+qemu-system-x86_64 -accel tcg -cpu max,+svm -m 768M -smp 1 \
+  -icount shift=3,align=off,sleep=off -seed 3 -rtc base=2026-01-01T00:00:00,clock=vm \
+  -display none -monitor none -nic none -no-reboot -serial stdio \
+  -chardev "socket,id=driver,path=$serial_dir/driver,server=on,wait=off" -serial chardev:driver \
+  -chardev "socket,id=app,path=$serial_dir/application,server=on,wait=off" -serial chardev:app \
+  -kernel result/sill-monitor.bin -append 'sill.dual sill.preempt sill.serial'
+```
+
+In another terminal, enter `nix develop` and replace `/path/from/launcher` with the printed directory.
+
+```sh
+socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/from/launcher/application
+```
+
+Press Enter to see `application#` after Linux boots, then run commands such as `uname -a`. Use the `driver` socket for the other guest. Type `exit` to start a fresh shell or close the terminal to detach. The sockets stay open until QEMU exits. Console output is best effort when a reader falls behind. The VM lifecycle API is planned in [PLAN.md](PLAN.md).
+
+Run `nix build -L .#checks.x86_64-linux.guest-serial` to verify both consoles and reconnect behavior.
 
 ## Build and check
 

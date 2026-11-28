@@ -222,6 +222,7 @@
             pkgs.git
             pkgs.python3
             pkgs.qemu
+            pkgs.socat
           ];
           inherit (hooks) shellHook;
         }
