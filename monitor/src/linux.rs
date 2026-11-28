@@ -1,6 +1,6 @@
-use core::slice;
+use core::{fmt, fmt::Write, slice};
 
-use crate::memory::{GUEST_BASE, GUEST_SIZE};
+use crate::memory::{GUEST_SIZE, GuestRam, GuestRole};
 
 #[path = "linux_image.rs"]
 mod image;
@@ -10,18 +10,47 @@ pub const BOOT_PARAMS: usize = 0x7000;
 pub const STACK: usize = 0x9000;
 
 const CMDLINE: usize = 0x20000;
-const COMMAND: &[u8] = b"console=ttyS0,115200 rdinit=/init nokaslr acpi=off noapic nolapic nosmp clocksource=tsc tsc=reliable earlycon=uart8250,io,0x3f8,115200 quiet\0";
+const COMMAND: &str = "console=ttyS0,115200 rdinit=/init nokaslr acpi=off noapic nolapic nosmp clocksource=tsc tsc=reliable earlycon=uart8250,io,0x3f8,115200 quiet";
 const E820_COUNT: usize = 0x1e8;
 const E820_TABLE: usize = 0x2d0;
 
-pub fn load(kernel: &[u8], initrd: &[u8]) -> Result<u64, &'static str> {
-    let image = image::LinuxImage::parse(kernel, initrd.len(), GUEST_SIZE, COMMAND.len())?;
+pub fn load(
+    kernel: &[u8],
+    initrd: &[u8],
+    role: GuestRole,
+    tsc_khz: Option<u64>,
+    networking: bool,
+) -> Result<u64, &'static str> {
+    let role_option = match role {
+        GuestRole::Single => "",
+        GuestRole::Driver => " sill.role=driver",
+        GuestRole::Application => " sill.role=application",
+    };
+    let mut command = CommandLine::new();
+    write!(command, "{COMMAND}{role_option}").map_err(|_| "Linux command line overflow")?;
+    if let Some(khz) = tsc_khz {
+        write!(command, " tsc_early_khz={khz}").map_err(|_| "Linux command line overflow")?;
+    }
+    if networking {
+        let irq = crate::svm::network::virtual_irq(role);
+        let mmio = crate::virtio::NET_MMIO_BASE;
+        write!(
+            command,
+            " sill.network=1 virtio_mmio.device=4K@{mmio:#x}:{irq}"
+        )
+        .map_err(|_| "Linux command line overflow")?;
+        if role == GuestRole::Driver {
+            write!(command, " pci=conf1").map_err(|_| "Linux command line overflow")?;
+        }
+    }
+    let image = image::LinuxImage::parse(kernel, initrd.len(), GUEST_SIZE, command.len + 1)?;
     // SAFETY: This range is reserved for the guest in the monitor's linker layout.
-    let ram = unsafe { slice::from_raw_parts_mut(GUEST_BASE as *mut u8, GUEST_SIZE) };
+    let ram =
+        unsafe { slice::from_raw_parts_mut(GuestRam::for_role(role).base as *mut u8, GUEST_SIZE) };
     ram.fill(0);
     copy_to(ram, image.entry, image.payload);
     copy_to(ram, image.initrd, initrd);
-    copy_to(ram, CMDLINE, COMMAND);
+    copy_to(ram, CMDLINE, &command.bytes[..command.len]);
 
     let params = &mut ram[BOOT_PARAMS..BOOT_PARAMS + 4096];
     copy_to(params, image::BOOT_HEADER, image.header);
@@ -38,6 +67,32 @@ pub fn load(kernel: &[u8], initrd: &[u8]) -> Result<u64, &'static str> {
     copy_to(ram, GDT + 16, &0x00cf9b000000ffffu64.to_le_bytes());
     copy_to(ram, GDT + 24, &0x00cf93000000ffffu64.to_le_bytes());
     Ok(image.entry as u64)
+}
+
+struct CommandLine {
+    bytes: [u8; 256],
+    len: usize,
+}
+
+impl CommandLine {
+    const fn new() -> Self {
+        Self {
+            bytes: [0; 256],
+            len: 0,
+        }
+    }
+}
+
+impl Write for CommandLine {
+    fn write_str(&mut self, value: &str) -> fmt::Result {
+        let end = self.len + value.len();
+        self.bytes
+            .get_mut(self.len..end)
+            .ok_or(fmt::Error)?
+            .copy_from_slice(value.as_bytes());
+        self.len = end;
+        Ok(())
+    }
 }
 
 fn copy_to(target: &mut [u8], offset: usize, data: &[u8]) {
