@@ -93,6 +93,7 @@
         };
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
       demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
+      demandRetirementImage = capsuleImage "sill-demand-retirement-capsule" ./tests/demand-retirement.S;
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -276,6 +277,28 @@
           python3 ${./tests}/qemu-demand-touch.py ${demandTouchImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        demand-retirement = qemuCheck "sill-demand-retirement" "${demandRetirementImage}/sill-monitor.bin" [
+          "--ordered"
+          "--expect"
+          "SILL_DEMAND_APPLICATION_PAGES resident=103 faults=0"
+          "--expect"
+          "SILL_DEMAND_APPLICATION_PAGES resident=104 faults=1"
+          "--expect"
+          "SILL_RETIRE_APPLICATION_STOPPING"
+          "--expect"
+          "SILL_GUEST_STOPPED Application Shutdown"
+          "--expect"
+          "SILL_DEMAND_APPLICATION_RETIRED pages=104"
+          "--expect"
+          "SILL_RETIRE_DRIVER_HEARTBEAT"
+          "--expect"
+          "SILL_RETIRE_DRIVER_HEARTBEAT"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.demand"
+        ];
         preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
