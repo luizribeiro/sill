@@ -1,3 +1,7 @@
+#[cfg(test)]
+mod block;
+#[cfg(test)]
+mod block_request;
 mod dma;
 mod packet;
 mod split;
