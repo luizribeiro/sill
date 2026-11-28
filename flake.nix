@@ -151,6 +151,30 @@
           kani --output-format terse "proofs/${proof}.rs"
           touch "$out"
         '';
+      mailboxModel = pkgs.runCommand "sill-mailbox-model" { nativeBuildInputs = [ pkgs.tlaplus ]; } ''
+        cp ${./tests/mailbox-model}/* .
+        mkdir "$out"
+        tlc -deadlock -workers 1 -metadir safe-states -config safe.cfg \
+          -dump dot,actionlabels "$out/safe.dot" StorageMailbox.tla
+        if tlc -deadlock -workers 1 -metadir early-states -config early-reuse.cfg StorageMailbox.tla > "$out/counterexample.txt" 2>&1; then
+          echo "TLC should find a stale completion if reuse before drain is allowed" >&2
+          exit 1
+        fi
+        grep -F 'Invariant NoStaleCompletion is violated' "$out/counterexample.txt" || {
+          cat "$out/counterexample.txt" >&2
+          exit 1
+        }
+      '';
+      buildStorageContracts = ''
+        build_storage_contracts() {
+          export CARGO_HOME="$TMPDIR/cargo-home"
+          export CARGO_TARGET_DIR="$TMPDIR/cargo-target"
+          cargo build --offline --locked --lib --manifest-path ${./driver/storage}/Cargo.toml
+          rustc --edition=2024 --test ${./monitor}/tests/storage_block_contract.rs \
+            --extern sill_storage="$CARGO_TARGET_DIR/debug/libsill_storage.rlib" \
+            "$@" -o storage-block
+        }
+      '';
       hooks = import ./nix/git-hooks.nix {
         inherit toolchain;
         inherit (git-hooks.lib.${system}) run;
@@ -249,19 +273,7 @@
               done
               touch "$out"
             '';
-        mailbox-model = pkgs.runCommand "sill-mailbox-model" { nativeBuildInputs = [ pkgs.tlaplus ]; } ''
-          cp ${./tests/mailbox-model}/* .
-          mkdir "$out"
-          tlc -deadlock -workers 1 -metadir safe-states -config safe.cfg StorageMailbox.tla
-          if tlc -deadlock -workers 1 -metadir early-states -config early-reuse.cfg StorageMailbox.tla > "$out/counterexample.txt" 2>&1; then
-            echo "TLC should find a stale completion if reuse before drain is allowed" >&2
-            exit 1
-          fi
-          grep -F 'Invariant NoStaleCompletion is violated' "$out/counterexample.txt" || {
-            cat "$out/counterexample.txt" >&2
-            exit 1
-          }
-        '';
+        mailbox-model = mailboxModel;
         frame-retirement-model =
           pkgs.runCommand "sill-frame-retirement-model" { nativeBuildInputs = [ pkgs.tlaplus ]; }
             ''
@@ -281,13 +293,24 @@
         storage-contracts =
           pkgs.runCommandCC "sill-storage-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
-              export CARGO_HOME="$TMPDIR/cargo-home"
-              export CARGO_TARGET_DIR="$TMPDIR/cargo-target"
-              cargo build --offline --locked --lib --manifest-path ${./driver/storage}/Cargo.toml
-              rustc --edition=2024 --test ${./monitor}/tests/storage_block_contract.rs \
-                --extern sill_storage="$CARGO_TARGET_DIR/debug/libsill_storage.rlib" -o storage-block
+              ${buildStorageContracts}
+              build_storage_contracts
               ./storage-block --skip virtio::
               touch "$out"
+            '';
+        mailbox-traces =
+          pkgs.runCommandCC "sill-mailbox-traces"
+            {
+              nativeBuildInputs = [
+                toolchain
+                pkgs.python3
+              ];
+            }
+            ''
+              ${buildStorageContracts}
+              build_storage_contracts --cfg mailbox_trace
+              sh ${./tests/mailbox-model}/check-traces.sh ./storage-block \
+                ${mailboxModel}/safe.dot "$out"
             '';
         storage-readiness = qemuCheck "sill-storage-readiness" "${backendStopImage}/sill-monitor.bin" (
           [
