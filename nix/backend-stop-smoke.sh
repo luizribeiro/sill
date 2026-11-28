@@ -12,7 +12,16 @@ case "$1" in
     insmod /modules/sill_storage.ko
     truncate -s 1048576 "$volume"
     dd if="$expected" of="$volume" bs=512 seek=9 count=1 conv=notrunc status=none
-    /bin/sill-storage "$volume" &
+    set -- "$volume"
+    read -r command </proc/cmdline
+    case " $command " in
+      *' sill.block.ready=1 '*)
+        printf '\nSILL_STORAGE_DRIVER_DELAYING\n'
+        sleep 3
+        set -- --attachment-id 1 "$@"
+        ;;
+    esac
+    /bin/sill-storage "$@" &
     service=$!
     for _ in $(seq 60); do
       kill -0 "$service"

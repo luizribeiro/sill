@@ -13,6 +13,7 @@ def main():
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
     parser.add_argument("marker", nargs="?")
     parser.add_argument("--expect", action="append", default=[])
+    parser.add_argument("--reject", action="append", default=[])
     parser.add_argument("--ordered", action="store_true", help="require markers in --expect order")
     parser.add_argument("--timeout", type=float, default=90)
     arguments = sys.argv[1:]
@@ -35,7 +36,7 @@ def main():
             command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE
         ) as qemu:
             try:
-                wait_for_markers(qemu, markers, time.monotonic() + args.timeout, args.ordered)
+                wait_for_markers(qemu, markers, time.monotonic() + args.timeout, args.ordered, args.reject)
             finally:
                 stop(qemu)
     except (OSError, RuntimeError) as error:

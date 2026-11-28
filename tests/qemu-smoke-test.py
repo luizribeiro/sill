@@ -55,6 +55,14 @@ class MarkerTests(unittest.TestCase):
         ordered = self.run_smoke(b"STOPPED\r\nHEARTBEAT\r\nHEARTBEAT\r\n", *markers)
         self.assertEqual(ordered.returncode, 0, ordered.stderr)
 
+    def test_rejects_a_forbidden_marker_before_completion(self):
+        args = ("--expect", "DONE", "--reject", "APP_READY")
+        invalid = self.run_smoke(b"APP_READY\r\nDONE\r\n", *args)
+        self.assertEqual(invalid.returncode, 1)
+        self.assertIn(b"Saw forbidden serial marker APP_READY", invalid.stderr)
+        valid = self.run_smoke(b"NOT_APP_READY\r\nDONE\r\n", *args)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

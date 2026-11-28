@@ -1,0 +1,33 @@
+#!/bin/busybox sh
+set -efu
+
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t devtmpfs devtmpfs /dev
+
+read -r command </proc/cmdline
+case " $command " in
+  *' sill.role=application '*)
+    printf '\nSILL_APPLICATION_USERSPACE_READY\n'
+    exec sleep infinity
+    ;;
+  *' sill.role=driver '*)
+    printf '\nSILL_DRIVER_USERSPACE_READY\n'
+    ;;
+  *) exit 1 ;;
+esac
+
+insmod /modules/sill_storage.ko
+volume=/storage-smoke.raw
+truncate -s 1048576 "$volume"
+status=0
+timeout -s KILL 8 /bin/sill-storage --attachment-id 2 "$volume" >/claim-error 2>&1 || status=$?
+cat /claim-error
+test "$status" -eq 1
+grep -Fq 'storage attachment offer does not match volume' /claim-error
+printf '\nSILL_STORAGE_CLAIM_REJECTED\n'
+while true; do
+  printf '\nSILL_DRIVER_HEARTBEAT\n'
+  sleep 1
+done

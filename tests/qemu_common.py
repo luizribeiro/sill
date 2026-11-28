@@ -59,9 +59,12 @@ def serial_lines(qemu, deadline):
                 break
 
 
-def wait_for_markers(qemu, markers, deadline, ordered=False):
+def wait_for_markers(qemu, markers, deadline, ordered=False, reject=()):
     missing = [marker.encode() for marker in markers]
+    forbidden = {marker.encode() for marker in reject}
     for line in serial_lines(qemu, deadline):
+        if line in forbidden:
+            raise RuntimeError(f"Saw forbidden serial marker {line.decode()}")
         if ordered:
             if missing and line == missing[0]:
                 missing.pop(0)
