@@ -15,5 +15,7 @@ mod serial;
 #[path = "../src/svm/upstream/mod.rs"]
 mod upstream;
 
+#[path = "../src/svm/quantum/idt.rs"]
+mod host_idt;
 #[path = "../src/svm/platform.rs"]
 mod platform;

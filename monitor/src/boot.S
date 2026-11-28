@@ -62,6 +62,20 @@ boot64:
     call monitor_main
     ud2
 
+.global map_quantum_apic
+map_quantum_apic:
+    mov eax, offset boot_apic_pd
+    or eax, 3
+    mov [rip + boot_pdpt + 3*8], rax
+    mov eax, offset boot_apic_pt
+    or eax, 3
+    mov [rip + boot_apic_pd + 503*8], rax
+    mov eax, 0xfee0001b
+    mov [rip + boot_apic_pt], rax
+    mov eax, 0xfee00000
+    invlpg [rax]
+    ret
+
 .balign 8
 boot_gdt:
     .quad 0
@@ -77,6 +91,8 @@ boot_gdtr:
 boot_pml4: .skip 4096
 boot_pdpt: .skip 4096
 boot_pd: .skip 4096
+boot_apic_pd: .skip 4096
+boot_apic_pt: .skip 4096
 .balign 16
 boot_stack: .skip 32768
 boot_stack_end:
