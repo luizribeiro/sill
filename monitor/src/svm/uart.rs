@@ -1,5 +1,9 @@
 pub const UART_PORT: u16 = 0x3f8;
 
+#[cfg(test)]
+#[path = "uart_tests.rs"]
+mod tests;
+
 pub struct Uart {
     registers: [u8; 8],
     divisor: [u8; 2],
@@ -52,6 +56,44 @@ impl Uart {
             5 => 0x60 | u8::from(self.received != 0),
             6 => self.modem_status(),
             _ => self.registers[index],
+        }
+    }
+
+    pub fn write(&mut self, index: usize, value: u8) -> Option<u8> {
+        if index < 2 && self.registers[3] & 0x80 != 0 {
+            self.divisor[index] = value;
+            return None;
+        }
+        if index == 0 {
+            self.tx_irq = true;
+            if self.registers[4] & 0x10 == 0 {
+                return Some(value);
+            }
+            let capacity = if self.fifo { self.receive.len() } else { 1 };
+            if self.received < capacity {
+                self.receive[self.received] = value;
+                self.received += 1;
+            }
+        } else if index == 2 {
+            self.fifo = value & 1 != 0;
+            if value & 2 != 0 {
+                self.received = 0;
+            }
+        } else {
+            if index == 1 && value & !self.registers[1] & 2 != 0 {
+                self.tx_irq = true;
+            }
+            self.registers[index] = value;
+        }
+        None
+    }
+
+    fn modem_status(&self) -> u8 {
+        let control = self.registers[4];
+        if control & 0x10 == 0 {
+            0xb0
+        } else {
+            (control & 1) << 5 | (control & 2) << 3 | (control & 0x0c) << 4
         }
     }
 }
