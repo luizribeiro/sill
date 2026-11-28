@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 build = "build.rs"
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
 [profile.release]
 panic = "abort"
 lto = true

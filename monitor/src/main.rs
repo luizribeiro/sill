@@ -34,6 +34,7 @@ struct BootProfile<'a> {
     storage_ready: bool,
     smp: bool,
     guest_serial: bool,
+    managed: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -49,7 +50,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     let mut entries = [0; 2];
     for (&role, entry) in profile.roles.iter().zip(&mut entries) {
-        *entry = linux::load(
+        let loaded = linux::load(
             KERNEL,
             INITRD,
             role,
@@ -62,8 +63,14 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             profile.disk_smoke.as_ref(),
             (profile.demand && role == memory::GuestRole::Application)
                 .then_some(svm::demand::write as linux::BootWrite),
-        )
-        .unwrap_or_else(|message| panic!("{message}"));
+        );
+        match loaded {
+            Ok(address) => *entry = address,
+            Err(message) if profile.managed && role == memory::GuestRole::Application => {
+                let _ = writeln!(Serial, "SILL_APPLICATION_PREPARE_FAILED {message}");
+            }
+            Err(message) => panic!("{message}"),
+        }
     }
     if profile.smp {
         svm::smp_run::run(entries, tsc_khz.expect("sill.smp requires dual guests"));
@@ -80,6 +87,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.demand,
         profile.storage_ready,
         profile.guest_serial,
+        profile.managed,
     )
 }
 
@@ -157,6 +165,8 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         !guest_serial || (preemption && !networking && !storage_mailbox && !demand),
         "sill.serial requires preemptive eager CPU-only dual guests"
     );
+    let managed = boot_options::has_argument(arguments, b"sill.manage");
+    assert!(!managed || guest_serial, "sill.manage requires sill.serial");
     if smp
         || demand
         || guest_serial
@@ -183,6 +193,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_ready,
         smp,
         guest_serial,
+        managed,
     }
 }
 

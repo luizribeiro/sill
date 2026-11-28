@@ -25,6 +25,30 @@ impl Lifecycle {
         }
     }
 
+    pub(super) fn runnable(&self) -> bool {
+        self.state.runnable()
+    }
+
+    pub(super) fn prepare_failed(&mut self) {
+        self.state.apply(Event::PrepareFailed);
+    }
+
+    pub(super) fn record_entry(&mut self, valid: bool) {
+        self.state.apply(if valid {
+            Event::Entered
+        } else {
+            Event::EntryFailed
+        });
+    }
+
+    pub(super) fn record_exit(&mut self, shutdown: bool) {
+        self.state.apply(if shutdown {
+            Event::GuestShutdown
+        } else {
+            Event::GuestFailed
+        });
+    }
+
     pub(super) fn access(
         &mut self,
         driver: bool,

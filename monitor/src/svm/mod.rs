@@ -19,6 +19,7 @@ mod exits;
 mod gpr;
 mod io;
 mod legacy;
+mod lifecycle;
 mod mmio;
 mod mmio_decode;
 mod msr;
@@ -86,6 +87,7 @@ pub fn run(
     demand_application: bool,
     storage_ready: bool,
     guest_serial: bool,
+    managed: bool,
 ) -> ! {
     assert!(
         !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
@@ -116,7 +118,15 @@ pub fn run(
         legacy[GuestRole::Application.slot()].attach_console(ConsolePort::APPLICATION);
     }
     let mut registers = [Registers::default(), Registers::default()];
+    let mut lifecycle = managed.then(lifecycle::Lifecycle::new);
     for (&role, entry) in roles.iter().zip(entries) {
+        if role == GuestRole::Application
+            && entry == 0
+            && let Some(device) = &mut lifecycle
+        {
+            device.prepare_failed();
+            continue;
+        }
         let leaf_tables =
             (demand_application && role == GuestRole::Application).then(demand::leaf_tables);
         let tables = tables::initialize_guest(role, leaf_tables);
@@ -146,7 +156,7 @@ pub fn run(
     let mut revocation = demand::revocation::Revocation::Dormant;
     loop {
         for &role in roles {
-            if stopped[role.slot()] {
+            if !runnable(role, &stopped, lifecycle.as_ref()) {
                 continue;
             }
             if role == GuestRole::Application
@@ -199,6 +209,11 @@ pub fn run(
                     }
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
                     xstate.save(guest);
+                    if role == GuestRole::Application
+                        && let Some(device) = &mut lifecycle
+                    {
+                        device.record_entry(vmcb.exit_code() != u64::MAX);
+                    }
                     if let Some(quantum) = &quantum
                         && quantum.finish(vmcb.exit_code())
                     {
@@ -216,6 +231,20 @@ pub fn run(
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
                 }
             }
+            if vmcb.exit_code() == 0x7b
+                && let Some(device) = &mut lifecycle
+                && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
+                && let Some(value) = device.access(
+                    role == GuestRole::Driver,
+                    io.port,
+                    io.width,
+                    io.input,
+                    vmcb.rax() as u32,
+                )
+            {
+                vmcb.finish_io(io, value);
+                continue;
+            }
             if demand_application && demand::handle(role, vmcb) {
                 continue;
             }
@@ -232,6 +261,11 @@ pub fn run(
                 && let Err(reason) = exits::handle(vmcb, registers)
             {
                 stopped[role.slot()] = true;
+                if role == GuestRole::Application
+                    && let Some(device) = &mut lifecycle
+                {
+                    device.record_exit(matches!(reason, exits::GuestExit::Shutdown));
+                }
                 let _ = writeln!(Serial, "SILL_GUEST_STOPPED {role:?} {reason:?}");
                 let (code, rip) = (vmcb.exit_code(), vmcb.rip());
                 let (info1, info2) = (vmcb.exit_info1(), vmcb.exit_info2());
@@ -246,11 +280,23 @@ pub fn run(
                 }
             }
         }
-        if roles.iter().all(|role| stopped[role.slot()]) {
+        if roles
+            .iter()
+            .all(|&role| !runnable(role, &stopped, lifecycle.as_ref()))
+        {
             // SAFETY: There are no remaining guests to schedule.
             unsafe { asm!("hlt", options(nomem, nostack)) };
         }
     }
+}
+
+fn runnable(
+    role: GuestRole,
+    stopped: &[bool; 2],
+    lifecycle: Option<&lifecycle::Lifecycle>,
+) -> bool {
+    !stopped[role.slot()]
+        && (role != GuestRole::Application || lifecycle.is_none_or(lifecycle::Lifecycle::runnable))
 }
 
 fn initialize_svm() {
