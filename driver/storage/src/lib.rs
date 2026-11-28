@@ -4,6 +4,10 @@ use std::{
     os::{fd::AsRawFd, unix::fs::FileExt},
 };
 
+mod mailbox;
+
+pub use mailbox::{MAILBOX_SIZE, Mailbox};
+
 pub struct Volume {
     file: File,
     base: u64,

@@ -1,4 +1,4 @@
-use sill_storage::Volume;
+use sill_storage::{Mailbox, Volume};
 use std::{
     fs::{File, OpenOptions, remove_file},
     io::{self, ErrorKind},
@@ -116,4 +116,33 @@ fn rejects_descriptors_that_cannot_write_at_an_offset() {
         Volume::new(File::open(&scratch.0).unwrap(), 0, 512),
         ErrorKind::InvalidInput,
     );
+}
+
+#[test]
+fn validates_mapping_and_publishes_one_response_without_touching_the_header() {
+    let words = [const { std::sync::atomic::AtomicU32::new(0) }; 1025];
+    let base = std::ptr::NonNull::from(&words).cast::<u8>();
+    // SAFETY: The memory stays live and the test peer observes state ownership.
+    let mut mailbox = unsafe {
+        assert!(Mailbox::from_mapping(base, 4095).is_none());
+        assert!(Mailbox::from_mapping(base.add(1), 4096).is_none());
+        Mailbox::from_mapping(base, size_of_val(&words)).unwrap()
+    };
+    let (_scratch, file) = ScratchFile::create(8);
+    let mut volume = Volume::new(file, 0, 8).unwrap();
+    volume.write(4, &[0xa5; 4]).unwrap();
+    assert!(!mailbox.poll(&mut volume));
+    let header = [0u32, 42, 0, 4, 0, 4].map(u32::to_le);
+    for (slot, value) in words[1..7].iter().zip(header) {
+        slot.store(value, Ordering::Relaxed);
+    }
+    words[7].store(1u32.to_le(), Ordering::Relaxed);
+    words[0].store(1u32.to_le(), Ordering::Release);
+    assert!(mailbox.poll(&mut volume));
+    assert_eq!(words[0].load(Ordering::Acquire), 2u32.to_le());
+    let reply = std::array::from_fn(|index| words[1 + index].load(Ordering::Relaxed));
+    assert_eq!(reply, header);
+    assert_eq!(words[7].load(Ordering::Relaxed), 0);
+    assert_eq!(words[1024].load(Ordering::Relaxed), 0xa5a5a5a5);
+    assert!(!mailbox.poll(&mut volume));
 }
