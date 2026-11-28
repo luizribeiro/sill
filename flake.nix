@@ -128,7 +128,7 @@
             echo "TLC should find a stale completion if reuse before drain is allowed" >&2
             exit 1
           fi
-          grep -F 'Invariant NoStaleSuccess is violated' "$out/counterexample.txt" || {
+          grep -F 'Invariant NoStaleCompletion is violated' "$out/counterexample.txt" || {
             cat "$out/counterexample.txt" >&2
             exit 1
           }

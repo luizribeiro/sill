@@ -36,11 +36,11 @@ Publish ==
 
 Drain ==
     /\ wire = "response"
-    /\ stale' = (stale \/ (frontend = header /\ payload # frontend))
+    /\ stale' = (stale \/ (frontend # 0 /\ payload # frontend))
     /\ frontend' = 0 /\ wire' = "idle" /\ header' = 0 /\ payload' = 0
     /\ UNCHANGED <<submitted, driver>>
 
 Next == Submit \/ Acquire \/ RetireFrontend \/ Publish \/ Drain
 Spec == Init /\ [][Next]_vars
-NoStaleSuccess == ~stale
+NoStaleCompletion == ~stale
 ====
