@@ -70,6 +70,7 @@ We will use a custom hypervisor to measure what this design actually requires. F
 - Use Kani on the monitor's bounded Rust logic. The flake checks guest buffer ranges, 16-bit little-endian reads from slices of up to eight bytes, fixed-size virtio block headers and transfer bounds, and the guest page-directory leaves and role ranges. [Kani](https://model-checking.github.io/kani/)
 - Verify AMD I/O permission map construction for the dual disk profile. For every port, the Application retains its baseline permissions. Only the Driver gains access to the scoped ATA ports while that profile is enabled.
 - Use TLA+ to model shared resource ownership through frontend reset, timeout, and recovery. The mailbox model checks one monitor producer, one driver, and three tickets under sequential consistency. It permits an indefinitely stalled backend and includes an early-reuse counterexample. [TLA+ tools](https://lamport.azurewebsites.net/tla/tools.html)
+- The prospective frame-retirement model covers one frame under sequential consistency. It separates NPT removal from CPU translation revocation, DMA drain, and software borrow release. Its negative controls demonstrate early CPU or DMA reuse and cross-generation data exposure when zeroing is skipped. Monitor behavior and hardware invalidation remain outside this model.
 - Record each proof's input bounds and hardware assumptions. Extend checks as guest memory becomes dynamic and devices gain DMA access. Use QEMU and hardware tests for guest boot, interrupt delivery, and device behavior.
 
 ## Subagent work

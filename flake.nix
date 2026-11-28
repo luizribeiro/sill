@@ -191,6 +191,14 @@
             exit 1
           }
         '';
+        frame-retirement-model =
+          pkgs.runCommand "sill-frame-retirement-model" { nativeBuildInputs = [ pkgs.tlaplus ]; }
+            ''
+              cp ${./tests/frame-retirement-model}/* .
+              sh check.sh tlc "$TMPDIR/frame-model"
+              mkdir "$out"
+              cp "$TMPDIR"/frame-model/*.log "$out/"
+            '';
         storage-contracts =
           pkgs.runCommandCC "sill-storage-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
