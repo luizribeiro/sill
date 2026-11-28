@@ -21,3 +21,58 @@ pub fn guest_ram_end(roles: &[GuestRole]) -> usize {
         GUEST_END
     }
 }
+
+pub(crate) struct DiskSmoke<'a> {
+    pub(crate) phase: &'a str,
+    pub(crate) nonce: &'a str,
+}
+
+pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
+    if !has_argument(arguments, b"sill.block.disk") {
+        return None;
+    }
+    let value = |key| {
+        let mut matches = arguments
+            .split(|byte| byte.is_ascii_whitespace())
+            .filter_map(|argument| argument.strip_prefix(key));
+        let value = matches.next().expect("missing disk smoke argument");
+        assert!(matches.next().is_none(), "duplicate disk smoke argument");
+        core::str::from_utf8(value).expect("disk smoke argument is not UTF-8")
+    };
+    let phase = value(b"sill.block.phase=".as_slice());
+    let nonce = value(b"sill.block.nonce=".as_slice());
+    assert!(
+        matches!(phase, "write" | "read"),
+        "invalid disk smoke phase"
+    );
+    assert!(
+        nonce.len() == 32
+            && nonce
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')),
+        "invalid disk smoke nonce"
+    );
+    Some(DiskSmoke { phase, nonce })
+}
+
+#[cfg(test)]
+mod disk_tests {
+    use super::disk_smoke;
+
+    #[test]
+    fn parses_only_an_opted_in_disk_smoke() {
+        assert!(disk_smoke(b"sill.dual sill.block sill.block.disk=0").is_none());
+        let profile = disk_smoke(
+            b"sill.block.phase=read sill.block.disk sill.block.nonce=0123456789abcdef0123456789abcdef",
+        )
+        .unwrap();
+        assert_eq!(profile.phase, "read");
+        assert_eq!(profile.nonce, "0123456789abcdef0123456789abcdef");
+    }
+
+    #[test]
+    #[should_panic(expected = "invalid disk smoke nonce")]
+    fn rejects_a_nonce_with_untrusted_command_line_text() {
+        disk_smoke(b"sill.block.disk sill.block.phase=write sill.block.nonce=bad");
+    }
+}
