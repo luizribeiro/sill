@@ -32,6 +32,9 @@
         targets = [ target ];
         extensions = [ "rustfmt" ];
       };
+      kani = pkgs.callPackage ./nix/kani.nix {
+        toolchain = pkgs.rust-bin.nightly."2026-08-21".minimal;
+      };
       guest = pkgs.callPackage ./guest/guest.nix { inherit storageService; };
       guestPaths = {
         SILL_GUEST_KERNEL = "${guest}/bzImage";
@@ -83,6 +86,16 @@
       );
 
       checks.${system} = {
+        guest-buffer-proof =
+          pkgs.runCommandCC "sill-guest-buffer-proof" { nativeBuildInputs = [ kani ]; }
+            ''
+              cp -r ${./monitor} monitor
+              chmod -R u+w monitor
+              cd monitor
+              export RUSTFLAGS='--edition=2024 --check-cfg=cfg(test)'
+              kani --output-format terse proofs/dma.rs
+              touch "$out"
+            '';
         pata = pkgs.callPackage ./nix/pata-check.nix { };
         driver-storage = pkgs.runCommandCC "sill-driver-storage" { nativeBuildInputs = [ toolchain ]; } ''
           export CARGO_HOME="$TMPDIR/cargo-home"
