@@ -31,7 +31,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         *entry = linux::load(KERNEL, INITRD, role, tsc_khz, networking, storage_mailbox)
             .unwrap_or_else(|message| panic!("{message}"));
     }
-    svm::run(roles, entries, tsc_khz, networking)
+    svm::run(roles, entries, tsc_khz, networking, storage_mailbox)
 }
 
 fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRole], bool, bool) {

@@ -1,22 +1,34 @@
-use crate::virtio::{NET_MMIO_BASE, NET_MMIO_SIZE, Net};
-
 use super::{Registers, Vmcb, mmio_decode, paging};
 
 const WRITE: u64 = 1 << 1;
 const FETCH: u64 = 1 << 4;
 const PAGE_WALK: u64 = 1 << 33;
+const DEVICE_PAGE_SIZE: u64 = 4096;
 
-pub fn handle(vmcb: &mut Vmcb, registers: &mut Registers, ram: &[u8], net: &mut Net) -> Option<()> {
+pub(super) trait Device {
+    const BASE: u64;
+
+    fn read(&self, offset: u64) -> u32;
+    fn write(&mut self, offset: u64, value: u32);
+}
+
+pub(super) fn handle<D: Device>(
+    vmcb: &mut Vmcb,
+    registers: &mut Registers,
+    ram: &[u8],
+    device: &mut D,
+) -> Option<()> {
     let reason = vmcb.exit_info1();
-    let offset = vmcb.exit_info2().checked_sub(NET_MMIO_BASE)?;
-    if offset >= NET_MMIO_SIZE || reason & (FETCH | PAGE_WALK) != 0 {
+    let offset = vmcb.exit_info2().checked_sub(D::BASE)?;
+    if offset >= DEVICE_PAGE_SIZE || reason & (FETCH | PAGE_WALK) != 0 {
         return None;
     }
 
     let mut bytes = [0; 15];
     let length = fetch(vmcb, ram, &mut bytes);
     let access = mmio_decode::decode(&bytes[..length])?;
-    if access.write != (reason & WRITE != 0) || offset + u64::from(access.width) > NET_MMIO_SIZE {
+    if access.write != (reason & WRITE != 0) || offset + u64::from(access.width) > DEVICE_PAGE_SIZE
+    {
         return None;
     }
     if offset < 0x100 && (access.width != 4 || offset & 3 != 0) {
@@ -31,9 +43,9 @@ pub fn handle(vmcb: &mut Vmcb, registers: &mut Registers, ram: &[u8], net: &mut 
         if offset >= 0x100 {
             return None;
         }
-        net.write(offset, ((value >> shift) & mask) as u32);
+        device.write(offset, ((value >> shift) & mask) as u32);
     } else {
-        let read = u64::from(net.read(offset)) & mask;
+        let read = u64::from(device.read(offset)) & mask;
         let result = if access.width == 4 {
             read
         } else {

@@ -3,9 +3,14 @@ use core::{
     fmt::Write,
     mem::{offset_of, size_of},
     ptr::{addr_of, addr_of_mut},
+    slice,
 };
 
-use crate::{linux, memory::GuestRole, serial::Serial};
+use crate::{
+    linux,
+    memory::{GuestRam, GuestRole},
+    serial::Serial,
+};
 
 pub(crate) mod clock;
 mod exits;
@@ -60,12 +65,19 @@ unsafe extern "C" {
     fn enter_vm(vmcb: u64, host_aux: u64, registers: *mut Registers);
 }
 
-pub fn run(roles: &[GuestRole], entries: [u64; 2], tsc_khz: Option<u64>, networking: bool) -> ! {
+pub fn run(
+    roles: &[GuestRole],
+    entries: [u64; 2],
+    tsc_khz: Option<u64>,
+    networking: bool,
+    storage_mailbox: bool,
+) -> ! {
     initialize_svm();
     let virtual_legacy = roles.len() > 1;
     let xstate = virtual_legacy.then(XstatePolicy::detect);
-    let mut network = networking
-        .then(|| network::Network::discover().expect("missing QEMU upstream NIC at 00:05.0"));
+    let mut network = networking.then(|| {
+        network::Network::discover(storage_mailbox).expect("missing QEMU upstream NIC at 00:05.0")
+    });
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
@@ -132,4 +144,10 @@ fn initialize_svm() {
         msr::write_msr(EFER, msr::read_msr(EFER) | SVME);
         msr::write_msr(VM_HSAVE_PA, addr_of!(HOST_SAVE) as u64);
     }
+}
+
+unsafe fn guest_ram(role: GuestRole, storage_mailbox: bool) -> &'static mut [u8] {
+    let base = GuestRam::for_role(role).base;
+    // SAFETY: The caller owns this RAM range while the guest is stopped.
+    unsafe { slice::from_raw_parts_mut(base as *mut u8, role.boot_ram_size(storage_mailbox)) }
 }

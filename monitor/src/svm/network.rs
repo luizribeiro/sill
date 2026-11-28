@@ -1,19 +1,35 @@
-use core::{fmt::Write, slice};
+use core::fmt::Write;
 
 use crate::{
-    memory::{GUEST_SIZE, GuestRam, GuestRole},
+    memory::GuestRole,
     serial::Serial,
+    virtio::{NET_MMIO_BASE, Net},
 };
 
-use super::{Registers, Vmcb, legacy::Legacy, mmio, net_link::NetLink, tables, upstream};
+use super::{
+    Registers, Vmcb, guest_ram, legacy::Legacy, mmio, net_link::NetLink, tables, upstream,
+};
 
 pub(super) struct Network {
     link: NetLink,
     upstream: upstream::Upstream,
+    storage_mailbox: bool,
+}
+
+impl mmio::Device for Net {
+    const BASE: u64 = NET_MMIO_BASE;
+
+    fn read(&self, offset: u64) -> u32 {
+        self.read(offset)
+    }
+
+    fn write(&mut self, offset: u64, value: u32) {
+        self.write(offset, value);
+    }
 }
 
 impl Network {
-    pub fn discover() -> Option<Self> {
+    pub fn discover(storage_mailbox: bool) -> Option<Self> {
         let upstream = upstream::Upstream::discover()?;
         if upstream.irq() == virtual_irq(GuestRole::Driver) {
             return None;
@@ -21,6 +37,7 @@ impl Network {
         Some(Self {
             link: NetLink::new(),
             upstream,
+            storage_mailbox,
         })
     }
 
@@ -33,8 +50,8 @@ impl Network {
         // SAFETY: Both distinct RAM ranges are reserved and guests are stopped on this CPU.
         let ram = unsafe {
             [
-                guest_ram(GuestRole::Driver),
-                guest_ram(GuestRole::Application),
+                guest_ram(GuestRole::Driver, self.storage_mailbox),
+                guest_ram(GuestRole::Application, self.storage_mailbox),
             ]
         };
         for result in self.link.service(ram) {
@@ -57,7 +74,7 @@ impl Network {
         match vmcb.exit_code() {
             0x400 => {
                 // SAFETY: Only this vCPU's stopped, monitor-owned RAM is used for decoding.
-                let ram = unsafe { guest_ram(role) };
+                let ram = unsafe { guest_ram(role, self.storage_mailbox) };
                 mmio::handle(vmcb, registers, ram, self.link.interface(role.slot())).is_some()
             }
             0x7b if role == GuestRole::Driver => self.handle_pci(vmcb).is_some(),
@@ -89,10 +106,4 @@ pub(crate) fn virtual_irq(role: GuestRole) -> u8 {
         GuestRole::Driver => 5,
         _ => 10,
     }
-}
-
-unsafe fn guest_ram(role: GuestRole) -> &'static mut [u8] {
-    let base = GuestRam::for_role(role).base;
-    // SAFETY: The caller guarantees that the selected guest is suspended and RAM is exclusively borrowed.
-    unsafe { slice::from_raw_parts_mut(base as *mut u8, GUEST_SIZE) }
 }
