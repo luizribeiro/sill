@@ -1,9 +1,10 @@
+use crate::virtio::MMIO_PAGE_SIZE;
+
 use super::{Registers, Vmcb, mmio_decode, paging};
 
 const WRITE: u64 = 1 << 1;
 const FETCH: u64 = 1 << 4;
 const PAGE_WALK: u64 = 1 << 33;
-const DEVICE_PAGE_SIZE: u64 = 4096;
 
 pub(super) trait Device {
     const BASE: u64;
@@ -20,15 +21,14 @@ pub(super) fn handle<D: Device>(
 ) -> Option<()> {
     let reason = vmcb.exit_info1();
     let offset = vmcb.exit_info2().checked_sub(D::BASE)?;
-    if offset >= DEVICE_PAGE_SIZE || reason & (FETCH | PAGE_WALK) != 0 {
+    if offset >= MMIO_PAGE_SIZE || reason & (FETCH | PAGE_WALK) != 0 {
         return None;
     }
 
     let mut bytes = [0; 15];
     let length = fetch(vmcb, ram, &mut bytes);
     let access = mmio_decode::decode(&bytes[..length])?;
-    if access.write != (reason & WRITE != 0) || offset + u64::from(access.width) > DEVICE_PAGE_SIZE
-    {
+    if access.write != (reason & WRITE != 0) || offset + u64::from(access.width) > MMIO_PAGE_SIZE {
         return None;
     }
     if offset < 0x100 && (access.width != 4 || offset & 3 != 0) {

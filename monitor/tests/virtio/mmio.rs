@@ -1,10 +1,10 @@
 use super::fixtures::{MAC, QueueFixture, negotiate};
-use crate::virtio::{NET_MMIO_BASE, NET_MMIO_SIZE, Net};
+use crate::virtio::{MMIO_PAGE_SIZE, NET_MMIO_BASE, Net};
 
 #[test]
 fn probes_negotiates_and_resets_as_modern_mmio() {
     let mut net = Net::new(MAC);
-    assert_eq!(NET_MMIO_BASE % NET_MMIO_SIZE, 0);
+    assert_eq!(NET_MMIO_BASE % MMIO_PAGE_SIZE, 0);
     assert_eq!(net.read(0x000), 0x7472_6976);
     assert_eq!(net.read(0x004), 2);
     assert_eq!(net.read(0x008), 1);

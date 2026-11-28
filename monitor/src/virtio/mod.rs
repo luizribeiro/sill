@@ -16,6 +16,7 @@ const MAC_FEATURE: u64 = 1 << 5;
 const NET_DEVICE_ID: u32 = 1;
 
 pub const NET_MMIO_BASE: u64 = 0xf000_0000;
+pub const MMIO_PAGE_SIZE: u64 = 4096;
 pub const MAX_PACKET_SIZE: usize = 1522;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
