@@ -1,6 +1,9 @@
+#[path = "../src/boot_ram.rs"]
+mod boot_ram;
 #[path = "../src/multiboot_mmap.rs"]
 mod multiboot_mmap;
 
+use boot_ram::{RamError, check_usable_ram};
 use multiboot_mmap::{MapError, Region, regions};
 
 fn entry(start: u64, length: u64, kind: u32, extension: &[u8]) -> Vec<u8> {
@@ -49,4 +52,43 @@ fn checks_extent_end_without_changing_empty_or_reserved_regions() {
     assert_eq!((region.start, region.end, region.kind), (start, start, 5));
     bytes[12] = 1;
     assert_eq!(regions(&bytes).next(), Some(Err(MapError::ExtentOverflow)));
+}
+
+#[test]
+fn accepts_unsorted_adjacent_ram_and_finds_unreported_gaps() {
+    let mut map = entry(0x200000, 0x200000, 1, &[]);
+    map.extend(entry(0x100000, 0x100000, 1, &[]));
+    map.extend(entry(0x400000, 0x100000, 2, &[]));
+    assert_eq!(check_usable_ram(&map, 0x100000..0x400000), Ok(()));
+    map[24 + 12..24 + 20].copy_from_slice(&0x80000u64.to_le_bytes());
+    assert_eq!(
+        check_usable_ram(&map, 0x100000..0x400000),
+        Err(RamError::MissingRam(0x180000))
+    );
+}
+
+#[test]
+fn blocks_reserved_overlap_even_inside_reported_ram() {
+    let mut map = entry(0x100000, 0x300000, 1, &[]);
+    map.extend(entry(0x200000, 0, 99, &[]));
+    assert_eq!(check_usable_ram(&map, 0x100000..0x400000), Ok(()));
+    map.extend(entry(0x300000, 0x1000, 99, &[]));
+    assert_eq!(
+        check_usable_ram(&map, 0x100000..0x400000),
+        Err(RamError::FirmwareReserved(0x300000))
+    );
+}
+
+#[test]
+fn checks_past_an_entry_that_already_covers_the_full_range() {
+    let mut map = entry(0x100000, 0x300000, 1, &[]);
+    map.extend([1, 0]);
+    assert_eq!(
+        check_usable_ram(&map, 0x100000..0x400000),
+        Err(RamError::MalformedMap(MapError::TruncatedSize))
+    );
+    assert_eq!(
+        check_usable_ram(&map, 0x100000..0x100000),
+        Err(RamError::InvalidRange)
+    );
 }
