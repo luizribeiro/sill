@@ -46,9 +46,24 @@ In another terminal, enter `nix develop` and replace `/path/from/launcher` with 
 socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/from/launcher/application
 ```
 
-Press Enter to see `application#` after Linux boots, then run commands such as `uname -a`. Use the `driver` socket for the other guest. Type `exit` to start a fresh shell or close the terminal to detach. The sockets stay open until QEMU exits. Console output is best effort when a reader falls behind. The VM lifecycle API is planned in [PLAN.md](PLAN.md).
+Press Enter to see `application#` after Linux boots, then run commands such as `uname -a`. Use the `driver` socket for the other guest. Type `exit` to start a fresh shell or close the terminal to detach. The sockets stay open until QEMU exits. Console output is best effort when a reader falls behind.
 
 Run `nix build -L .#checks.x86_64-linux.guest-serial` to verify both consoles and reconnect behavior.
+
+## Start and stop the Application VM
+
+Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.
+
+Connect to the `driver` socket and run these commands in the Driver shell.
+
+```sh
+sillctl status
+sillctl create
+```
+
+Create returns `id=1`. Connect to the `application` socket and wait for the Linux shell. Back in the Driver shell, run `sillctl status` and then `sillctl stop 1` to stop scheduling the Application. The slot and its RAM stay reserved until you restart QEMU. The Driver shell stays available after the stop.
+
+Run `nix build -L .#checks.x86_64-linux.managed-lifecycle .#checks.x86_64-linux.lifecycle-proof` for the QEMU lifecycle check and the Rust policy proof.
 
 ## Build and check
 
