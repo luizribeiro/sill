@@ -4,6 +4,8 @@ use std::{
     os::{fd::AsRawFd, unix::fs::FileExt},
 };
 
+#[cfg(test)]
+mod import;
 mod mailbox;
 
 pub use mailbox::{MAILBOX_SIZE, Mailbox};
