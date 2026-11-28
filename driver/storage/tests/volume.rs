@@ -6,6 +6,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+#[path = "../src/image.rs"]
+mod image;
 #[path = "../src/mailbox/operation.rs"]
 mod mailbox_operation;
 #[path = "volume/operation.rs"]
@@ -49,6 +51,23 @@ impl Drop for ScratchFile {
 
 fn assert_error<T>(result: io::Result<T>, expected: ErrorKind) {
     assert_eq!(result.err().unwrap().kind(), expected);
+}
+
+#[test]
+fn opens_the_regular_image_as_a_volume_and_rejects_a_directory() {
+    let (scratch, file) = ScratchFile::create(512);
+    let mut volume = image::open_volume(scratch.0.as_os_str()).unwrap();
+    let payload = [0x29; 512];
+    volume.write(0, &payload).unwrap();
+    drop(volume);
+    let mut reopened = Volume::new(file, 0, 512).unwrap();
+    let mut readback = [0; 512];
+    reopened.read(0, &mut readback).unwrap();
+    assert_eq!(readback, payload);
+    assert_error(
+        image::open_volume(scratch.0.parent().unwrap().as_os_str()),
+        ErrorKind::InvalidInput,
+    );
 }
 
 #[test]
