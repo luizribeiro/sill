@@ -80,6 +80,7 @@ pub fn run(
     disk_smoke: bool,
     preemption: bool,
     demand_application: bool,
+    storage_ready: bool,
 ) -> ! {
     assert!(
         !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
@@ -125,12 +126,34 @@ pub fn run(
     if demand_application {
         demand::report();
     }
+    let mut startup = storage_ready.then(|| {
+        storage::Startup::new(
+            tsc_khz.expect("storage startup requires a TSC rate"),
+            storage_read_only,
+        )
+    });
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; 2];
     loop {
         for &role in roles {
             if stopped[role.slot()] {
                 continue;
+            }
+            if role == GuestRole::Application
+                && let Some(gate) = &startup
+            {
+                match gate.state() {
+                    storage::StartupState::Waiting => continue,
+                    storage::StartupState::Ready => {
+                        startup = None;
+                        let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY");
+                    }
+                    storage::StartupState::Expired => {
+                        stopped[role.slot()] = true;
+                        let _ = writeln!(Serial, "\nSILL_STORAGE_STARTUP_EXPIRED");
+                        continue;
+                    }
+                }
             }
             // SAFETY: The monitor is the unique owner of each VMCB slot.
             let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };

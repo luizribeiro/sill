@@ -61,6 +61,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         disk_smoke.is_some(),
         preemption,
         demand,
+        false,
     )
 }
 

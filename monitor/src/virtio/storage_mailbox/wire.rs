@@ -76,7 +76,6 @@ impl MailboxMemory {
     }
 
     /// Called once on the fresh mailbox before starting either guest.
-    #[cfg(test)]
     pub fn offer_attachment(&self, epoch: u64, image: u64, capacity: u64, read_only: bool) {
         assert!(epoch != 0 && self.offer_epoch.load(Ordering::Relaxed) == 0);
         self.attachment_image
@@ -90,7 +89,6 @@ impl MailboxMemory {
         self.offer_epoch.store(epoch.to_le(), Ordering::Release);
     }
 
-    #[cfg(test)]
     pub fn acknowledged_epoch(&self) -> u64 {
         u64::from_le(self.acknowledged_epoch.load(Ordering::Acquire))
     }
