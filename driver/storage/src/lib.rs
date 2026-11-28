@@ -1,7 +1,7 @@
 use std::{
-    fs::File,
+    fs::{File, read_to_string},
     io::{self, ErrorKind},
-    os::unix::fs::FileExt,
+    os::{fd::AsRawFd, unix::fs::FileExt},
 };
 
 pub struct Volume {
@@ -11,7 +11,8 @@ pub struct Volume {
 }
 
 impl Volume {
-    /// Owns a regular file extent whose size must remain stable.
+    /// Owns an extent of a regular file opened for reading and writing. The caller
+    /// must reserve the extent and keep the file size and descriptor flags stable.
     pub fn new(file: File, base: u64, capacity: u64) -> io::Result<Self> {
         let end = base
             .checked_add(capacity)
@@ -29,6 +30,7 @@ impl Volume {
                 "volume extent exceeds backing file",
             ));
         }
+        check_file_flags(&file)?;
         Ok(Self {
             file,
             base,
@@ -45,6 +47,11 @@ impl Volume {
         self.file.read_exact_at(data, position)
     }
 
+    pub fn write(&mut self, offset: u64, data: &[u8]) -> io::Result<()> {
+        let position = self.file_offset(offset, data.len())?;
+        self.file.write_all_at(data, position)
+    }
+
     fn file_offset(&self, offset: u64, length: usize) -> io::Result<u64> {
         let length = u64::try_from(length)
             .map_err(|_| io::Error::new(ErrorKind::InvalidInput, "request length overflows"))?;
@@ -59,4 +66,25 @@ impl Volume {
         }
         Ok(self.base + offset)
     }
+}
+
+fn check_file_flags(file: &File) -> io::Result<()> {
+    const ACCESS_MODE: u32 = 0o3;
+    const READ_WRITE: u32 = 0o2;
+    const APPEND: u32 = 0o2000;
+
+    // Linux applies O_APPEND even to pwrite, which would bypass the extent bounds.
+    let info = read_to_string(format!("/proc/self/fdinfo/{}", file.as_raw_fd()))?;
+    let flags = info
+        .lines()
+        .find_map(|line| line.strip_prefix("flags:"))
+        .and_then(|value| u32::from_str_radix(value.trim(), 8).ok())
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "missing descriptor flags"))?;
+    if flags & (ACCESS_MODE | APPEND) != READ_WRITE {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "volume backing requires read/write access without append",
+        ));
+    }
+    Ok(())
 }
