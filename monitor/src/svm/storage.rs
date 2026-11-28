@@ -6,11 +6,12 @@ use crate::{
     virtio::{BlockMailbox, MAILBOX_SIZE, MailboxMemory},
 };
 
-use super::{Registers, Vmcb, guest_ram, legacy::Legacy, mmio};
+use super::{Registers, Vmcb, clock::timestamp, guest_ram, legacy::Legacy, mmio};
 
 pub(crate) const MMIO_BASE: u64 = 0xf000_1000;
 pub(crate) const IRQ: u8 = 11;
 const CAPACITY_SECTORS: u64 = 2048;
+const REQUEST_TIMEOUT_MS: u64 = 30_000;
 
 const _: () = assert!(STORAGE_MAILBOX_SIZE == MAILBOX_SIZE);
 
@@ -26,18 +27,20 @@ impl mmio::Device for BlockMailbox<'_> {
     }
 }
 
-pub(super) fn initialize() -> BlockMailbox<'static> {
+pub(super) fn initialize(tsc_khz: u64) -> BlockMailbox<'static> {
     let address = GuestRam::for_role(GuestRole::Driver).base + STORAGE_MAILBOX_GPA;
     // SAFETY: Linux loading zeroes this aligned reserved range before either
     // guest runs. This call binds the only monitor producer to the mailbox.
     let mailbox = unsafe { &*(address as *const MailboxMemory) };
-    BlockMailbox::new(CAPACITY_SECTORS, mailbox)
+    let mut block = BlockMailbox::new(CAPACITY_SECTORS, mailbox);
+    block.set_timeout_ticks(tsc_khz * REQUEST_TIMEOUT_MS);
+    block
 }
 
 pub(super) fn poll(device: &mut BlockMailbox<'_>, legacy: &mut Legacy) {
     // SAFETY: This loop owns the application's stopped guest RAM.
     let ram = unsafe { guest_ram(GuestRole::Application, true) };
-    if let Err(error) = device.poll(ram) {
+    if let Err(error) = device.poll(ram, timestamp()) {
         let _ = writeln!(Serial, "SILL_STORAGE_ERROR {error:?}");
     }
     legacy.pic.set_level(IRQ, device.interrupt_pending());

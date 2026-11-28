@@ -79,7 +79,8 @@ pub fn run(
     let mut network = networking.then(|| {
         network::Network::discover(storage_mailbox).expect("missing QEMU upstream NIC at 00:05.0")
     });
-    let mut storage = storage_mailbox.then(storage::initialize);
+    let mut storage =
+        storage_mailbox.then(|| storage::initialize(tsc_khz.expect("storage requires a TSC rate")));
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
