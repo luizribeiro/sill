@@ -24,6 +24,9 @@ application:
     jmp print
 
 driver:
+    .ifdef SILL_RETIRE_NO_DRIVER
+    ud2
+    .endif
     mov ecx, 128
 driver_delay:
     hlt

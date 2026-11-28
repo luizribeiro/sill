@@ -139,6 +139,11 @@
       smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
       demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
       demandRetirementImage = capsuleImage "sill-demand-retirement-capsule" ./tests/demand-retirement.S;
+      demandPendingSource = pkgs.writeText "sill-demand-pending.S" ''
+        .set SILL_RETIRE_NO_DRIVER, 1
+        .include "${./tests/demand-retirement.S}"
+      '';
+      demandPendingImage = capsuleImage "sill-demand-pending-capsule" demandPendingSource;
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -455,6 +460,12 @@
           "-append"
           "sill.dual sill.demand"
         ];
+        demand-retirement-pending =
+          pkgs.runCommand "sill-demand-retirement-pending" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-retired-pending.py ${demandPendingImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              touch "$out"
+            '';
         smp = pkgs.runCommand "sill-smp-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-smp-smoke.py ${smpImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
