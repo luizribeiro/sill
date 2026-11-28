@@ -6,6 +6,11 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+#[path = "../src/mailbox/operation.rs"]
+mod mailbox_operation;
+#[path = "volume/operation.rs"]
+mod operation;
+
 struct ScratchFile(PathBuf);
 
 impl ScratchFile {
