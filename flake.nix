@@ -106,6 +106,7 @@
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
+        disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
         storage-persistence =
           pkgs.runCommand "sill-storage-persistence"
             {
