@@ -65,28 +65,33 @@
           SILL_GUEST_INITRD = "${shutdownGuest}/initramfs.cpio.gz";
         };
       };
-      preemptionGuest =
-        pkgs.runCommand "sill-preemption-capsule"
-          {
-            nativeBuildInputs = [
-              pkgs.binutils
-              pkgs.python3
-            ];
-          }
-          ''
-            mkdir -p "$out"
-            as --32 ${./tests/preemption-capsule.S} -o capsule.o
-            ld -m elf_i386 -Ttext 0x100000 capsule.o -o capsule.elf
-            objcopy -O binary -j .text capsule.elf capsule.bin
-            python3 ${./tests/preemption-bzimage.py} capsule.bin "$out/bzImage"
-            printf '\0' > "$out/initrd"
-          '';
-      preemptionImage = bootImage.override {
-        guestPaths = {
-          SILL_GUEST_KERNEL = "${preemptionGuest}/bzImage";
-          SILL_GUEST_INITRD = "${preemptionGuest}/initrd";
+      capsuleImage =
+        name: source:
+        let
+          guest =
+            pkgs.runCommand name
+              {
+                nativeBuildInputs = [
+                  pkgs.binutils
+                  pkgs.python3
+                ];
+              }
+              ''
+                mkdir -p "$out"
+                as --32 ${source} -o capsule.o
+                ld -m elf_i386 -Ttext 0x100000 capsule.o -o capsule.elf
+                objcopy -O binary -j .text capsule.elf capsule.bin
+                python3 ${./tests/preemption-bzimage.py} capsule.bin "$out/bzImage"
+                printf '\0' > "$out/initrd"
+              '';
+        in
+        bootImage.override {
+          guestPaths = {
+            SILL_GUEST_KERNEL = "${guest}/bzImage";
+            SILL_GUEST_INITRD = "${guest}/initrd";
+          };
         };
-      };
+      preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
