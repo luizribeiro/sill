@@ -1,8 +1,11 @@
 mod state;
 mod wire;
 
-use state::{Event, Failure, State, StopReason};
-use wire::{Access, Command, VM_ID};
+#[cfg(kani)]
+mod proofs;
+
+use self::state::{Event, Failure, State, StopReason};
+use self::wire::{Access, Command, VM_ID};
 
 const ABI_VERSION: u32 = 1;
 const ACCEPTED: u32 = 1;
