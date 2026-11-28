@@ -7,8 +7,8 @@ mod revocation;
 
 #[path = "../src/svm/io.rs"]
 mod io;
-#[path = "../src/svm/lifecycle/state.rs"]
-mod lifecycle_state;
+#[path = "../src/svm/lifecycle/mod.rs"]
+mod lifecycle;
 #[path = "../src/memory.rs"]
 mod memory;
 #[path = "../src/svm/mmio_decode.rs"]
