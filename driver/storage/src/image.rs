@@ -18,7 +18,7 @@ unsafe extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
 }
 
-pub(super) fn open_volume(path: &OsStr) -> io::Result<Volume> {
+pub(super) fn open_volume(path: &OsStr, read_only: bool) -> io::Result<Volume> {
     let path = CString::new(path.as_bytes())?;
     let image = loop {
         // OpenOptions masks O_PATH on musl. SAFETY: The path is NUL-terminated
@@ -43,8 +43,12 @@ pub(super) fn open_volume(path: &OsStr) -> io::Result<Volume> {
     // Reopen the inspected inode through its still-open descriptor.
     let backing = File::options()
         .read(true)
-        .write(true)
+        .write(!read_only)
         .custom_flags(O_NONBLOCK)
         .open(format!("/proc/self/fd/{}", image.as_raw_fd()))?;
-    Volume::new(backing, 0, metadata.len())
+    if read_only {
+        Volume::new_read_only(backing, 0, metadata.len())
+    } else {
+        Volume::new(backing, 0, metadata.len())
+    }
 }

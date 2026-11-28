@@ -56,7 +56,7 @@ fn assert_error<T>(result: io::Result<T>, expected: ErrorKind) {
 #[test]
 fn opens_the_regular_image_as_a_volume_and_rejects_a_directory() {
     let (scratch, file) = ScratchFile::create(512);
-    let mut volume = image::open_volume(scratch.0.as_os_str()).unwrap();
+    let mut volume = image::open_volume(scratch.0.as_os_str(), false).unwrap();
     let payload = [0x29; 512];
     volume.write(0, &payload).unwrap();
     drop(volume);
@@ -65,7 +65,16 @@ fn opens_the_regular_image_as_a_volume_and_rejects_a_directory() {
     reopened.read(0, &mut readback).unwrap();
     assert_eq!(readback, payload);
     assert_error(
-        image::open_volume(scratch.0.parent().unwrap().as_os_str()),
+        image::open_volume(scratch.0.parent().unwrap().as_os_str(), false),
+        ErrorKind::InvalidInput,
+    );
+    let mut read_only = image::open_volume(scratch.0.as_os_str(), true).unwrap();
+    readback.fill(0);
+    read_only.read(0, &mut readback).unwrap();
+    assert_eq!(readback, payload);
+    assert_error(read_only.write(0, &[0]), ErrorKind::PermissionDenied);
+    assert_error(
+        image::open_volume(scratch.0.parent().unwrap().as_os_str(), true),
         ErrorKind::InvalidInput,
     );
 }

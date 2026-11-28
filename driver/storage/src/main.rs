@@ -2,7 +2,7 @@ mod image;
 
 use std::{
     env,
-    ffi::{c_int, c_long, c_void},
+    ffi::{OsString, c_int, c_long, c_void},
     fs::File,
     io::{self, ErrorKind},
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
@@ -38,13 +38,22 @@ impl Drop for Mapping {
     }
 }
 
+fn parse_args(mut args: impl Iterator<Item = OsString>) -> io::Result<(OsString, bool)> {
+    let first = args.next();
+    let read_only = first.as_deref().is_some_and(|arg| arg == "--read-only");
+    let image = if read_only { args.next() } else { first };
+    let image = image.filter(|_| args.next().is_none()).ok_or_else(|| {
+        io::Error::new(
+            ErrorKind::InvalidInput,
+            "usage: sill-storage [--read-only] IMAGE",
+        )
+    })?;
+    Ok((image, read_only))
+}
+
 fn main() -> io::Result<()> {
-    let mut args = env::args_os().skip(1);
-    let image = args
-        .next()
-        .filter(|_| args.next().is_none())
-        .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "usage: sill-storage IMAGE"))?;
-    let mut volume = image::open_volume(&image)?;
+    let (image, read_only) = parse_args(env::args_os().skip(1))?;
+    let mut volume = image::open_volume(&image, read_only)?;
 
     let device = File::options()
         .read(true)
@@ -78,5 +87,27 @@ fn main() -> io::Result<()> {
         if !mailbox.poll(&mut volume) {
             thread::sleep(Duration::from_millis(1));
         }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn parses_volume_image_access_and_arity() {
+    let parse = |args: &[&str]| parse_args(args.iter().copied().map(OsString::from));
+    assert_eq!(
+        parse(&["volume.raw"]).unwrap(),
+        ("volume.raw".into(), false)
+    );
+    assert_eq!(
+        parse(&["--read-only", "volume.raw"]).unwrap(),
+        ("volume.raw".into(), true)
+    );
+    for args in [
+        &[][..],
+        &["--read-only"],
+        &["volume.raw", "extra"],
+        &["--read-only", "volume.raw", "extra"],
+    ] {
+        assert_eq!(parse(args).unwrap_err().kind(), ErrorKind::InvalidInput);
     }
 }
