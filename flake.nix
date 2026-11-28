@@ -37,6 +37,13 @@
         SILL_GUEST_KERNEL = "${guest}/bzImage";
         SILL_GUEST_INITRD = "${guest}/initramfs.cpio.gz";
       };
+      shutdownGuest = guest.override { customInit = ./tests/shutdown-init; };
+      shutdownImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${shutdownGuest}/bzImage";
+          SILL_GUEST_INITRD = "${shutdownGuest}/initramfs.cpio.gz";
+        };
+      };
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -109,6 +116,20 @@
               touch "$out"
             '';
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
+        guest-shutdown = qemuCheck "sill-guest-shutdown" "${shutdownImage}/sill-monitor.bin" [
+          "--ordered"
+          "--expect"
+          "SILL_GUEST_STOPPED Application Shutdown"
+          "--expect"
+          "SILL_DRIVER_HEARTBEAT"
+          "--expect"
+          "SILL_DRIVER_HEARTBEAT"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual"
+        ];
         dual-boot = qemuCheck "sill-dual-boot" "${bootImage}/sill-monitor.bin" [
           "--expect"
           "SILL_DRIVER_USERSPACE_READY"

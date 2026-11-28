@@ -1,5 +1,5 @@
 use core::{
-    arch::{global_asm, x86_64::__cpuid_count},
+    arch::{asm, global_asm, x86_64::__cpuid_count},
     fmt::Write,
     mem::{offset_of, size_of},
     ptr::{addr_of, addr_of_mut},
@@ -94,8 +94,12 @@ pub fn run(
         registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
     }
     let _ = writeln!(Serial, "SILL_GUEST_START");
+    let mut stopped = [false; 2];
     loop {
         for &role in roles {
+            if stopped[role.slot()] {
+                continue;
+            }
             // SAFETY: The monitor is the unique owner of each VMCB slot.
             let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
             let registers = &mut registers[role.slot()];
@@ -130,9 +134,22 @@ pub fn run(
             {
                 continue;
             }
-            if !virtual_legacy || !legacy.handle(vmcb, registers) {
-                exits::handle(vmcb, registers);
+            if (!virtual_legacy || !legacy.handle(vmcb, registers))
+                && let Err(reason) = exits::handle(vmcb, registers)
+            {
+                stopped[role.slot()] = true;
+                let _ = writeln!(Serial, "SILL_GUEST_STOPPED {role:?} {reason:?}");
+                let (code, rip) = (vmcb.exit_code(), vmcb.rip());
+                let (info1, info2) = (vmcb.exit_info1(), vmcb.exit_info2());
+                let _ = writeln!(
+                    Serial,
+                    "exit {code:#x} rip {rip:#x} info {info1:#x} {info2:#x}"
+                );
             }
+        }
+        if roles.iter().all(|role| stopped[role.slot()]) {
+            // SAFETY: There are no remaining guests to schedule.
+            unsafe { asm!("hlt", options(nomem, nostack)) };
         }
     }
 }

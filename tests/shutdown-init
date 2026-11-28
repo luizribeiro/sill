@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+set -eu
+busybox=/bin/busybox
+"$busybox" mount -t proc proc /proc
+read -r cmdline </proc/cmdline
+case " $cmdline " in
+  *" sill.role=driver "*)
+    while :; do
+      printf '\nSILL_DRIVER_HEARTBEAT\n'
+      "$busybox" sleep 1
+    done
+    ;;
+  *" sill.role=application "*)
+    "$busybox" mount -t sysfs sysfs /sys
+    printf 'triple\n' >/sys/kernel/reboot/type
+    exec "$busybox" reboot -f
+    ;;
+esac
+exit 1

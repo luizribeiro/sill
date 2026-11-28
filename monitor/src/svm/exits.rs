@@ -2,19 +2,25 @@ use core::arch::x86_64::__cpuid_count;
 
 use super::{Registers, Vmcb, io::IoExit};
 
-pub fn handle(vmcb: &mut Vmcb, registers: &mut Registers) {
+const SHUTDOWN: u64 = 0x7f;
+
+#[derive(Debug)]
+pub(super) enum GuestExit {
+    Shutdown,
+    UnsupportedIo,
+    Unhandled,
+}
+
+pub(super) fn handle(vmcb: &mut Vmcb, registers: &mut Registers) -> Result<(), GuestExit> {
     match vmcb.exit_code() {
         0x72 => emulate_cpuid(vmcb, registers),
         0x78 => vmcb.advance(1),
-        0x7b => emulate_io(vmcb),
+        0x7b => emulate_io(vmcb)?,
         0x7c => emulate_msr(vmcb, registers),
-        code => panic!(
-            "guest exit {code:#x} at {:#x}, info {:#x}, {:#x}",
-            vmcb.rip(),
-            vmcb.exit_info1(),
-            vmcb.exit_info2()
-        ),
+        SHUTDOWN => return Err(GuestExit::Shutdown),
+        _ => return Err(GuestExit::Unhandled),
     }
+    Ok(())
 }
 
 fn emulate_cpuid(vmcb: &mut Vmcb, registers: &mut Registers) {
@@ -35,11 +41,10 @@ fn emulate_cpuid(vmcb: &mut Vmcb, registers: &mut Registers) {
     vmcb.advance(2);
 }
 
-fn emulate_io(vmcb: &mut Vmcb) {
-    let info = vmcb.exit_info1();
-    let io = IoExit::decode(info)
-        .unwrap_or_else(|| panic!("unsupported guest I/O at {:#x}", info >> 16));
+fn emulate_io(vmcb: &mut Vmcb) -> Result<(), GuestExit> {
+    let io = IoExit::decode(vmcb.exit_info1()).ok_or(GuestExit::UnsupportedIo)?;
     vmcb.finish_io(io, u32::MAX);
+    Ok(())
 }
 
 fn emulate_msr(vmcb: &mut Vmcb, registers: &mut Registers) {

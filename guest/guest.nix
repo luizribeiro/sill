@@ -11,6 +11,7 @@
   xz,
   guestKernel ? linuxPackages.kernel,
   staticBusybox ? pkgsStatic.busybox,
+  customInit ? null,
 }:
 
 let
@@ -34,7 +35,7 @@ let
       ${guestKernel}/bzImage \
       ${staticBusybox}/bin/busybox \
       "$payload" \
-      ${modules}
+      ${modules}${if customInit == null then "" else " ${customInit}"}
   '';
 in
 stdenvNoCC.mkDerivation {
