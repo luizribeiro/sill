@@ -1,7 +1,9 @@
 use super::*;
 
 #[test]
-fn rejects_malformed_requests() {
+fn rejects_malformed_requests_before_publication() {
+    let shared = MailboxMemory::new();
+    let mut transport = Mailbox::new(&shared);
     let data = [0x10; DATA_LEN];
     for (request, payload) in [
         (Request::Flush, Some(&data[..])),
@@ -32,9 +34,12 @@ fn rejects_malformed_requests() {
         ),
     ] {
         assert_eq!(
-            request::header(request, payload, 1),
+            transport.submit(request, payload),
             Err(Error::InvalidRequest)
         );
+        assert_eq!(transport.poll(&mut []), Ok(Poll::Idle));
+        assert_eq!(shared.header().ticket, 0);
     }
-    assert_eq!(request::header(read_sector(0), None, 1).unwrap().ticket, 1);
+    transport.submit(read_sector(0), None).unwrap();
+    assert_eq!(published_header(&shared).ticket, 1);
 }
