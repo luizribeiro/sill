@@ -44,6 +44,8 @@ Run `nix build .#checks.x86_64-linux.storage-persistence` to repeat the test wit
 
 The opt-in `sill.block.ready` profile holds the Application until the Driver claims the configured RAM-backed attachment. It requires `sill.dual sill.block sill.preempt`. Run `nix build .#checks.x86_64-linux.storage-readiness .#checks.x86_64-linux.storage-readiness-expiry` to check delayed startup, I/O failure after the backend stops, and startup expiry for a mismatched attachment.
 
+The Driver can also import a local raw image with `sill-storage --import SOURCE DIRECTORY BASENAME`. The current block profile accepts an exact 1 MiB file that stays unchanged during import. The destination directory must be owned by the Driver user with group and other writes disabled. Import publishes the complete file atomically and preserves existing destination entries.
+
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. Run the emulated IDE persistence profile separately because it needs the outer PIC.
