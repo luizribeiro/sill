@@ -12,6 +12,7 @@
   guestKernel ? linuxPackages.kernel,
   staticBusybox ? pkgsStatic.busybox,
   customInit ? null,
+  persistentStorage ? false,
 }:
 
 let
@@ -26,11 +27,22 @@ let
     ];
   };
 
+  pataModules = makeModulesClosure {
+    kernel = guestKernel.modules;
+    firmware = guestKernel;
+    rootModules = [
+      "pata_legacy"
+      "sd_mod"
+      "ext4"
+    ];
+  };
+
   storageModule = callPackage ./storage-module { kernel = guestKernel; };
 
   buildPayload = ''
     export SILL_STORAGE_MODULE=${storageModule}/sill_storage.ko
     export SILL_STORAGE_SERVICE=${storageService}/bin/sill-storage
+    ${if persistentStorage then "export SILL_PATA_MODULES=${pataModules}" else ""}
     bash ./build-payload.sh \
       ${guestKernel}/bzImage \
       ${staticBusybox}/bin/busybox \

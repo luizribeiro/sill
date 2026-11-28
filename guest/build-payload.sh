@@ -31,20 +31,28 @@ install -D -m 0755 "$busybox" "$staging/bin/busybox"
 mkdir -p -- "$output" "$staging/proc" "$staging/dev"
 install -m 0644 "$kernel" "$output/bzImage"
 
-if (( $# >= 4 )); then
-  mkdir -p -- "$staging/modules"
+stage_modules() {
+  local closure=$1 destination=$2 module name
+  mkdir -p -- "$destination"
   while IFS= read -r module; do
     name=${module##*/}
     case "$name" in
       *.ko.xz)
         name=${name%.xz}
-        xz -dc -- "$module" > "$staging/modules/$name"
+        xz -dc -- "$module" > "$destination/$name"
         ;;
-      *.ko) install -m 0644 "$module" "$staging/modules/$name" ;;
+      *.ko) install -m 0644 "$module" "$destination/$name" ;;
       *) printf 'Unexpected kernel module type: %s\n' "$module" >&2; exit 1 ;;
     esac
     printf '%s\n' "$name"
-  done < "$4/insmod-list" > "$staging/modules/load"
+  done < "$closure/insmod-list" > "$destination/load"
+}
+
+if (( $# >= 4 )); then
+  stage_modules "$4" "$staging/modules"
+fi
+if [[ $# != 5 && -n ${SILL_PATA_MODULES:-} ]]; then
+  stage_modules "$SILL_PATA_MODULES" "$staging/pata-modules"
 fi
 
 (
