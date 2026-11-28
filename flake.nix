@@ -40,6 +40,17 @@
         SILL_GUEST_KERNEL = "${guest}/bzImage";
         SILL_GUEST_INITRD = "${guest}/initramfs.cpio.gz";
       };
+      backendStopGuest = guest.overrideAttrs (old: {
+        postPatch = (old.postPatch or "") + ''
+          install -m 0755 ${./nix/backend-stop-smoke.sh} storage-smoke
+        '';
+      });
+      backendStopImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${backendStopGuest}/bzImage";
+          SILL_GUEST_INITRD = "${backendStopGuest}/initramfs.cpio.gz";
+        };
+      };
       persistenceGuest = guest.override { persistentStorage = true; };
       persistenceImage = bootImage.override {
         guestPaths = {
@@ -85,6 +96,30 @@
         boot-image = bootImage;
         guest = guest;
         storage-service = storageService;
+        backend-stop-smoke = qemuCheck "sill-backend-stop-smoke" "${backendStopImage}/sill-monitor.bin" [
+          "--timeout"
+          "160"
+          "--ordered"
+          "--expect"
+          "SILL_APPLICATION_BLOCK_BACKEND_HEALTHY"
+          "--expect"
+          "SILL_DRIVER_BACKEND_STOPPED"
+          "--expect"
+          "SILL_APPLICATION_BLOCK_EIO"
+          "--expect"
+          "SILL_DRIVER_HEARTBEAT"
+          "--expect"
+          "SILL_DRIVER_HEARTBEAT"
+          "--"
+          "-machine"
+          "q35"
+          "-icount"
+          "shift=auto,sleep=off"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.block"
+        ];
       };
 
       devShells.${system}.default = pkgs.mkShell (
