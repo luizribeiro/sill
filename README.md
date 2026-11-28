@@ -40,6 +40,10 @@ Run the nested block storage test with `nix build .#checks.x86_64-linux.block`. 
 
 Run `nix build .#checks.x86_64-linux.storage-persistence` to repeat the test with the driver file on ext4 on an emulated QEMU IDE disk. The check verifies the ATA write and flush sequence, then boots a fresh QEMU process and reads the same sector. It also checks neighboring bytes in the image offline.
 
+Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
+
+Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. Run the emulated IDE persistence profile separately because it needs the outer PIC.
+
 ## Project status
 
-The prototype assumes trusted guests and uses cooperative scheduling. IOMMU-backed physical device assignment is planned. See [PLAN.md](PLAN.md) for the project roadmap.
+The prototype assumes trusted guests and defaults to cooperative scheduling. IOMMU-backed physical device assignment is planned. See [PLAN.md](PLAN.md) for the project roadmap.
