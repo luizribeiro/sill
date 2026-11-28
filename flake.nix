@@ -203,7 +203,7 @@
         monitor-contracts =
           pkgs.runCommandCC "sill-monitor-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
-              for contract in boot_contract runtime_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract; do
+              for contract in boot_contract runtime_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract frame_pool_contract; do
                 rustc --edition=2024 --test "${./monitor}/tests/$contract.rs" -o "$contract"
                 "./$contract"
               done
