@@ -4,10 +4,10 @@ use std::{
     os::{fd::AsRawFd, unix::fs::FileExt},
 };
 
-#[cfg(test)]
 mod import;
 mod mailbox;
 
+pub use import::import_raw;
 pub use mailbox::{MAILBOX_SIZE, Mailbox};
 
 pub struct Volume {
