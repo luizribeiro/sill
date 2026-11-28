@@ -1,13 +1,15 @@
 use std::{
     ffi::OsStr,
     fs,
-    os::unix::fs::{DirBuilderExt, FileExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, FileExt, PermissionsExt, symlink},
     sync::Barrier,
 };
 
 use sill_storage::import_raw;
 
-use super::{AtomicUsize, ErrorKind, File, Ordering, PathBuf, ScratchFile, assert_error};
+use super::{
+    AtomicUsize, ErrorKind, File, OpenOptions, Ordering, PathBuf, ScratchFile, assert_error,
+};
 
 struct ScratchDirectory(PathBuf);
 
@@ -64,4 +66,72 @@ fn publishes_one_complete_image_even_when_imports_compete() {
     assert_eq!(&fs::read(&image).unwrap(), expected);
     assert_eq!(fs::metadata(image).unwrap().permissions().mode() & 0o077, 0);
     assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+}
+
+#[test]
+fn rejects_bad_inputs_and_cleans_up_after_copy_failure() {
+    let (scratch, directory) = ScratchDirectory::create();
+    let (image, source) = ScratchFile::create(512);
+    let name = OsStr::new("app.raw");
+    for name in [
+        "",
+        ".",
+        "..",
+        "../app.raw",
+        "src/app.raw",
+        "app.raw/",
+        ".sill-import-name",
+    ] {
+        assert_error(
+            import_raw(&directory, OsStr::new(name), &source, 512, 512),
+            ErrorKind::InvalidInput,
+        );
+    }
+    for (size, limit) in [(0, 512), (512, 511), (511, 512), (513, 513)] {
+        assert_error(
+            import_raw(&directory, name, &source, size, limit),
+            ErrorKind::InvalidInput,
+        );
+    }
+    assert_error(
+        import_raw(&directory, name, &directory, 512, 512),
+        ErrorKind::InvalidInput,
+    );
+    let write_only = OpenOptions::new().write(true).open(&image.0).unwrap();
+    assert!(import_raw(&directory, name, &write_only, 512, 512).is_err());
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+
+    fs::set_permissions(&scratch.0, fs::Permissions::from_mode(0o720)).unwrap();
+    assert_error(
+        import_raw(&directory, name, &source, 512, 512),
+        ErrorKind::PermissionDenied,
+    );
+}
+
+#[test]
+fn stays_in_the_open_directory_and_preserves_a_conflicting_symlink() {
+    let (scratch, _parent) = ScratchDirectory::create();
+    let original = scratch.0.join("original");
+    let renamed = scratch.0.join("renamed");
+    fs::create_dir(&original).unwrap();
+    let directory = File::open(&original).unwrap();
+    fs::rename(&original, &renamed).unwrap();
+    fs::create_dir(&original).unwrap();
+
+    let (image, source) = ScratchFile::create(512);
+    source.write_all_at(&[0xa4; 512], 0).unwrap();
+    let name = OsStr::new("app.raw");
+    import_raw(&directory, name, &source, 512, 512).unwrap();
+    assert_eq!(fs::read(renamed.join(name)).unwrap(), [0xa4; 512]);
+    assert_eq!(fs::read_dir(&original).unwrap().count(), 0);
+
+    let link = OsStr::new("existing.raw");
+    let target = &image.0;
+    symlink(target, renamed.join(link)).unwrap();
+    assert_error(
+        import_raw(&directory, link, &source, 512, 512),
+        ErrorKind::AlreadyExists,
+    );
+    assert_eq!(&fs::read_link(renamed.join(link)).unwrap(), target);
+    assert_eq!(fs::read_dir(&renamed).unwrap().count(), 2);
 }
