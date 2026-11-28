@@ -1,6 +1,6 @@
 use core::arch::x86_64::__cpuid_count;
 
-use super::{Registers, Vmcb};
+use super::{Registers, Vmcb, io::IoExit};
 
 pub fn handle(vmcb: &mut Vmcb, registers: &mut Registers) {
     match vmcb.exit_code() {
@@ -37,22 +37,9 @@ fn emulate_cpuid(vmcb: &mut Vmcb, registers: &mut Registers) {
 
 fn emulate_io(vmcb: &mut Vmcb) {
     let info = vmcb.exit_info1();
-    assert_eq!(
-        info & (1 << 2),
-        0,
-        "unsupported guest string I/O at {:#x}",
-        info >> 16
-    );
-    if info & 1 != 0 {
-        let value = match (info >> 4) & 7 {
-            1 => vmcb.rax() | 0xff,
-            2 => vmcb.rax() | 0xffff,
-            4 => u64::from(u32::MAX),
-            _ => panic!("invalid guest I/O width"),
-        };
-        vmcb.set_rax(value);
-    }
-    vmcb.set_rip(vmcb.exit_info2());
+    let io = IoExit::decode(info)
+        .unwrap_or_else(|| panic!("unsupported guest I/O at {:#x}", info >> 16));
+    vmcb.finish_io(io, u32::MAX);
 }
 
 fn emulate_msr(vmcb: &mut Vmcb, registers: &mut Registers) {
