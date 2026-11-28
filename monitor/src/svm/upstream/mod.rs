@@ -22,9 +22,9 @@ pub struct Upstream {
 }
 
 impl Upstream {
-    pub fn discover() -> Option<Self> {
+    pub fn discover(reserved_irq: u8) -> Option<Self> {
         Some(Self {
-            assignment: Assignment::discover()?,
+            assignment: Assignment::discover(reserved_irq)?,
             config: Config::new(),
         })
     }

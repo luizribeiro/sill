@@ -503,6 +503,19 @@
           python3 ${./tests}/qemu-http-smoke.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        network-profile-gate = qemuCheck "sill-network-profile-gate" "${bootImage}/sill-monitor.bin" [
+          "--reject"
+          "SILL_GUEST_START"
+          "--expect"
+          "sill.net requires QEMU TCG"
+          "--"
+          "-cpu"
+          "max,+svm,-hypervisor"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.net"
+        ];
         guest-boot = qemuCheck "sill-guest-smoke" guestPaths.SILL_GUEST_KERNEL [
           "--"
           "-initrd"

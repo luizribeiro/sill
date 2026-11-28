@@ -30,10 +30,7 @@ impl mmio::Device for Net {
 
 impl Network {
     pub fn discover(storage_mailbox: bool) -> Option<Self> {
-        let upstream = upstream::Upstream::discover()?;
-        if upstream.irq() == virtual_irq(GuestRole::Driver) {
-            return None;
-        }
+        let upstream = upstream::Upstream::discover(virtual_irq(GuestRole::Driver))?;
         Some(Self {
             link: NetLink::new(),
             upstream,
