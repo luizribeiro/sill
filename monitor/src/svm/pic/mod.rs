@@ -50,4 +50,28 @@ impl Pic {
             Some(self.master.vector + irq)
         }
     }
+
+    pub fn read(&self, port: u16) -> Option<u8> {
+        match port {
+            0x20 => Some(self.master.read_command(self.master_request())),
+            0x21 => Some(self.master.mask),
+            0xa0 => Some(self.slave.read_command(self.slave.request)),
+            0xa1 => Some(self.slave.mask),
+            _ => None,
+        }
+    }
+
+    pub fn write(&mut self, port: u16, value: u8) -> Option<()> {
+        match port {
+            0x20 => self.master.write_command(value),
+            0x21 => self.master.write_data(value),
+            0xa0 => self.slave.write_command(value),
+            0xa1 => self.slave.write_data(value),
+            _ => return None,
+        }
+        Some(())
+    }
 }
+
+#[cfg(test)]
+mod tests;
