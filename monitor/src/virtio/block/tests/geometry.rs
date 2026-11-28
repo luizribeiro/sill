@@ -47,3 +47,37 @@ fn rejects_reversed_directions_beyond_capacity_and_over_bounce_limit() {
         );
     }
 }
+
+#[test]
+fn rejects_missing_status_and_readable_descriptors_after_writable_descriptors() {
+    for bad_order in [false, true] {
+        let mut guest = Guest::new(4, true);
+        guest.header(0, 0);
+        if bad_order {
+            guest.descriptor(0, DATA, SECTOR_SIZE, true, Some(1));
+            guest.descriptor(1, HEADER, HEADER_SIZE, false, Some(2));
+            guest.descriptor(2, STATUS, 1, true, None);
+        } else {
+            guest.descriptor(0, HEADER, HEADER_SIZE, false, None);
+        }
+        guest.publish(0);
+        assert!(matches!(
+            guest.block.dispatch(&mut guest.ram),
+            Err(Error::Descriptor)
+        ));
+        assert_eq!(guest.used(0), (0, 0, 0));
+        assert_eq!(guest.block.read(0x070) & 64, 64);
+    }
+}
+
+#[test]
+fn completes_unnegotiated_flush_and_unknown_commands_as_unsupported() {
+    let mut guest = Guest::new(4, false);
+    for (index, command) in [4, 11].into_iter().enumerate() {
+        guest.request(command, 0, None);
+        assert!(guest.block.dispatch(&mut guest.ram).unwrap().is_none());
+        assert_eq!(guest.ram[STATUS], 2);
+        assert_eq!(guest.used(index), (index as u16 + 1, 0, 1));
+    }
+    assert_eq!(guest.block.read(0x070), 15);
+}
