@@ -1,9 +1,11 @@
 #[path = "../src/linux_image.rs"]
 mod linux_image;
+#[path = "../src/memory.rs"]
+mod memory;
 
 use linux_image::LinuxImage;
+use memory::{GUEST_BASE, GUEST_END, GUEST_SIZE, HUGE_PAGE_SIZE, guest_page_directory};
 
-const GUEST_SIZE: usize = 256 * 1024 * 1024;
 const INITRD_SIZE: usize = 0x15000;
 const KERNEL_ADDRESS: usize = 0x1000000;
 const SETUP_SIZE: usize = 512 * 40;
@@ -63,4 +65,23 @@ fn rejects_oversized_command_line() {
         LinuxImage::parse(&kernel_fixture(), INITRD_SIZE, GUEST_SIZE, 2049).unwrap_err(),
         "Linux command line exceeds kernel limit",
     );
+}
+
+#[test]
+fn nested_page_directory_maps_exactly_the_reserved_guest_ram() {
+    let pages = guest_page_directory();
+    let page_count = GUEST_SIZE / HUGE_PAGE_SIZE;
+    let page_flags = (HUGE_PAGE_SIZE - 1) as u64;
+    for (index, &entry) in pages[..page_count].iter().enumerate() {
+        assert_eq!(
+            entry & !page_flags,
+            (GUEST_BASE + index * HUGE_PAGE_SIZE) as u64
+        );
+        assert_eq!(entry & page_flags, 0x87);
+    }
+    assert_eq!(
+        (pages[page_count - 1] & !page_flags) + HUGE_PAGE_SIZE as u64,
+        GUEST_END as u64
+    );
+    assert!(pages[page_count..].iter().all(|&entry| entry == 0));
 }
