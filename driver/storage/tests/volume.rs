@@ -230,3 +230,30 @@ fn validates_mapping_and_publishes_one_response_without_touching_the_header() {
     assert_eq!(words[1024].load(Ordering::Relaxed), 0xa5a5a5a5);
     assert!(!mailbox.poll(&mut volume));
 }
+
+#[test]
+fn a_fixed_attachment_must_match_and_can_only_be_claimed_once() {
+    #[repr(align(8))]
+    struct Fixture([u8; 4096]);
+    let mut fixture = Fixture([0; 4096]);
+    fixture.0[0] = 1;
+    fixture.0[32] = 3;
+    fixture.0[40] = 7;
+    fixture.0[48] = 8;
+    fixture.0[60] = 1;
+    let base = std::ptr::NonNull::from(&mut fixture.0).cast::<u8>();
+    // SAFETY: The fixture covers the aligned control page for both endpoints.
+    let mut mailbox = unsafe { Mailbox::from_mapping(base, 4096).unwrap() };
+    let (_scratch, file) = ScratchFile::create(8);
+    let mut volume = Volume::new(file, 0, 8).unwrap();
+    assert!(!mailbox.poll(&mut volume));
+    assert!(mailbox.claim_attachment(None, &volume).is_err());
+    assert!(mailbox.claim_attachment(Some(8), &volume).is_err());
+    mailbox.claim_attachment(Some(7), &volume).unwrap();
+    assert!(mailbox.poll(&mut volume));
+    drop(mailbox);
+    // SAFETY: The fixture remains live. A replacement endpoint has the lock.
+    let mut replacement = unsafe { Mailbox::from_mapping(base, 4096).unwrap() };
+    assert!(replacement.claim_attachment(Some(7), &volume).is_err());
+    assert!(!replacement.poll(&mut volume));
+}

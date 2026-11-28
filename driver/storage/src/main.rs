@@ -38,21 +38,36 @@ impl Drop for Mapping {
     }
 }
 
-fn parse_args(mut args: impl Iterator<Item = OsString>) -> io::Result<(OsString, bool)> {
-    let first = args.next();
+fn parse_args(
+    mut args: impl Iterator<Item = OsString>,
+) -> io::Result<(OsString, bool, Option<u64>)> {
+    let mut first = args.next();
+    let attachment = if first.as_deref().is_some_and(|arg| arg == "--attachment-id") {
+        let id = args
+            .next()
+            .and_then(|arg| arg.to_str()?.parse::<u64>().ok())
+            .filter(|id| *id != 0)
+            .ok_or_else(|| {
+                io::Error::new(ErrorKind::InvalidInput, "invalid attachment image ID")
+            })?;
+        first = args.next();
+        Some(id)
+    } else {
+        None
+    };
     let read_only = first.as_deref().is_some_and(|arg| arg == "--read-only");
     let image = if read_only { args.next() } else { first };
     let image = image.filter(|_| args.next().is_none()).ok_or_else(|| {
         io::Error::new(
             ErrorKind::InvalidInput,
-            "usage: sill-storage [--read-only] IMAGE",
+            "usage: sill-storage [--attachment-id ID] [--read-only] IMAGE",
         )
     })?;
-    Ok((image, read_only))
+    Ok((image, read_only, attachment))
 }
 
 fn main() -> io::Result<()> {
-    let (image, read_only) = parse_args(env::args_os().skip(1))?;
+    let (image, read_only, attachment) = parse_args(env::args_os().skip(1))?;
     let mut volume = image::open_volume(&image, read_only)?;
 
     let device = File::options()
@@ -82,6 +97,7 @@ fn main() -> io::Result<()> {
     // service instance active, and the monitor follows mailbox ownership.
     let mut mailbox = unsafe { Mailbox::from_mapping(base, MAILBOX_SIZE) }
         .ok_or_else(|| io::Error::other("invalid storage mailbox mapping"))?;
+    mailbox.claim_attachment(attachment, &volume)?;
     println!("sill-storage: ready");
     loop {
         if !mailbox.poll(&mut volume) {
@@ -96,17 +112,24 @@ fn parses_volume_image_access_and_arity() {
     let parse = |args: &[&str]| parse_args(args.iter().copied().map(OsString::from));
     assert_eq!(
         parse(&["volume.raw"]).unwrap(),
-        ("volume.raw".into(), false)
+        ("volume.raw".into(), false, None)
     );
     assert_eq!(
         parse(&["--read-only", "volume.raw"]).unwrap(),
-        ("volume.raw".into(), true)
+        ("volume.raw".into(), true, None)
+    );
+    assert_eq!(
+        parse(&["--attachment-id", "1", "--read-only", "volume.raw"]).unwrap(),
+        ("volume.raw".into(), true, Some(1))
     );
     for args in [
         &[][..],
         &["--read-only"],
         &["volume.raw", "extra"],
         &["--read-only", "volume.raw", "extra"],
+        &["--attachment-id", "0", "volume.raw"],
+        &["--attachment-id", "x", "volume.raw"],
+        &["--attachment-id", "1"],
     ] {
         assert_eq!(parse(args).unwrap_err().kind(), ErrorKind::InvalidInput);
     }
