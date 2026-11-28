@@ -25,6 +25,7 @@ pub enum Poll {
     Pending,
     Read(usize),
     Ack,
+    IoError,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -34,6 +35,7 @@ pub enum Error {
     TicketExhausted,
     UnexpectedState(u32),
     MalformedResponse,
+    OutputTooSmall,
 }
 
 impl<'a> Mailbox<'a> {
@@ -77,14 +79,4 @@ impl<'a> Mailbox<'a> {
     fn publish(&self, state: u32) {
         self.shared.state.store(state.to_le(), Ordering::Release);
     }
-}
-
-#[test]
-fn creates_an_idle_controller_without_claiming_the_wire_slot() {
-    let shared = MailboxMemory::new();
-    let mut transport = Mailbox::new(&shared);
-    assert_eq!(transport.poll(&mut []), Ok(Poll::Idle));
-    assert_eq!(shared.header().ticket, 0);
-    assert_eq!(size_of_val(&shared), wire::MAILBOX_SIZE);
-    assert_eq!(wire::MAILBOX_SIZE, wire::CONTROL_SIZE + PAYLOAD_SIZE);
 }

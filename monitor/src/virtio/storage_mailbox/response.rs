@@ -18,11 +18,12 @@ impl Mailbox<'_> {
             (false, _) => Err(Error::MalformedResponse),
             (true, 0) if pending.op == READ => {
                 let len = pending.len as usize;
-                let data = read_data.get_mut(..len).ok_or(Error::MalformedResponse)?;
+                let data = read_data.get_mut(..len).ok_or(Error::OutputTooSmall)?;
                 self.shared.read_payload(data);
                 Ok(Poll::Read(len))
             }
             (true, 0) => Ok(Poll::Ack),
+            (true, 1) => Ok(Poll::IoError),
             _ => Err(Error::MalformedResponse),
         };
         self.pending = None;
