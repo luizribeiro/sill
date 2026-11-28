@@ -36,6 +36,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         preemption,
         demand,
         storage_ready,
+        smp,
     ) = boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
@@ -59,6 +60,9 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
                 .then_some(svm::demand::write as linux::BootWrite),
         )
         .unwrap_or_else(|message| panic!("{message}"));
+    }
+    if smp {
+        svm::smp_run::run(entries, tsc_khz.expect("sill.smp requires dual guests"));
     }
     svm::run(
         roles,
@@ -84,6 +88,7 @@ fn boot_selection(
     bool,
     bool,
     Option<boot_options::DiskSmoke<'_>>,
+    bool,
     bool,
     bool,
     bool,
@@ -151,7 +156,12 @@ fn boot_selection(
         arguments,
         storage_mailbox && disk_smoke.is_none() && preemption,
     );
-    if demand || boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
+    let smp = boot_options::has_argument(arguments, b"sill.smp");
+    assert!(
+        !smp || (roles.len() == 2 && !networking && !storage_mailbox && !preemption && !demand),
+        "sill.smp requires eager CPU-only dual guests"
+    );
+    if smp || demand || boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
         assert!(
             svm::platform::is_qemu_tcg(),
             "boot RAM verification requires QEMU TCG"
@@ -171,6 +181,7 @@ fn boot_selection(
         preemption,
         demand,
         storage_ready,
+        smp,
     )
 }
 
