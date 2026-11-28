@@ -9,10 +9,11 @@ use core::{
 use crate::{
     linux,
     memory::{GuestRam, GuestRole},
-    serial::Serial,
+    serial::{ConsolePort, Serial},
 };
 
 pub(crate) mod clock;
+mod console_output;
 pub(crate) mod demand;
 mod exits;
 mod gpr;
@@ -84,6 +85,7 @@ pub fn run(
     preemption: bool,
     demand_application: bool,
     storage_ready: bool,
+    guest_serial: bool,
 ) -> ! {
     assert!(
         !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
@@ -109,6 +111,10 @@ pub fn run(
         pata.is_some(),
     );
     let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
+    if guest_serial {
+        legacy[GuestRole::Driver.slot()].attach_console(ConsolePort::DRIVER);
+        legacy[GuestRole::Application.slot()].attach_console(ConsolePort::APPLICATION);
+    }
     let mut registers = [Registers::default(), Registers::default()];
     for (&role, entry) in roles.iter().zip(entries) {
         let leaf_tables =

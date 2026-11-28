@@ -1,19 +1,15 @@
 use core::{arch::asm, fmt};
 
 const COM1: u16 = 0x3f8;
+const COM2: u16 = 0x2f8;
+const COM3: u16 = 0x3e8;
 const TX_POLL_LIMIT: usize = 4096;
 
 pub struct Serial;
 
 impl Serial {
     pub fn initialize() {
-        output(COM1 + 1, 0);
-        output(COM1 + 3, 0x80);
-        output(COM1, 1);
-        output(COM1 + 1, 0);
-        output(COM1 + 3, 3);
-        output(COM1 + 2, 0xc7);
-        output(COM1 + 4, 0x03);
+        initialize_port(COM1);
     }
 
     pub fn write_raw(bytes: &[u8]) {
@@ -25,6 +21,40 @@ impl fmt::Write for Serial {
     fn write_str(&mut self, value: &str) -> fmt::Result {
         write_bytes(formatted_bytes(value))
     }
+}
+
+pub(crate) struct ConsolePort(u16);
+
+impl ConsolePort {
+    pub(crate) const DRIVER: Self = Self(COM2);
+    pub(crate) const APPLICATION: Self = Self(COM3);
+
+    pub(crate) fn initialize(&self) {
+        assert_ne!(input(self.0 + 5), 0xff, "guest serial port absent");
+        initialize_port(self.0);
+    }
+
+    pub(crate) fn read(&self) -> Option<u8> {
+        (input(self.0 + 5) & 1 != 0).then(|| input(self.0))
+    }
+
+    pub(crate) fn write(&self, byte: u8) -> bool {
+        if input(self.0 + 5) & 0x20 == 0 {
+            return false;
+        }
+        output(self.0, byte);
+        true
+    }
+}
+
+fn initialize_port(port: u16) {
+    output(port + 1, 0);
+    output(port + 3, 0x80);
+    output(port, 1);
+    output(port + 1, 0);
+    output(port + 3, 3);
+    output(port + 2, 0xc7);
+    output(port + 4, 0x03);
 }
 
 fn formatted_bytes(value: &str) -> impl Iterator<Item = u8> + '_ {

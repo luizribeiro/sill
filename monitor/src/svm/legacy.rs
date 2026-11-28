@@ -1,8 +1,9 @@
-use crate::serial::Serial;
+use crate::serial::{ConsolePort, Serial};
 
 use super::{
     Registers,
     clock::{emulate_tsc, timestamp},
+    console_output::ConsoleOutput,
     pic::Pic,
     uart::{UART_PORT, Uart},
     vmcb::Vmcb,
@@ -13,6 +14,7 @@ pub struct Legacy {
     next_tick: u64,
     tick_cycles: u64,
     uart: Uart,
+    console: Option<(ConsolePort, ConsoleOutput)>,
     serial_line: [u8; 1024],
     serial_len: usize,
 }
@@ -24,12 +26,27 @@ impl Legacy {
             next_tick: 0,
             tick_cycles,
             uart: Uart::new(),
+            console: None,
             serial_line: [0; 1024],
             serial_len: 0,
         }
     }
 
+    pub fn attach_console(&mut self, port: ConsolePort) {
+        port.initialize();
+        self.console = Some((port, ConsoleOutput::new()));
+    }
+
     pub fn poll(&mut self, vmcb: &mut Vmcb) {
+        if let Some((port, output)) = &mut self.console {
+            output.poll(|byte| port.write(byte));
+            while self.uart.can_receive_external() {
+                let Some(byte) = port.read() else {
+                    break;
+                };
+                self.uart.receive_external(byte);
+            }
+        }
         let now = timestamp();
         if now >= self.next_tick {
             self.pic.raise(0);
@@ -82,6 +99,10 @@ impl Legacy {
     }
 
     fn send_serial_byte(&mut self, byte: u8) {
+        if let Some((_, output)) = &mut self.console {
+            output.push(byte);
+            return;
+        }
         self.serial_line[self.serial_len] = byte;
         self.serial_len += 1;
         if byte == b'\n' || self.serial_len == self.serial_line.len() {

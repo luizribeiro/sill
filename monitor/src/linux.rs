@@ -28,6 +28,7 @@ pub fn load(
     storage_mailbox: bool,
     storage_read_only: bool,
     storage_ready: bool,
+    guest_serial: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
     sparse_write: Option<BootWrite>,
 ) -> Result<u64, &'static str> {
@@ -38,6 +39,9 @@ pub fn load(
     };
     let mut command = CommandLine::new();
     write!(command, "{COMMAND}{role_option}").map_err(|_| "Linux command line overflow")?;
+    if guest_serial {
+        write!(command, " sill.serial").map_err(|_| "Linux command line overflow")?;
+    }
     if let Some(khz) = tsc_khz {
         write!(command, " tsc_early_khz={khz}").map_err(|_| "Linux command line overflow")?;
     }

@@ -33,6 +33,7 @@ struct BootProfile<'a> {
     demand: bool,
     storage_ready: bool,
     smp: bool,
+    guest_serial: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -57,6 +58,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             profile.storage_mailbox,
             profile.storage_read_only,
             profile.storage_ready,
+            profile.guest_serial,
             profile.disk_smoke.as_ref(),
             (profile.demand && role == memory::GuestRole::Application)
                 .then_some(svm::demand::write as linux::BootWrite),
@@ -77,6 +79,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.preemption,
         profile.demand,
         profile.storage_ready,
+        profile.guest_serial,
     )
 }
 
@@ -149,7 +152,16 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         !smp || (roles.len() == 2 && !networking && !storage_mailbox && !preemption && !demand),
         "sill.smp requires eager CPU-only dual guests"
     );
-    if smp || demand || boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
+    let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
+    assert!(
+        !guest_serial || (preemption && !networking && !storage_mailbox && !demand),
+        "sill.serial requires preemptive eager CPU-only dual guests"
+    );
+    if smp
+        || demand
+        || guest_serial
+        || boot_options::has_argument(arguments, b"sill.boot.verify-ram")
+    {
         assert!(
             svm::platform::is_qemu_tcg(),
             "boot RAM verification requires QEMU TCG"
@@ -170,6 +182,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         demand,
         storage_ready,
         smp,
+        guest_serial,
     }
 }
 
