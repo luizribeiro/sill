@@ -1,29 +1,96 @@
 #!/bin/busybox sh
-set -eu
+set -efu
+
+disk=
+phase=
+nonce=
+read -r cmdline </proc/cmdline
+for argument in $cmdline; do
+  case "$argument" in
+    sill.block.disk=*) disk=${argument#*=} ;;
+    sill.block.phase=*) phase=${argument#*=} ;;
+    sill.block.nonce=*) nonce=${argument#*=} ;;
+  esac
+done
+
+if [ "$disk" = 1 ]; then
+  case "$phase" in
+    write|read) ;;
+    *) printf 'Invalid Sill storage phase: %s\n' "$phase" >&2; exit 1 ;;
+  esac
+  case "$nonce" in
+    *[!0-9a-f]*) printf 'Invalid Sill storage nonce\n' >&2; exit 1 ;;
+  esac
+  test "${#nonce}" -eq 32
+else
+  phase='write'
+  nonce='Sill storage mailbox smoke sector'
+fi
 
 expected=/block-expected
 actual=/block-actual
+driver_marker=SILL_DRIVER_BLOCK_FILE_VERIFIED
+application_marker=SILL_APPLICATION_BLOCK_VERIFIED
+if [ "$phase" = read ]; then
+  driver_marker=SILL_DRIVER_BLOCK_FILE_PERSISTED
+  application_marker=SILL_APPLICATION_BLOCK_PERSISTED
+fi
+
 dd if=/dev/zero of="$expected" bs=512 count=1 status=none
-printf 'Sill storage mailbox smoke sector\n' | dd of="$expected" bs=512 count=1 conv=notrunc status=none
+printf '%s\n' "$nonce" | dd of="$expected" bs=512 count=1 conv=notrunc status=none
+
+wait_for_block() {
+  for _ in $(seq 60); do
+    if [ -b "$1" ]; then
+      return 0
+    fi
+    sleep 1
+  done
+  printf 'Storage device did not appear: %s\n' "$1" >&2
+  return 1
+}
+
+mount_persistent_volume() {
+  mkdir -p /sys /volumes
+  mount -t sysfs sysfs /sys
+  while read -r module; do
+    case "$module" in
+      libata.ko) insmod "/pata-modules/$module" dma=0 ;;
+      pata_legacy.ko) insmod "/pata-modules/$module" all=1 probe_mask=1 ;;
+      *) insmod "/pata-modules/$module" ;;
+    esac
+  done </pata-modules/load
+  wait_for_block /dev/sda
+  test "$(cat /sys/class/ata_device/dev1.0/xfer_mode)" = XFER_PIO_0
+  mount -t ext4 /dev/sda /volumes
+  grep -E '^[[:space:]]*14:[[:space:]]+[1-9][0-9]*.*platform\[pata_legacy\.0\]' /proc/interrupts
+  test -f /volumes/volume.raw
+  test "$(stat -c %s /volumes/volume.raw)" -eq 1048576
+}
 
 case "$1" in
   driver)
-    volume=/storage-smoke.raw
     insmod /modules/sill_storage.ko
-    truncate -s 1048576 "$volume"
+    if [ "$disk" = 1 ]; then
+      mount_persistent_volume
+      volume=/volumes/volume.raw
+    else
+      volume=/storage-smoke.raw
+      truncate -s 1048576 "$volume"
+    fi
     /bin/sill-storage "$volume" &
     service=$!
     for _ in $(seq 60); do
       kill -0 "$service"
       dd if="$volume" of="$actual" bs=512 skip=8 count=1 status=none
       if cmp -s "$expected" "$actual"; then
-        printf '\nSILL_DRIVER_BLOCK_FILE_VERIFIED\n'
+        printf '\n%s\n' "$driver_marker"
         wait "$service"
         exit 0
       fi
       sleep 1
     done
-    printf 'Driver volume did not receive sector 8\n' >&2
+    printf 'Driver volume sector 8 did not match the expected bytes\n' >&2
     exit 1
     ;;
   application)
@@ -33,17 +100,13 @@ case "$1" in
         *) insmod "/modules/$module" ;;
       esac
     done < /modules/load
-    for _ in $(seq 60); do
-      if [ -b /dev/vda ]; then
-        break
-      fi
-      sleep 1
-    done
-    test -b /dev/vda
-    dd if="$expected" of=/dev/vda bs=512 seek=8 count=1 conv=fsync status=none
+    wait_for_block /dev/vda
+    if [ "$phase" = write ]; then
+      dd if="$expected" of=/dev/vda bs=512 seek=8 count=1 conv=fsync status=none
+    fi
     dd if=/dev/vda of="$actual" bs=512 skip=8 count=1 iflag=direct status=none
     cmp "$expected" "$actual"
-    printf '\nSILL_APPLICATION_BLOCK_VERIFIED\n'
+    printf '\n%s\n' "$application_marker"
     exec sleep infinity
     ;;
   *)
