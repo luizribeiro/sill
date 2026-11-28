@@ -8,5 +8,7 @@ mod mmio_decode;
 mod paging;
 #[path = "../src/svm/pic/mod.rs"]
 mod pic;
+#[path = "../src/serial.rs"]
+mod serial;
 #[path = "../src/svm/upstream/mod.rs"]
 mod upstream;

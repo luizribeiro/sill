@@ -1,6 +1,7 @@
 use core::{arch::asm, fmt};
 
 const COM1: u16 = 0x3f8;
+const TX_POLL_LIMIT: usize = 4096;
 
 pub struct Serial;
 
@@ -16,29 +17,52 @@ impl Serial {
     }
 
     pub fn write_raw(bytes: &[u8]) {
-        for &byte in bytes {
-            transmit(byte);
-        }
+        let _ = write_bytes(bytes.iter().copied());
     }
 }
 
 impl fmt::Write for Serial {
     fn write_str(&mut self, value: &str) -> fmt::Result {
-        for byte in value.bytes() {
-            if byte == b'\n' {
-                transmit(b'\r');
-            }
-            transmit(byte);
-        }
-        Ok(())
+        write_bytes(formatted_bytes(value))
     }
 }
 
-fn transmit(value: u8) {
-    while input(COM1 + 5) & 0x20 == 0 {
-        core::hint::spin_loop();
+fn formatted_bytes(value: &str) -> impl Iterator<Item = u8> + '_ {
+    value.bytes().flat_map(|byte| {
+        (byte == b'\n')
+            .then_some(b'\r')
+            .into_iter()
+            .chain(core::iter::once(byte))
+    })
+}
+
+fn write_bytes(bytes: impl Iterator<Item = u8>) -> fmt::Result {
+    transmit(
+        bytes,
+        || input(COM1 + 5) & 0x20 != 0,
+        |byte| output(COM1, byte),
+    )
+}
+
+fn transmit(
+    bytes: impl Iterator<Item = u8>,
+    mut ready: impl FnMut() -> bool,
+    mut write: impl FnMut(u8),
+) -> fmt::Result {
+    for byte in bytes {
+        let can_write = (0..TX_POLL_LIMIT).any(|_| {
+            if ready() {
+                return true;
+            }
+            core::hint::spin_loop();
+            false
+        });
+        if !can_write {
+            return Err(fmt::Error);
+        }
+        write(byte);
     }
-    output(COM1, value);
+    Ok(())
 }
 
 fn output(port: u16, value: u8) {
@@ -51,4 +75,45 @@ fn input(port: u16) -> u8 {
     // SAFETY: Reading the configured PC serial port is safe in the monitor.
     unsafe { asm!("in al, dx", out("al") value, in("dx") port, options(nomem, nostack)) }
     value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sends_formatted_bytes_when_uart_ready_after_polling() {
+        let mut polls: usize = 0;
+        let mut wire = Vec::new();
+        let result = transmit(
+            formatted_bytes("a\nb"),
+            || {
+                polls += 1;
+                polls.is_multiple_of(3)
+            },
+            |byte| wire.push(byte),
+        );
+
+        assert_eq!(result, Ok(()));
+        assert_eq!(wire, b"a\r\nb");
+        assert_eq!(polls, wire.len() * 3);
+    }
+
+    #[test]
+    fn drops_remaining_raw_bytes_after_uart_stalls() {
+        let mut polls = 0;
+        let mut wire = Vec::new();
+        let result = transmit(
+            b"\nab".iter().copied(),
+            || {
+                polls += 1;
+                polls == 1
+            },
+            |byte| wire.push(byte),
+        );
+
+        assert_eq!(result, Err(fmt::Error));
+        assert_eq!(wire, b"\n");
+        assert_eq!(polls, TX_POLL_LIMIT + 1);
+    }
 }
