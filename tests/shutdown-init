@@ -13,7 +13,9 @@ case " $cmdline " in
   *" sill.role=application "*)
     "$busybox" mount -t sysfs sysfs /sys
     printf 'triple\n' >/sys/kernel/reboot/type
-    exec "$busybox" reboot -f
+    printf '1\n' >/proc/sys/kernel/panic
+    printf '0\n' >/sys/module/printk/parameters/time
+    printf 'c\n' >/proc/sysrq-trigger
     ;;
 esac
 exit 1

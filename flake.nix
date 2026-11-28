@@ -170,6 +170,8 @@
         guest-shutdown = qemuCheck "sill-guest-shutdown" "${shutdownImage}/sill-monitor.bin" [
           "--ordered"
           "--expect"
+          "Kernel panic - not syncing: sysrq triggered crash"
+          "--expect"
           "SILL_GUEST_STOPPED Application Shutdown"
           "--expect"
           "SILL_DRIVER_HEARTBEAT"
@@ -180,6 +182,12 @@
           "768M"
           "-append"
           "sill.dual"
+          "-icount"
+          "shift=3,align=off,sleep=off"
+          "-seed"
+          "3"
+          "-rtc"
+          "base=2026-01-01T00:00:00,clock=vm"
         ];
         dual-boot = qemuCheck "sill-dual-boot" "${bootImage}/sill-monitor.bin" [
           "--expect"
