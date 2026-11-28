@@ -92,6 +92,7 @@
           };
         };
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
+      demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -269,6 +270,10 @@
           "-rtc"
           "base=2026-01-01T00:00:00,clock=vm"
         ];
+        demand-touch = pkgs.runCommand "sill-demand-touch" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-demand-touch.py ${demandTouchImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+          touch "$out"
+        '';
         preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
