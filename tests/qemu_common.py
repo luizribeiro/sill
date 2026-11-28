@@ -1,0 +1,68 @@
+import os
+import selectors
+import subprocess
+import sys
+import time
+
+
+def qemu_command(qemu, boot_image, memory, options):
+    return [
+        qemu,
+        "-accel", "tcg",
+        "-cpu", "max,+svm",
+        "-m", memory,
+        "-smp", "1",
+        "-display", "none",
+        "-monitor", "none",
+        "-serial", "stdio",
+        "-nic", "none",
+        "-no-reboot",
+        "-kernel", boot_image,
+        *options,
+    ]
+
+
+def stop(qemu):
+    if qemu.poll() is None:
+        qemu.terminate()
+    try:
+        qemu.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        qemu.kill()
+        qemu.wait()
+
+
+def read_serial_output(qemu):
+    output = os.read(qemu.stdout.fileno(), 4096)
+    if output:
+        sys.stdout.buffer.write(output.replace(b"\r", b""))
+        sys.stdout.buffer.flush()
+    return output
+
+
+def drain_serial_output(qemu):
+    while read_serial_output(qemu):
+        pass
+
+
+def wait_for_markers(qemu, markers, deadline):
+    pending = b""
+    missing = {marker.encode() for marker in markers}
+
+    with selectors.DefaultSelector() as selector:
+        selector.register(qemu.stdout, selectors.EVENT_READ)
+        while selector.select(max(0, deadline - time.monotonic())):
+            output = read_serial_output(qemu)
+            if not output:
+                break
+            *lines, pending = (pending + output).split(b"\n")
+            missing.difference_update(line.rstrip(b"\r") for line in lines)
+            if not missing:
+                return
+            if time.monotonic() >= deadline:
+                break
+
+    status = qemu.poll()
+    detail = f"QEMU exited with status {status}" if status is not None else "serial check timed out"
+    expected = ", ".join(line.decode() for line in sorted(missing))
+    raise RuntimeError(f"{detail} before seeing {expected}")

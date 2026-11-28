@@ -1,3 +1,4 @@
 /.pre-commit-config.yaml
 /monitor/target/
 /result
+/tests/__pycache__/
