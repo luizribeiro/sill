@@ -65,6 +65,28 @@
           SILL_GUEST_INITRD = "${shutdownGuest}/initramfs.cpio.gz";
         };
       };
+      preemptionGuest =
+        pkgs.runCommand "sill-preemption-capsule"
+          {
+            nativeBuildInputs = [
+              pkgs.binutils
+              pkgs.python3
+            ];
+          }
+          ''
+            mkdir -p "$out"
+            as --32 ${./tests/preemption-capsule.S} -o capsule.o
+            ld -m elf_i386 -Ttext 0x100000 capsule.o -o capsule.elf
+            objcopy -O binary -j .text capsule.elf capsule.bin
+            python3 ${./tests/preemption-bzimage.py} capsule.bin "$out/bzImage"
+            printf '\0' > "$out/initrd"
+          '';
+      preemptionImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${preemptionGuest}/bzImage";
+          SILL_GUEST_INITRD = "${preemptionGuest}/initrd";
+        };
+      };
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -212,6 +234,10 @@
               touch "$out"
             '';
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
+        preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+          touch "$out"
+        '';
         guest-shutdown = qemuCheck "sill-guest-shutdown" "${shutdownImage}/sill-monitor.bin" [
           "--ordered"
           "--expect"
