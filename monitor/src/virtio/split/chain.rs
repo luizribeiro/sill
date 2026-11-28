@@ -60,20 +60,42 @@ impl Chain {
         Err(Error::Descriptor)
     }
 
-    pub(in crate::virtio) fn copy_out(&self, ram: &[u8], offset: usize, mut data: &mut [u8]) {
+    pub(in crate::virtio) fn copy_out(
+        &self,
+        ram: &[u8],
+        offset: usize,
+        mut data: &mut [u8],
+    ) -> Result<(), Error> {
+        self.check_size(offset, data.len())?;
         for chunk in self.chunks(offset, data.len()) {
             let (destination, remaining) = data.split_at_mut(chunk.len());
             destination.copy_from_slice(&ram[chunk]);
             data = remaining;
         }
+        Ok(())
     }
 
-    pub(in crate::virtio) fn copy_in(&self, ram: &mut [u8], mut data: &[u8], offset: usize) {
+    pub(in crate::virtio) fn copy_in(
+        &self,
+        ram: &mut [u8],
+        mut data: &[u8],
+        offset: usize,
+    ) -> Result<(), Error> {
+        self.check_size(offset, data.len())?;
         for chunk in self.chunks(offset, data.len()) {
             let (source, remaining) = data.split_at(chunk.len());
             ram[chunk].copy_from_slice(source);
             data = remaining;
         }
+        Ok(())
+    }
+
+    fn check_size(&self, offset: usize, length: usize) -> Result<(), Error> {
+        let capacity = self.len;
+        if offset.checked_add(length).is_none_or(|end| end > capacity) {
+            return Err(Error::Descriptor);
+        }
+        Ok(())
     }
 
     fn chunks(

@@ -1,4 +1,6 @@
 mod chain;
+#[cfg(test)]
+mod tests;
 
 use super::{
     Error,

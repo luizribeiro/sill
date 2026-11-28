@@ -15,7 +15,7 @@ impl Net {
             return self.accept(Err(Error::Descriptor));
         }
         let packet = packet.get_mut(..size).ok_or(Error::PacketSize)?;
-        chain.copy_out(ram, HEADER_SIZE, packet);
+        self.accept(chain.copy_out(ram, HEADER_SIZE, packet))?;
         let completion = self.queues[TX].complete(ram, chain.head, 0);
         if self.accept(completion)? {
             self.interrupt |= USED_INTERRUPT;
@@ -39,8 +39,8 @@ impl Net {
         }
         let mut header = [0; HEADER_SIZE];
         header[10] = 1;
-        chain.copy_in(ram, &header, 0);
-        chain.copy_in(ram, packet, HEADER_SIZE);
+        self.accept(chain.copy_in(ram, &header, 0))?;
+        self.accept(chain.copy_in(ram, packet, HEADER_SIZE))?;
         let completion = self.queues[RX].complete(ram, chain.head, len as u32);
         if self.accept(completion)? {
             self.interrupt |= USED_INTERRUPT;
