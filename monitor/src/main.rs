@@ -1,10 +1,12 @@
 #![no_std]
 #![no_main]
 
+mod boot_options;
 mod linux;
 mod memory;
 mod serial;
 mod svm;
+mod virtio;
 
 use core::{
     arch::{asm, global_asm},
@@ -21,26 +23,65 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 #[unsafe(no_mangle)]
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
-    require_guest_ram(boot_magic, boot_info);
+    let (roles, networking) = boot_selection(boot_magic, boot_info);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
-    let guest = linux::load(KERNEL, INITRD).unwrap_or_else(|message| panic!("{message}"));
-    svm::run(guest)
+    let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
+    let mut entries = [0; 2];
+    for (&role, entry) in roles.iter().zip(&mut entries) {
+        *entry = linux::load(KERNEL, INITRD, role, tsc_khz, networking)
+            .unwrap_or_else(|message| panic!("{message}"));
+    }
+    svm::run(roles, entries, tsc_khz, networking)
 }
 
-fn require_guest_ram(boot_magic: u32, boot_info: u32) {
+fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRole], bool) {
     assert_eq!(
         boot_magic, 0x2badb002,
         "expected Multiboot v1 boot information"
     );
-    assert!(boot_info != 0 && boot_info.is_multiple_of(4) && boot_info < (1 << 30) - 12);
-    // SAFETY: Multiboot provides the first three aligned fields at this identity-mapped address.
-    let info = unsafe { &*(boot_info as *const [u32; 3]) };
+    assert!(boot_info != 0 && boot_info.is_multiple_of(4) && boot_info <= (1 << 30) - 20);
+    // SAFETY: The bootloader provides the first five aligned fields at this address.
+    let info = unsafe { &*(boot_info as *const [u32; 5]) };
     assert!(info[0] & 1 != 0, "Multiboot memory size is required");
     let physical_end = 0x100000 + u64::from(info[2]) * 1024;
+    let mut command = [0; 1024];
+    let length = if info[0] & (1 << 2) == 0 {
+        0
+    } else {
+        read_boot_command(
+            info[4] as usize,
+            physical_end.min(1 << 30) as usize,
+            &mut command,
+        )
+    };
+    let roles = boot_options::roles(&command[..length]);
     assert!(
-        physical_end >= memory::GUEST_END as u64,
+        physical_end >= boot_options::guest_ram_end(roles) as u64,
         "insufficient guest RAM"
     );
+    let networking = command[..length]
+        .split(|byte| byte.is_ascii_whitespace())
+        .any(|part| part == b"sill.net");
+    assert!(
+        !networking || roles.len() == 2,
+        "sill.net requires sill.dual"
+    );
+    (roles, networking)
+}
+
+fn read_boot_command(address: usize, end: usize, command: &mut [u8]) -> usize {
+    assert!(
+        address != 0 && address < end,
+        "invalid Multiboot command line"
+    );
+    for (index, byte) in command.iter_mut().take(end - address).enumerate() {
+        // SAFETY: The command line is bootloader-provided and bounded by available mapped RAM.
+        *byte = unsafe { ((address + index) as *const u8).read() };
+        if *byte == 0 {
+            return index;
+        }
+    }
+    panic!("unterminated Multiboot command line");
 }
 
 #[panic_handler]
