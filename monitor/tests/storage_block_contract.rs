@@ -112,7 +112,6 @@ fn timeout_fails_only_the_old_request_and_drains_a_late_driver_response() {
 
         guest.ram[DATA..DATA + SECTOR].fill(0xcc);
         guest.request(0, 1, SECTOR);
-        guest.block.poll(&mut guest.ram, deadline + 1).unwrap();
         assert!(driver.poll(&mut volume));
         assert!(!driver.poll(&mut volume));
         guest.block.poll(&mut guest.ram, deadline + 2).unwrap();
@@ -124,5 +123,43 @@ fn timeout_fails_only_the_old_request_and_drains_a_late_driver_response() {
         assert_eq!((guest.used(), guest.ram[STATUS]), (2, 0));
         assert_eq!(guest.ram[DATA..DATA + SECTOR], [0xa5; SECTOR]);
         assert!(!driver.poll(&mut volume));
+    }
+}
+
+#[test]
+fn quarantined_driver_cannot_hold_new_requests_open() {
+    for reset in [false, true] {
+        let memory = MailboxMemory::new();
+        let (mut driver, mut volume) = connect(&memory);
+        let mut guest = Guest::new(&memory);
+        guest.block.set_timeout_ticks(8);
+        guest.request(0, 0, SECTOR);
+        guest.block.poll(&mut guest.ram, 0).unwrap();
+        if reset {
+            guest.block.write(0x070, 0);
+            guest.initialize();
+        }
+        guest.block.poll(&mut guest.ram, 8).unwrap();
+        let used = u16::from(!reset);
+        assert_eq!(guest.used(), used);
+
+        guest.ram[DATA..DATA + SECTOR].fill(0x5a);
+        guest.request(1, 1, SECTOR);
+        guest.block.poll(&mut guest.ram, u64::MAX).unwrap();
+        assert_eq!((guest.used(), guest.ram[STATUS]), (used + 1, 1));
+        guest.request(4, 0, 0);
+        guest.block.poll(&mut guest.ram, 0).unwrap();
+        assert_eq!((guest.used(), guest.ram[STATUS]), (used + 2, 1));
+        guest.request(0, 1, SECTOR);
+        guest.block.poll(&mut guest.ram, 1).unwrap();
+        assert_eq!((guest.used(), guest.ram[STATUS]), (used + 3, 1));
+        assert_eq!(guest.ram[DATA..DATA + SECTOR], [0; SECTOR]);
+
+        assert!(driver.poll(&mut volume));
+        guest.block.poll(&mut guest.ram, 2).unwrap();
+        assert!(!driver.poll(&mut volume));
+        let mut sector = [0xff; SECTOR];
+        volume.read(SECTOR as u64, &mut sector).unwrap();
+        assert_eq!(sector, [0; SECTOR]);
     }
 }

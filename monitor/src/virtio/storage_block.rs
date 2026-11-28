@@ -6,11 +6,17 @@ use super::{
 
 const BOUNCE_SIZE: usize = 4096;
 
+enum Lease {
+    Idle,
+    InFlight(u64),
+    Quarantined,
+}
+
 pub struct BlockMailbox<'a> {
     block: Block<BOUNCE_SIZE>,
     mailbox: Mailbox<'a>,
     timeout_ticks: Option<u64>,
-    submitted_at: Option<u64>,
+    lease: Lease,
 }
 
 impl<'a> BlockMailbox<'a> {
@@ -19,7 +25,7 @@ impl<'a> BlockMailbox<'a> {
             block: Block::new(capacity_sectors),
             mailbox: Mailbox::new(memory),
             timeout_ticks: None,
-            submitted_at: None,
+            lease: Lease::Idle,
         }
     }
 
@@ -35,7 +41,6 @@ impl<'a> BlockMailbox<'a> {
         self.block.write(offset, value);
         if self.block.pending_id().is_none() {
             self.mailbox.cancel();
-            self.submitted_at = None;
         }
     }
 
@@ -44,23 +49,32 @@ impl<'a> BlockMailbox<'a> {
     }
 
     pub fn poll(&mut self, ram: &mut [u8], now: u64) -> Result<(), Error> {
-        if self
-            .submitted_at
-            .zip(self.timeout_ticks)
-            .is_some_and(|(submitted, timeout)| now.wrapping_sub(submitted) >= timeout)
-            && let Some(id) = self.block.pending_id()
+        if let Lease::InFlight(submitted) = self.lease
+            && self
+                .timeout_ticks
+                .is_some_and(|timeout| now.wrapping_sub(submitted) >= timeout)
         {
             self.block.read_buffer(ram)?;
             // The driver retains the slot until it publishes the old response.
             self.mailbox.cancel();
-            self.submitted_at = None;
-            return self
-                .block
-                .complete(ram, id, Completion::IoError)
-                .map(|_| ());
+            self.lease = Lease::Quarantined;
+            if let Some(id) = self.block.pending_id() {
+                return self
+                    .block
+                    .complete(ram, id, Completion::IoError)
+                    .map(|_| ());
+            }
         }
         let completion = match self.mailbox.poll(self.block.read_buffer(ram)?) {
-            Ok(Poll::Pending) => return Ok(()),
+            Ok(Poll::Pending) => {
+                if matches!(self.lease, Lease::Quarantined)
+                    && let Some(dispatch) = self.block.dispatch(ram)?
+                {
+                    let id = dispatch.id;
+                    self.block.complete(ram, id, Completion::IoError)?;
+                }
+                return Ok(());
+            }
             Ok(Poll::Idle | Poll::Canceled) => None,
             Ok(Poll::Read(len)) => Some(Completion::BufferedRead(len)),
             Ok(Poll::Ack) => Some(Completion::Ack),
@@ -69,7 +83,7 @@ impl<'a> BlockMailbox<'a> {
             }
             Err(_) => return Err(Error::Storage),
         };
-        self.submitted_at = None;
+        self.lease = Lease::Idle;
         if let (Some(id), Some(completion)) = (self.block.pending_id(), completion) {
             self.block.complete(ram, id, completion)?;
         }
@@ -84,7 +98,7 @@ impl<'a> BlockMailbox<'a> {
                 self.block.complete(ram, id, Completion::IoError)?;
                 return Err(Error::Storage);
             }
-            self.submitted_at = Some(now);
+            self.lease = Lease::InFlight(now);
         }
         Ok(())
     }
