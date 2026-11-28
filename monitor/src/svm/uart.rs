@@ -30,6 +30,16 @@ impl Uart {
             || (self.tx_irq && self.registers[1] & 2 != 0)
     }
 
+    pub fn can_receive_external(&self) -> bool {
+        !self.loopback() && self.can_receive()
+    }
+
+    pub fn receive_external(&mut self, byte: u8) {
+        if !self.loopback() {
+            self.receive(byte);
+        }
+    }
+
     pub fn read(&mut self, index: usize) -> u8 {
         if index < 2 && self.registers[3] & 0x80 != 0 {
             return self.divisor[index];
@@ -66,14 +76,10 @@ impl Uart {
         }
         if index == 0 {
             self.tx_irq = true;
-            if self.registers[4] & 0x10 == 0 {
+            if !self.loopback() {
                 return Some(value);
             }
-            let capacity = if self.fifo { self.receive.len() } else { 1 };
-            if self.received < capacity {
-                self.receive[self.received] = value;
-                self.received += 1;
-            }
+            self.receive(value);
         } else if index == 2 {
             self.fifo = value & 1 != 0;
             if value & 2 != 0 {
@@ -88,9 +94,25 @@ impl Uart {
         None
     }
 
+    fn loopback(&self) -> bool {
+        self.registers[4] & 0x10 != 0
+    }
+
+    fn can_receive(&self) -> bool {
+        let capacity = if self.fifo { self.receive.len() } else { 1 };
+        self.received < capacity
+    }
+
+    fn receive(&mut self, byte: u8) {
+        if self.can_receive() {
+            self.receive[self.received] = byte;
+            self.received += 1;
+        }
+    }
+
     fn modem_status(&self) -> u8 {
         let control = self.registers[4];
-        if control & 0x10 == 0 {
+        if !self.loopback() {
             0xb0
         } else {
             (control & 1) << 5 | (control & 2) << 3 | (control & 0x0c) << 4
