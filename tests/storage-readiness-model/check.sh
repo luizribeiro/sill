@@ -18,12 +18,14 @@ fi
 grep -F 'Model checking completed. No error has been found.' "$output/safe.log"
 
 counterexample() {
-  if run "$1" || ! grep -F "$2" "$output/$1.log"; then
+  status=0
+  run "$1" || status=$?
+  if [ "$status" -ne "$2" ] || ! grep -F "$3" "$output/$1.log"; then
     cat "$output/$1.log"
     exit 1
   fi
 }
 
-counterexample stale-ack 'Invariant CurrentAck is violated.'
-counterexample early-clear 'Action property KeepOwnership is violated.'
-counterexample no-timeout 'Temporal properties were violated.'
+counterexample stale-ack 12 'Invariant CurrentAck is violated.'
+counterexample early-clear 13 'Action property KeepOwnership is violated.'
+counterexample no-timeout 13 'Temporal properties were violated.'

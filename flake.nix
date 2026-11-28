@@ -222,6 +222,14 @@
               mkdir "$out"
               cp "$TMPDIR"/frame-model/*.log "$out/"
             '';
+        storage-readiness-model =
+          pkgs.runCommand "sill-storage-readiness-model" { nativeBuildInputs = [ pkgs.tlaplus ]; }
+            ''
+              cp ${./tests/storage-readiness-model}/* .
+              sh check.sh tlc "$TMPDIR/readiness-model"
+              mkdir "$out"
+              cp "$TMPDIR"/readiness-model/*.log "$out/"
+            '';
         storage-contracts =
           pkgs.runCommandCC "sill-storage-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
