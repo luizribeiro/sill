@@ -2,39 +2,34 @@
 
 Sill is a bare-metal Rust prototype of an AMD SVM hypervisor. Under QEMU's TCG emulator, it boots either a standalone Linux guest or a Linux driver VM and application VM, with one vCPU per guest.
 
+## Quickstart
+
+Use an x86-64 Linux host with Nix flakes enabled. QEMU runs Sill in software, so you can try it without KVM or an AMD CPU.
+
+```sh
+git clone https://github.com/luizribeiro/sill.git
+cd sill
+nix build .#boot-image
+nix develop --command python3 tests/qemu-smoke.py result/sill-monitor.bin
+```
+
+The runner prints the serial output and exits successfully when the nested BusyBox Linux guest reaches userspace and emits `SILL_LINUX_USERSPACE_READY`. If software emulation times out on a busy host, append `--timeout 300` to the command. This serial output is a boot log. Guest shell access and VM lifecycle commands are milestones in [PLAN.md](PLAN.md).
+
+## Try two Linux guests
+
+```sh
+nix develop --command python3 tests/qemu-http-smoke.py result/sill-monitor.bin
+```
+
+Sill starts both guests at boot. The test sends an HTTP request to a forwarded loopback port. The request reaches the Driver VM's emulated NIC and travels over virtio-net to the Application VM, which returns HTTP 200 with `SILL_APPLICATION_HTTP_READY` followed by a newline.
+
 ## Build and check
 
-Enter the Nix development shell to get the pinned toolchain and Git hooks from `cachix/git-hooks.nix`.
-
-```sh
-nix develop
-```
-
-Build the boot image.
-
-```sh
-nix build .#boot-image
-```
-
-The build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, loopback HTTP, file-backed virtio block I/O, monitor contracts, and pre-commit linting.
+Enter `nix develop` for the pinned toolchain and Git hooks. The boot image build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, loopback HTTP, file-backed virtio block I/O, monitor contracts, and pre-commit linting.
 
 ```sh
 nix flake check
 ```
-
-Run the single-guest QEMU smoke test manually from the development shell. The exact serial marker `SILL_LINUX_USERSPACE_READY` confirms that Linux userspace started.
-
-```sh
-python3 tests/qemu-smoke.py result/sill-monitor.bin
-```
-
-Run the end-to-end HTTP smoke test from the same shell.
-
-```sh
-python3 tests/qemu-http-smoke.py result/sill-monitor.bin
-```
-
-QEMU forwards a host loopback port to its emulated PCI NE2000 NIC. The Linux driver VM accesses the NIC through programmed I/O (PIO) and proxies HTTP to the application VM over a virtio-net link. The test waits for both guests to reach userspace and checks for HTTP 200 with the exact body `SILL_APPLICATION_HTTP_READY` followed by a newline.
 
 Run the nested block storage test with `nix build .#checks.x86_64-linux.block`. The application guest writes and flushes a sector to `/dev/vda`, then reads it back with direct I/O. The driver guest checks the bytes in its own raw image file. The test stores the file in guest RAM and starts with a fresh image each time.
 
