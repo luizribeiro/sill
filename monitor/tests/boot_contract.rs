@@ -1,0 +1,39 @@
+#[path = "../src/linux_image.rs"]
+mod linux_image;
+
+use linux_image::LinuxImage;
+
+const GUEST_SIZE: usize = 256 * 1024 * 1024;
+const INITRD_SIZE: usize = 0x15000;
+const KERNEL_ADDRESS: usize = 0x1000000;
+const SETUP_SIZE: usize = 512 * 40;
+
+fn kernel_fixture() -> Vec<u8> {
+    let mut kernel = vec![0; SETUP_SIZE + 4096];
+    kernel[0x1f1] = 39;
+    kernel[0x1f4..0x1f8].copy_from_slice(&256u32.to_le_bytes());
+    kernel[0x1fe..0x200].copy_from_slice(&[0x55, 0xaa]);
+    kernel[0x201] = 0x6a;
+    kernel[0x202..0x206].copy_from_slice(b"HdrS");
+    kernel[0x206..0x208].copy_from_slice(&0x020fu16.to_le_bytes());
+    kernel[0x211] = 1;
+    kernel[0x22c..0x230].copy_from_slice(&0x7fff_ffffu32.to_le_bytes());
+    kernel[0x230..0x234].copy_from_slice(&0x20_0000u32.to_le_bytes());
+    kernel[0x234] = 1;
+    kernel[0x236..0x238].copy_from_slice(&1u16.to_le_bytes());
+    kernel[0x238..0x23c].copy_from_slice(&2047u32.to_le_bytes());
+    kernel[0x258..0x260].copy_from_slice(&(KERNEL_ADDRESS as u64).to_le_bytes());
+    kernel[0x260..0x264].copy_from_slice(&0x300_0000u32.to_le_bytes());
+    kernel[SETUP_SIZE..].fill(0xa5);
+    kernel
+}
+
+#[test]
+fn loads_header_payload_and_page_aligned_initramfs() {
+    let kernel = kernel_fixture();
+    let image = LinuxImage::parse(&kernel, INITRD_SIZE, GUEST_SIZE, 96).unwrap();
+    assert_eq!(image.header, &kernel[0x1f1..0x26c]);
+    assert_eq!(image.payload, &kernel[SETUP_SIZE..]);
+    assert_eq!(image.entry, KERNEL_ADDRESS);
+    assert_eq!(image.initrd, GUEST_SIZE - INITRD_SIZE);
+}
