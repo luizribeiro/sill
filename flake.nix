@@ -282,6 +282,28 @@
           "-append"
           "sill.dual sill.block"
         ];
+        block-read-only = qemuCheck "sill-block-read-only" "${bootImage}/sill-monitor.bin" [
+          "--ordered"
+          "--expect"
+          "SILL_APPLICATION_BLOCK_READ_ONLY_VERIFIED"
+          "--expect"
+          "SILL_DRIVER_BLOCK_READ_ONLY_UNCHANGED"
+          "--expect"
+          "SILL_DRIVER_BLOCK_READ_ONLY_UNCHANGED"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.block sill.block.ro"
+          "-machine"
+          "q35"
+          "-icount"
+          "shift=3,align=off,sleep=off"
+          "-seed"
+          "3"
+          "-rtc"
+          "base=2026-01-01T00:00:00,clock=vm"
+        ];
         network = pkgs.runCommand "sill-network-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-http-smoke.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"

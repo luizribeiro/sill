@@ -2,12 +2,14 @@
 set -efu
 
 disk=
+read_only=
 phase=
 nonce=
 read -r cmdline </proc/cmdline
 for argument in $cmdline; do
   case "$argument" in
     sill.block.disk=*) disk=${argument#*=} ;;
+    sill.block.ro=*) read_only=${argument#*=} ;;
     sill.block.phase=*) phase=${argument#*=} ;;
     sill.block.nonce=*) nonce=${argument#*=} ;;
   esac
@@ -78,6 +80,18 @@ case "$1" in
       volume=/storage-smoke.raw
       truncate -s 1048576 "$volume"
     fi
+    if [ "$read_only" = 1 ]; then
+      dd if="$expected" of="$volume" bs=512 seek=8 count=1 conv=notrunc status=none
+      cp "$volume" /block-original
+      /bin/sill-storage --read-only "$volume" &
+      service=$!
+      while kill -0 "$service" && cmp -s /block-original "$volume"; do
+        printf '\nSILL_DRIVER_BLOCK_READ_ONLY_UNCHANGED\n'
+        sleep 1
+      done
+      printf 'Read-only storage service stopped or backing changed\n' >&2
+      exit 1
+    fi
     /bin/sill-storage "$volume" &
     service=$!
     for _ in $(seq 60); do
@@ -101,6 +115,25 @@ case "$1" in
       esac
     done < /modules/load
     wait_for_block /dev/vda
+    if [ "$read_only" = 1 ]; then
+      mkdir -p /sys
+      mount -t sysfs sysfs /sys
+      block_ro=$(cat /sys/class/block/vda/ro)
+      if [ "$block_ro" != 1 ]; then
+        printf 'Expected read-only /dev/vda, got sysfs ro=%s\n' "$block_ro" >&2
+        exit 1
+      fi
+      dd if=/dev/vda of="$actual" bs=512 skip=8 count=1 iflag=direct status=none
+      cmp "$expected" "$actual"
+      if dd if=/dev/zero of=/dev/vda bs=512 seek=8 count=1 conv=notrunc status=none 2>/block-write-error; then
+        printf 'Read-only guest write unexpectedly succeeded\n' >&2
+        exit 1
+      fi
+      cat /block-write-error
+      grep -qE '/dev/vda.*(Read-only file system|Read-only filesystem|Permission denied|Operation not permitted)$' /block-write-error
+      printf '\nSILL_APPLICATION_BLOCK_READ_ONLY_VERIFIED\n'
+      exec sleep infinity
+    fi
     if [ "$phase" = write ]; then
       dd if="$expected" of=/dev/vda bs=512 seek=8 count=1 conv=fsync status=none
     fi
