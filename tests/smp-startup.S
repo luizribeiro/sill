@@ -77,8 +77,47 @@ bsp_setup:
 
 .code64
 bsp64:
+    mov ax, 16
+    mov ds, ax
+    mov es, ax
+    mov ss, ax
+    mov esp, stack_top
+    mov eax, lapic
+lapic_id_read:
+    mov edx, [rax + 0x20]
+    test edx, edx
+    jnz bsp_error
+    mov edx, 1 << 24
+lapic_destination:
+    mov [rax + 0x310], edx
+    mov edx, 0xc500
+lapic_init:
+    mov [rax + 0x300], edx
+    mov edx, 0x4600 | ap_vector
+lapic_sipi:
+    mov [rax + 0x300], edx
+
+wait_ap:
+    cmp dword ptr [shared_word], ap_ack
+    je bsp_complete
+    pause
+    jmp wait_ap
+bsp_complete:
+    lea rsi, [rip + bsp_ready]
+    jmp bsp_print
+bsp_error:
+    lea rsi, [rip + bad_id]
+bsp_print:
+    mov dx, 0x3f8
+next_byte:
+    lodsb
+    test al, al
+    jz bsp_idle
+    out dx, al
+    jmp next_byte
+bsp_idle:
     hlt
-    jmp bsp64
+    jmp bsp_idle
 
 .code16
 ap_start:
@@ -107,3 +146,5 @@ bsp_gdtr:
 driver_arg: .ascii "sill.role=driver "
 driver_arg_end:
 driver_ready: .asciz "SILL_SMP_DRIVER_READY\n"
+bsp_ready: .asciz "SILL_SMP_BSP_OBSERVED_AP\n"
+bad_id: .asciz "SILL_SMP_BSP_ID_ERROR\n"
