@@ -23,6 +23,7 @@ mod msr;
 mod net_link;
 pub(crate) mod network;
 mod paging;
+mod pata;
 mod pic;
 pub(crate) mod storage;
 mod tables;
@@ -84,6 +85,7 @@ pub fn run(
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
+        false,
     );
     let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
     let mut registers = [Registers::default(), Registers::default()];

@@ -47,7 +47,11 @@ pub struct TableAddresses {
     pub nested: u64,
 }
 
-pub fn initialize_permissions(virtual_legacy: bool, driver_ports: Option<(u16, u16)>) {
+pub fn initialize_permissions(
+    virtual_legacy: bool,
+    driver_ports: Option<(u16, u16)>,
+    driver_pata: bool,
+) {
     // SAFETY: These statics belong to the monitor's single CPU before the guest starts.
     unsafe {
         for slot in 0..2 {
@@ -59,10 +63,15 @@ pub fn initialize_permissions(virtual_legacy: bool, driver_ports: Option<(u16, u
                 }
                 set_ports(io, (first, last), true);
             }
-            if slot == GuestRole::Driver.slot()
-                && let Some((first, last)) = driver_ports
-            {
-                set_ports(io, (first, last), true);
+            if slot == GuestRole::Driver.slot() {
+                if let Some(ports) = driver_ports {
+                    set_ports(io, ports, true);
+                }
+                if driver_pata {
+                    for ports in super::pata::PORTS {
+                        set_ports(io, ports, true);
+                    }
+                }
             }
         }
 

@@ -6,6 +6,8 @@ mod io;
 mod mmio_decode;
 #[path = "../src/svm/paging.rs"]
 mod paging;
+#[path = "../src/svm/pata.rs"]
+mod pata;
 #[path = "../src/svm/pic/mod.rs"]
 mod pic;
 #[path = "../src/serial.rs"]
