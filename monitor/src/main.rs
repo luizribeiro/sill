@@ -2,8 +2,11 @@
 #![no_main]
 
 mod boot_options;
+mod boot_ram;
+mod boot_verification;
 mod linux;
 mod memory;
+mod multiboot_mmap;
 mod serial;
 mod svm;
 mod virtio;
@@ -94,6 +97,17 @@ fn boot_selection(
         physical_end >= boot_options::guest_ram_end(roles) as u64,
         "insufficient guest RAM"
     );
+    if boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
+        assert!(
+            svm::platform::is_qemu_tcg(),
+            "sill.boot.verify-ram requires QEMU TCG"
+        );
+        // SAFETY: The direct QEMU Multiboot loader supplies the bounded boot objects.
+        unsafe {
+            boot_verification::verify(boot_info, length, physical_end.min(1 << 30) as usize, roles)
+        };
+        let _ = writeln!(Serial, "SILL_BOOT_RAM_VERIFIED");
+    }
     let networking = boot_options::has_argument(arguments, b"sill.net");
     assert!(
         !networking || roles.len() == 2,

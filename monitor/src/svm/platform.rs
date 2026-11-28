@@ -1,6 +1,6 @@
 use core::arch::x86_64::{__cpuid_count, CpuidResult};
 
-pub(super) fn is_qemu_tcg() -> bool {
+pub(crate) fn is_qemu_tcg() -> bool {
     tcg_cpuid(__cpuid_count(1, 0).ecx, __cpuid_count(0x4000_0000, 0))
 }
 
