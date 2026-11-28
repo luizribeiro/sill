@@ -4,11 +4,32 @@
   cpio,
   gzip,
   linuxPackages,
+  makeModulesClosure,
   pkgsStatic,
+  xz,
   guestKernel ? linuxPackages.kernel,
   staticBusybox ? pkgsStatic.busybox,
 }:
 
+let
+  modules = makeModulesClosure {
+    kernel = guestKernel.modules;
+    firmware = guestKernel;
+    rootModules = [
+      "ne2k-pci"
+      "virtio_mmio"
+      "virtio_net"
+    ];
+  };
+
+  buildPayload = ''
+    bash ./build-payload.sh \
+      ${guestKernel}/bzImage \
+      ${staticBusybox}/bin/busybox \
+      "$payload" \
+      ${modules}
+  '';
+in
 stdenvNoCC.mkDerivation {
   pname = "sill-guest";
   version = "0.1.0";
@@ -18,6 +39,7 @@ stdenvNoCC.mkDerivation {
     bash
     cpio
     gzip
+    xz
   ];
 
   dontBuild = true;
@@ -26,16 +48,15 @@ stdenvNoCC.mkDerivation {
 
   installPhase = ''
     runHook preInstall
-    bash ./build-payload.sh \
-      ${guestKernel}/bzImage \
-      ${staticBusybox}/bin/busybox \
-      "$out"
+    payload="$out"
+    ${buildPayload}
     runHook postInstall
   '';
 
   installCheckPhase = ''
     runHook preInstallCheck
-    bash ./build-payload.sh "$out/bzImage" ${staticBusybox}/bin/busybox ./rebuild
+    payload=./rebuild
+    ${buildPayload}
     cmp "$out/initramfs.cpio.gz" ./rebuild/initramfs.cpio.gz
     runHook postInstallCheck
   '';

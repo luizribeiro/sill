@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 022
 
-if [[ $# != 3 ]]; then
-  printf 'Usage: %s KERNEL STATIC_BUSYBOX OUTPUT_DIR\n' "$0" >&2
+if [[ $# != 3 && $# != 4 ]]; then
+  printf 'Usage: %s KERNEL STATIC_BUSYBOX OUTPUT_DIR [MODULES_CLOSURE]\n' "$0" >&2
   exit 2
 fi
 
@@ -16,11 +16,31 @@ trap 'rm -rf -- "$staging"' EXIT
 
 install -D -m 0755 "$source_dir/init" "$staging/init"
 install -D -m 0755 "$busybox" "$staging/bin/busybox"
-mkdir -p -- "$output"
+install -D -m 0755 "$source_dir/proxy" "$staging/proxy"
+install -D -m 0644 "$source_dir/index.html" "$staging/www/index.html"
+mkdir -p -- "$output" "$staging/proc" "$staging/dev"
 install -m 0644 "$kernel" "$output/bzImage"
+
+if [[ $# == 4 ]]; then
+  mkdir -- "$staging/modules"
+  while IFS= read -r module; do
+    name=${module##*/}
+    case "$name" in
+      *.ko.xz)
+        name=${name%.xz}
+        xz -dc -- "$module" > "$staging/modules/$name"
+        ;;
+      *.ko) install -m 0644 "$module" "$staging/modules/$name" ;;
+      *) printf 'Unexpected kernel module type: %s\n' "$module" >&2; exit 1 ;;
+    esac
+    printf '%s\n' "$name"
+  done < "$4/insmod-list" > "$staging/modules/load"
+fi
 
 (
   cd -- "$staging"
-  touch -d @0 init bin bin/busybox
-  printf '%s\n' bin bin/busybox init | cpio --quiet --create --format=newc --owner=0:0 --reproducible
+  find . -mindepth 1 -print0 | xargs -0 touch -d @0 --
+  find . -mindepth 1 -printf '%P\0' |
+    LC_ALL=C sort -z |
+    cpio --quiet --null --create --format=newc --owner=0:0 --reproducible
 ) | gzip -n > "$output/initramfs.cpio.gz"
