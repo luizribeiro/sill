@@ -43,6 +43,16 @@ pub(crate) fn block_read_only(arguments: &[u8], ram_storage: bool) -> bool {
     read_only
 }
 
+#[cfg(test)]
+pub(crate) fn block_ready(arguments: &[u8], preemptive_ram_block: bool) -> bool {
+    let ready = has_argument(arguments, b"sill.block.ready");
+    assert!(
+        !ready || preemptive_ram_block,
+        "sill.block.ready requires preemptive RAM-backed sill.block"
+    );
+    ready
+}
+
 pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
     if !has_argument(arguments, b"sill.block.disk") {
         return None;
@@ -73,7 +83,22 @@ pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
 
 #[cfg(test)]
 mod disk_tests {
-    use super::{block_read_only, demand_application, disk_smoke};
+    use super::{block_read_only, block_ready, demand_application, disk_smoke};
+
+    #[test]
+    fn block_readiness_requires_an_exact_opt_in() {
+        assert!(!block_ready(b"sill.block.ready=1", false));
+        assert!(block_ready(
+            b"sill.dual sill.block sill.preempt sill.block.ready",
+            true
+        ));
+    }
+
+    #[test]
+    #[should_panic(expected = "sill.block.ready requires preemptive RAM-backed sill.block")]
+    fn block_readiness_rejects_an_unsupported_profile() {
+        block_ready(b"sill.dual sill.block sill.block.ready", false);
+    }
 
     #[test]
     fn demand_requires_an_exact_opt_in() {

@@ -3,6 +3,7 @@ set -efu
 
 disk=
 read_only=
+readiness=
 phase=
 nonce=
 read -r cmdline </proc/cmdline
@@ -10,6 +11,7 @@ for argument in $cmdline; do
   case "$argument" in
     sill.block.disk=*) disk=${argument#*=} ;;
     sill.block.ro=*) read_only=${argument#*=} ;;
+    sill.block.ready=*) readiness=${argument#*=} ;;
     sill.block.phase=*) phase=${argument#*=} ;;
     sill.block.nonce=*) nonce=${argument#*=} ;;
   esac
@@ -83,8 +85,16 @@ case "$1" in
     if [ "$read_only" = 1 ]; then
       dd if="$expected" of="$volume" bs=512 seek=8 count=1 conv=notrunc status=none
       cp "$volume" /block-original
-      /bin/sill-storage --read-only "$volume" &
-      service=$!
+      set -- --read-only "$volume"
+    else
+      set -- "$volume"
+    fi
+    if [ "$readiness" = 1 ]; then
+      set -- --attachment-id 1 "$@"
+    fi
+    /bin/sill-storage "$@" &
+    service=$!
+    if [ "$read_only" = 1 ]; then
       while kill -0 "$service" && cmp -s /block-original "$volume"; do
         printf '\nSILL_DRIVER_BLOCK_READ_ONLY_UNCHANGED\n'
         sleep 1
@@ -92,8 +102,6 @@ case "$1" in
       printf 'Read-only storage service stopped or backing changed\n' >&2
       exit 1
     fi
-    /bin/sill-storage "$volume" &
-    service=$!
     for _ in $(seq 60); do
       kill -0 "$service"
       dd if="$volume" of="$actual" bs=512 skip=8 count=1 status=none

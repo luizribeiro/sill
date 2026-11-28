@@ -146,3 +146,5 @@ fn boot_ram_ranges_preserve_the_low_hole_and_driver_mailbox() {
         }
     }
 }
+#[path = "../src/svm/storage/startup.rs"]
+mod storage_startup;
