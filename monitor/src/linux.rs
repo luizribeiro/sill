@@ -27,6 +27,7 @@ pub fn load(
     networking: bool,
     storage_mailbox: bool,
     storage_read_only: bool,
+    storage_ready: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
     sparse_write: Option<BootWrite>,
 ) -> Result<u64, &'static str> {
@@ -59,6 +60,9 @@ pub fn load(
     }
     if storage_read_only {
         write!(command, " sill.block.ro=1").map_err(|_| "Linux command line overflow")?;
+    }
+    if storage_ready {
+        write!(command, " sill.block.ready=1").map_err(|_| "Linux command line overflow")?;
     }
     if let Some(smoke) = disk_smoke {
         write!(

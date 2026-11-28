@@ -27,8 +27,16 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     Serial::initialize();
     let mut command = [0; 1024];
-    let (roles, networking, storage_mailbox, storage_read_only, disk_smoke, preemption, demand) =
-        boot_selection(boot_magic, boot_info, &mut command);
+    let (
+        roles,
+        networking,
+        storage_mailbox,
+        storage_read_only,
+        disk_smoke,
+        preemption,
+        demand,
+        storage_ready,
+    ) = boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz = (roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
     if demand {
@@ -45,6 +53,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             networking,
             storage_mailbox,
             storage_read_only,
+            storage_ready,
             disk_smoke.as_ref(),
             (demand && role == memory::GuestRole::Application)
                 .then_some(svm::demand::write as linux::BootWrite),
@@ -61,7 +70,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         disk_smoke.is_some(),
         preemption,
         demand,
-        false,
+        storage_ready,
     )
 }
 
@@ -75,6 +84,7 @@ fn boot_selection(
     bool,
     bool,
     Option<boot_options::DiskSmoke<'_>>,
+    bool,
     bool,
     bool,
 ) {
@@ -137,6 +147,10 @@ fn boot_selection(
         roles.len() == 2,
         networking || storage_mailbox,
     );
+    let storage_ready = boot_options::block_ready(
+        arguments,
+        storage_mailbox && disk_smoke.is_none() && preemption,
+    );
     if demand || boot_options::has_argument(arguments, b"sill.boot.verify-ram") {
         assert!(
             svm::platform::is_qemu_tcg(),
@@ -156,6 +170,7 @@ fn boot_selection(
         disk_smoke,
         preemption,
         demand,
+        storage_ready,
     )
 }
 

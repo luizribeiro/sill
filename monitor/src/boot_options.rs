@@ -43,7 +43,6 @@ pub(crate) fn block_read_only(arguments: &[u8], ram_storage: bool) -> bool {
     read_only
 }
 
-#[cfg(test)]
 pub(crate) fn block_ready(arguments: &[u8], preemptive_ram_block: bool) -> bool {
     let ready = has_argument(arguments, b"sill.block.ready");
     assert!(
