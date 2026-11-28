@@ -444,6 +444,8 @@
           "--expect"
           "SILL_DEMAND_QEMU_TLB_FLUSH_CONFIRMED exit=0x78"
           "--expect"
+          "SILL_DEMAND_APPLICATION_SCRUBBED pages=104"
+          "--expect"
           "SILL_RETIRE_DRIVER_HEARTBEAT"
           "--expect"
           "SILL_RETIRE_DRIVER_HEARTBEAT"

@@ -72,4 +72,39 @@ mod pool {
         assert_eq!(pool.used, used);
         assert!(pool.retired);
     }
+
+    #[kani::proof]
+    #[kani::unwind(33)]
+    fn each_scrub_step_is_confirmed_bounded_and_never_reopens_the_pool() {
+        let used: usize = kani::any();
+        let cursor: usize = kani::any();
+        let retired: bool = kani::any();
+        let confirmed: bool = kani::any();
+        kani::assume(cursor <= used && used <= PAGE_COUNT);
+        let mut pool = Pool {
+            used,
+            retired,
+            scrubbed: cursor,
+        };
+        let mut calls = 0;
+        let completed = pool.scrub(confirmed, |frame| {
+            assert!(retired && confirmed);
+            assert!(cursor + calls < used);
+            assert_eq!(frame, APP_BASE + (cursor + calls) * PAGE_SIZE);
+            calls += 1;
+        });
+        let expected = if retired && confirmed {
+            (used - cursor).min(SCRUB_BATCH)
+        } else {
+            0
+        };
+        assert_eq!(calls, expected);
+        assert_eq!(pool.scrubbed, cursor + expected);
+        assert_eq!(pool.used, used);
+        assert_eq!(pool.retired, retired);
+        assert_eq!(
+            completed,
+            (calls > 0 && cursor + calls == used).then_some(used)
+        );
+    }
 }
