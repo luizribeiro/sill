@@ -24,6 +24,7 @@ mod net_link;
 pub(crate) mod network;
 mod paging;
 mod pic;
+pub(crate) mod storage;
 mod tables;
 mod uart;
 mod upstream;
@@ -78,6 +79,7 @@ pub fn run(
     let mut network = networking.then(|| {
         network::Network::discover(storage_mailbox).expect("missing QEMU upstream NIC at 00:05.0")
     });
+    let mut storage = storage_mailbox.then(storage::initialize);
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
@@ -105,6 +107,11 @@ pub fn run(
                     if let Some(network) = &mut network {
                         network.poll(role, legacy);
                     }
+                    if role == GuestRole::Application
+                        && let Some(storage) = &mut storage
+                    {
+                        storage::poll(storage, legacy);
+                    }
                     legacy.poll(vmcb);
                     let guest = &mut *addr_of_mut!(GUEST_XSTATE[role.slot()]);
                     xstate.load(guest);
@@ -117,6 +124,9 @@ pub fn run(
             if network
                 .as_mut()
                 .is_some_and(|network| network.handle(role, vmcb, registers))
+                || storage
+                    .as_mut()
+                    .is_some_and(|storage| storage::handle(storage, role, vmcb, registers))
             {
                 continue;
             }

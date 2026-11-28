@@ -45,6 +45,9 @@ pub fn load(
         }
     }
     let usable_ram = role.boot_ram_size(storage_mailbox);
+    if storage_mailbox {
+        write!(command, " sill.block=1").map_err(|_| "Linux command line overflow")?;
+    }
     if usable_ram != GUEST_SIZE {
         write!(command, " sill.storage_mailbox={usable_ram:#x}")
             .map_err(|_| "Linux command line overflow")?;

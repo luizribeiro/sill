@@ -65,10 +65,10 @@ fn boot_selection(boot_magic: u32, boot_info: u32) -> (&'static [memory::GuestRo
         !networking || roles.len() == 2,
         "sill.net requires sill.dual"
     );
-    let storage_mailbox = boot_options::has_argument(arguments, b"sill.mailbox");
+    let storage_mailbox = boot_options::has_argument(arguments, b"sill.block");
     assert!(
         !storage_mailbox || roles.len() == 2,
-        "sill.mailbox requires sill.dual"
+        "sill.block requires sill.dual"
     );
     (roles, networking, storage_mailbox)
 }

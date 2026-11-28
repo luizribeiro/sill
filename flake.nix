@@ -120,6 +120,17 @@
           "-append"
           "sill.dual"
         ];
+        block = qemuCheck "sill-block-smoke" "${bootImage}/sill-monitor.bin" [
+          "--expect"
+          "SILL_DRIVER_BLOCK_FILE_VERIFIED"
+          "--expect"
+          "SILL_APPLICATION_BLOCK_VERIFIED"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.block"
+        ];
         network = pkgs.runCommand "sill-network-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-http-smoke.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
