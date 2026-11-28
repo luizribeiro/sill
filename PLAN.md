@@ -64,6 +64,12 @@ We will use a custom hypervisor to measure what this design actually requires. F
 | Serial console | [vm-superio](https://docs.rs/vm-superio/latest/vm_superio/serial/struct.Serial.html) | The serial implementation uses `std::io::Write`. Keep the fixed-buffer UART with its current PIC interface. |
 | AMD SVM execution and nested paging | [kvm-ioctls](https://github.com/rust-vmm/rust-vmm/tree/main/kvm/kvm-ioctls) | Suitable for a Linux-hosted baseline. The bare-metal monitor owns VM entry, scheduling, page tables, and interrupt routing. |
 
+## Formal verification
+
+- Use Kani on the monitor's bounded Rust logic. The flake checks guest buffer ranges, 16-bit little-endian reads from slices of up to eight bytes, fixed-size virtio block headers and transfer bounds, and the guest page-directory leaves and role ranges. [Kani](https://model-checking.github.io/kani/)
+- Use TLA+ to model shared resource ownership through frontend reset, timeout, and recovery. The mailbox model checks one monitor producer, one driver, and three tickets under sequential consistency. It permits an indefinitely stalled backend and includes an early-reuse counterexample. [TLA+ tools](https://lamport.azurewebsites.net/tla/tools.html)
+- Record each proof's input bounds and hardware assumptions. Extend checks as guest memory becomes dynamic and devices gain DMA access. Use QEMU and hardware tests for guest boot, interrupt delivery, and device behavior.
+
 ## Subagent work
 
 | Workstream | Ownership | First handoff |
