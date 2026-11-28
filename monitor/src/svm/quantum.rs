@@ -1,0 +1,94 @@
+use core::{
+    arch::{asm, global_asm, x86_64::__cpuid_count},
+    ptr::write_volatile,
+    sync::atomic::{AtomicU32, Ordering},
+};
+
+use super::{msr, platform};
+
+const LAPIC_BASE: usize = 0xfee0_0000;
+const LAPIC_BASE_MSR: u32 = 0x1b;
+const VECTOR: usize = 0xef;
+const SPURIOUS: usize = 0xff;
+const INITIAL_COUNT: usize = 0x380;
+const QUANTUM_COUNT: u32 = 1_000_000;
+const INTR_EXIT: u64 = 0x60;
+const ACK_LIMIT: usize = 10_000;
+
+#[unsafe(no_mangle)]
+static QUANTUM_ACKS: AtomicU32 = AtomicU32::new(0);
+mod idt;
+
+global_asm!(include_str!("quantum/irq.S"));
+
+unsafe extern "C" {
+    fn map_quantum_apic();
+    fn quantum_interrupt();
+    fn quantum_spurious();
+    fn quantum_unhandled();
+}
+
+fn write_apic(offset: usize, value: u32) {
+    // SAFETY: Initialization maps this supervisor-only APIC page before use.
+    unsafe { write_volatile((LAPIC_BASE + offset) as *mut u32, value) };
+}
+
+pub(super) struct Quantum {
+    before: u32,
+}
+
+impl Quantum {
+    pub(super) fn initialize() -> Self {
+        assert!(platform::is_qemu_tcg(), "sill.preempt requires QEMU TCG");
+        assert!(
+            __cpuid_count(1, 0).edx & (1 << 9) != 0,
+            "sill.preempt requires a local APIC"
+        );
+        // SAFETY: A TCG PC provides xAPIC. Verify its mode and fixed base before mapping it.
+        let apic = unsafe { msr::read_msr(LAPIC_BASE_MSR) };
+        assert_eq!(apic & !0x100, LAPIC_BASE as u64 | (1 << 11));
+        unsafe { map_quantum_apic() };
+        // SAFETY: Guest scheduling has not begun and monitor IF is still clear.
+        unsafe {
+            idt::install(
+                VECTOR,
+                quantum_interrupt,
+                quantum_spurious,
+                quantum_unhandled,
+            );
+            asm!("out dx, al", in("dx") 0x21u16, in("al") 0xffu8, options(nostack));
+            asm!("out dx, al", in("dx") 0xa1u16, in("al") 0xffu8, options(nostack));
+        }
+        write_apic(INITIAL_COUNT, 0);
+        for offset in [0x330, 0x340, 0x350, 0x360, 0x370] {
+            write_apic(offset, 1 << 16);
+        }
+        write_apic(0xf0, 0x100 | SPURIOUS as u32);
+        write_apic(0x80, 0);
+        write_apic(0x320, VECTOR as u32);
+        write_apic(0x3e0, 0x3);
+        Self { before: 0 }
+    }
+
+    pub(super) fn arm(&mut self) {
+        self.before = QUANTUM_ACKS.load(Ordering::Relaxed);
+        write_apic(INITIAL_COUNT, QUANTUM_COUNT);
+        // SAFETY: GIF prevents host delivery during VM entry while host IF remains set for SVM.
+        unsafe { asm!("clgi", "sti", "nop", options(nostack)) };
+    }
+
+    pub(super) fn finish(&self, exit_code: u64) -> bool {
+        write_apic(INITIAL_COUNT, 0);
+        // SAFETY: The VM entry wrapper and scheduler have finished the state save.
+        unsafe { asm!("stgi", "nop", options(nostack)) };
+        let exited_for_timer = exit_code == INTR_EXIT;
+        let acknowledged = !exited_for_timer
+            || (0..ACK_LIMIT).any(|_| {
+                core::hint::spin_loop();
+                QUANTUM_ACKS.load(Ordering::Relaxed) != self.before
+            });
+        unsafe { asm!("cli", options(nostack)) };
+        assert!(acknowledged, "unacknowledged host timer interrupt");
+        exited_for_timer
+    }
+}
