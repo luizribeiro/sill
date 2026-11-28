@@ -1,4 +1,6 @@
 mod mmio;
+#[cfg(test)]
+mod tests;
 
 use super::{Error, split::Queue};
 
@@ -50,5 +52,45 @@ impl<const N: usize> Transport<N> {
 
     pub(super) fn active(&self) -> bool {
         self.status & (READY_STATUS | DEVICE_NEEDS_RESET | DRIVER_FAILED) == READY_STATUS
+    }
+
+    pub(super) fn complete(
+        &mut self,
+        index: usize,
+        ram: &mut [u8],
+        head: u16,
+        len: u32,
+    ) -> Result<(), Error> {
+        let completion = self.queues[index].complete(ram, head, len);
+        if self.accept(completion)? {
+            self.interrupt |= USED_INTERRUPT;
+        }
+        Ok(())
+    }
+
+    pub(super) fn accept<T>(&mut self, result: Result<T, Error>) -> Result<T, Error> {
+        if result.is_err() {
+            self.status |= DEVICE_NEEDS_RESET;
+            self.interrupt |= CONFIG_INTERRUPT;
+        }
+        result
+    }
+
+    fn write_status(&mut self, value: u32) {
+        if value == 0 {
+            *self = Self::new(self.device_id, self.device_features);
+            return;
+        }
+        let mut status = self.status | (value & (READY_STATUS | DRIVER_FAILED));
+        if self.invalid_features
+            || self.driver_features & !self.device_features != 0
+            || self.driver_features & VERSION_1_FEATURE == 0
+        {
+            status &= !(FEATURES_OK | DRIVER_OK);
+        }
+        if status & (FEATURES_OK | DEVICE_NEEDS_RESET) != FEATURES_OK {
+            status &= !DRIVER_OK;
+        }
+        self.status = status;
     }
 }
