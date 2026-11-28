@@ -52,6 +52,8 @@ Run `nix build .#checks.x86_64-linux.sparse-boot` to boot both Linux guests with
 
 Run `nix build .#checks.x86_64-linux.demand-touch` to exercise eight distinct pages. The test requires exactly eight new mappings and verifies reads and repeated writes within each page.
 
+Run `nix build .#checks.x86_64-linux.smp` to exercise two Application vCPUs with the bundled QEMU capsule. The BSP starts the AP through guest-local xAPIC and reads a word written by the AP into shared Application RAM. The Driver runs alongside both. The `sill.smp` test profile requires dual eager CPU-only guests on QEMU TCG.
+
 ## Project status
 
 The prototype assumes trusted guests and defaults to cooperative scheduling. IOMMU-backed physical device assignment is planned. See [PLAN.md](PLAN.md) for the project roadmap.

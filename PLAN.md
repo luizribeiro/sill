@@ -58,6 +58,7 @@ We will use a custom hypervisor to measure what this design actually requires. F
 - The opt-in QEMU preemption check uses a monitor-owned APIC timer to interrupt a guest spinning with interrupts disabled and keep a peer running. The QEMU test profile also ran two Linux guests and forwarded HTTP with preemption enabled.
 - The QEMU sparse Application profile boots both Linux roles, maps zeroed pages into the Application's fixed window on first touch, and checks eight exact new mappings with a separate test capsule. Firmware probe pages in the reserved low GPA interval are backed by zeroed pages with writes disabled. The window stays reserved for the Application, with a bounded pool assigning frames in mapping order.
 - After a terminal exit, the monitor permanently bars the Application from VM entry, disconnects its nested page-table mappings, and retires its assigned frames. The QEMU test checks the exact retired count and two subsequent Driver heartbeats. Cached CPU translations may outlive table detachment, so the retired frames stay reserved pending CPU revocation.
+- The QEMU SMP capsule starts a second Application vCPU through a guest-local xAPIC INIT/SIPI sequence. The BSP verifies the AP write to shared Application RAM. The capsule test keeps the Driver active. Booting a stock SMP guest still requires usable firmware tables, virtual interrupt delivery, and timers.
 
 ## Rust VMM reuse
 
