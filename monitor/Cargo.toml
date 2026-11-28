@@ -1,0 +1,11 @@
+[package]
+name = "sill-monitor"
+version = "0.1.0"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[profile.release]
+panic = "abort"
+lto = true
+codegen-units = 1
