@@ -25,6 +25,7 @@ pub(crate) mod network;
 mod paging;
 mod pata;
 mod pic;
+mod platform;
 pub(crate) mod storage;
 mod tables;
 mod uart;

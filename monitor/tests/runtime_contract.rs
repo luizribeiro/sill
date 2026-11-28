@@ -14,3 +14,6 @@ mod pic;
 mod serial;
 #[path = "../src/svm/upstream/mod.rs"]
 mod upstream;
+
+#[path = "../src/svm/platform.rs"]
+mod platform;

@@ -1,7 +1,6 @@
-use core::arch::{
-    asm,
-    x86_64::{__cpuid_count, CpuidResult},
-};
+use core::arch::asm;
+
+use super::platform;
 
 const PIC_COMMAND: u16 = 0x20;
 const PIC_MASK: u16 = 0x21;
@@ -13,12 +12,7 @@ pub(super) struct Pata(());
 
 impl Pata {
     pub(super) fn initialize() -> Self {
-        let features = __cpuid_count(1, 0);
-        let vendor = __cpuid_count(0x4000_0000, 0);
-        assert!(
-            tcg_cpuid(features.ecx, vendor),
-            "sill.block.disk requires QEMU TCG"
-        );
+        assert!(platform::is_qemu_tcg(), "sill.block.disk requires QEMU TCG");
         output(PIC_MASK, !(1 << OUTER_IRQ));
         Self(())
     }
@@ -34,14 +28,6 @@ impl Pata {
     }
 }
 
-fn tcg_cpuid(features: u32, vendor: CpuidResult) -> bool {
-    features & (1 << 31) != 0
-        && vendor.eax >= 0x4000_0000
-        && vendor.ebx.to_le_bytes() == *b"TCGT"
-        && vendor.ecx.to_le_bytes() == *b"CGTC"
-        && vendor.edx.to_le_bytes() == *b"GTCG"
-}
-
 fn input(port: u16) -> u8 {
     let value: u8;
     // SAFETY: Callers use the dedicated QEMU PIC after checking TCG identity.
@@ -52,19 +38,4 @@ fn input(port: u16) -> u8 {
 fn output(port: u16, value: u8) {
     // SAFETY: Callers use the dedicated QEMU PIC after checking TCG identity.
     unsafe { asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack)) };
-}
-
-#[cfg(test)]
-#[test]
-fn requires_tcg_identity_and_hypervisor_bit() {
-    let mut vendor = CpuidResult {
-        eax: 0x4000_0001,
-        ebx: u32::from_le_bytes(*b"TCGT"),
-        ecx: u32::from_le_bytes(*b"CGTC"),
-        edx: u32::from_le_bytes(*b"GTCG"),
-    };
-    assert!(tcg_cpuid(1 << 31, vendor));
-    assert!(!tcg_cpuid(0, vendor));
-    vendor.edx = 0;
-    assert!(!tcg_cpuid(1 << 31, vendor));
 }

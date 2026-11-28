@@ -4,6 +4,8 @@
 mod memory;
 #[path = "../src/svm/pata.rs"]
 mod pata;
+#[path = "../src/svm/platform.rs"]
+mod platform;
 
 const PAGE_SIZE: usize = 4096;
 #[repr(C, align(4096))]
