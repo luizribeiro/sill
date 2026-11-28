@@ -27,6 +27,13 @@ pub(crate) struct DiskSmoke<'a> {
     pub(crate) nonce: &'a str,
 }
 
+pub(crate) fn demand_application(arguments: &[u8], dual: bool, devices: bool) -> bool {
+    let demand = has_argument(arguments, b"sill.demand");
+    assert!(!demand || dual, "sill.demand requires sill.dual");
+    assert!(!demand || !devices, "sill.demand requires CPU-only guests");
+    demand
+}
+
 pub(crate) fn block_read_only(arguments: &[u8], ram_storage: bool) -> bool {
     let read_only = has_argument(arguments, b"sill.block.ro");
     assert!(
@@ -66,7 +73,25 @@ pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
 
 #[cfg(test)]
 mod disk_tests {
-    use super::{block_read_only, disk_smoke};
+    use super::{block_read_only, demand_application, disk_smoke};
+
+    #[test]
+    fn demand_requires_an_exact_opt_in() {
+        assert!(!demand_application(b"sill.demand=1", false, true));
+        assert!(demand_application(b"sill.dual sill.demand", true, false));
+    }
+
+    #[test]
+    #[should_panic(expected = "sill.demand requires sill.dual")]
+    fn demand_rejects_single_guest() {
+        demand_application(b"sill.demand", false, false);
+    }
+
+    #[test]
+    #[should_panic(expected = "sill.demand requires CPU-only guests")]
+    fn demand_rejects_device_profiles() {
+        demand_application(b"sill.dual sill.demand sill.block", true, true);
+    }
 
     #[test]
     fn read_only_requires_an_exact_opt_in() {
