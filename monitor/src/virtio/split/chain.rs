@@ -59,4 +59,35 @@ impl Chain {
         }
         Err(Error::Descriptor)
     }
+
+    pub(in crate::virtio) fn copy_out(&self, ram: &[u8], offset: usize, mut data: &mut [u8]) {
+        for chunk in self.chunks(offset, data.len()) {
+            let (destination, remaining) = data.split_at_mut(chunk.len());
+            destination.copy_from_slice(&ram[chunk]);
+            data = remaining;
+        }
+    }
+
+    pub(in crate::virtio) fn copy_in(&self, ram: &mut [u8], mut data: &[u8], offset: usize) {
+        for chunk in self.chunks(offset, data.len()) {
+            let (source, remaining) = data.split_at(chunk.len());
+            ram[chunk].copy_from_slice(source);
+            data = remaining;
+        }
+    }
+
+    fn chunks(
+        &self,
+        mut offset: usize,
+        mut remaining: usize,
+    ) -> impl Iterator<Item = Range<usize>> + '_ {
+        self.spans[..self.count].iter().filter_map(move |span| {
+            let skip = offset.min(span.len());
+            offset -= skip;
+            let len = (span.len() - skip).min(remaining);
+            remaining -= len;
+            let start = span.start + skip;
+            (len != 0).then_some(start..start + len)
+        })
+    }
 }
