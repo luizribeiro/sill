@@ -43,6 +43,8 @@ def options(image, trace):
         "-machine",
         "q35",
         "-nodefaults",
+        "-icount",
+        "shift=3,align=off,sleep=off",
         "-device",
         "isa-ide,id=pio,irq=5",
         "-device",
