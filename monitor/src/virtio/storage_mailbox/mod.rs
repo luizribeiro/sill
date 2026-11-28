@@ -16,7 +16,13 @@ pub use wire::{MAILBOX_SIZE, MailboxMemory, PAYLOAD_SIZE};
 pub struct Mailbox<'a> {
     shared: &'a MailboxMemory,
     last_ticket: u64,
-    pending: Option<Header>,
+    pending: Option<Pending>,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    header: Header,
+    canceled: bool,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -26,6 +32,7 @@ pub enum Poll {
     Read(usize),
     Ack,
     IoError,
+    Canceled,
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -67,9 +74,19 @@ impl<'a> Mailbox<'a> {
             self.shared.write_payload(data);
         }
         self.last_ticket = ticket;
-        self.pending = Some(header);
+        self.pending = Some(Pending {
+            header,
+            canceled: false,
+        });
         self.publish(REQUEST);
         Ok(())
+    }
+
+    pub fn cancel(&mut self) {
+        // The driver owns the shared slot until it publishes a response.
+        if let Some(pending) = &mut self.pending {
+            pending.canceled = true;
+        }
     }
 
     fn state(&self) -> u32 {
