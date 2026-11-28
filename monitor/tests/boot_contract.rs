@@ -1,10 +1,17 @@
+#[path = "../src/boot_options.rs"]
+mod boot_options;
 #[path = "../src/linux_image.rs"]
 mod linux_image;
 #[path = "../src/memory.rs"]
 mod memory;
+#[path = "../src/svm/uart.rs"]
+mod uart;
 
 use linux_image::LinuxImage;
-use memory::{GUEST_BASE, GUEST_END, GUEST_SIZE, HUGE_PAGE_SIZE, guest_page_directory};
+use memory::{
+    DUAL_GUEST_END, GUEST_BASE, GUEST_END, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE,
+    guest_page_directory,
+};
 
 const INITRD_SIZE: usize = 0x15000;
 const KERNEL_ADDRESS: usize = 0x1000000;
@@ -69,19 +76,34 @@ fn rejects_oversized_command_line() {
 
 #[test]
 fn nested_page_directory_maps_exactly_the_reserved_guest_ram() {
-    let pages = guest_page_directory();
+    check_nested_page_directory(GuestRole::Single, GUEST_BASE, GUEST_END);
+    check_nested_page_directory(GuestRole::Driver, GUEST_BASE, GUEST_END);
+    check_nested_page_directory(GuestRole::Application, GUEST_END, DUAL_GUEST_END);
+}
+
+fn check_nested_page_directory(role: GuestRole, base: usize, end: usize) {
+    let pages = guest_page_directory(GuestRam::for_role(role));
     let page_count = GUEST_SIZE / HUGE_PAGE_SIZE;
     let page_flags = (HUGE_PAGE_SIZE - 1) as u64;
     for (index, &entry) in pages[..page_count].iter().enumerate() {
-        assert_eq!(
-            entry & !page_flags,
-            (GUEST_BASE + index * HUGE_PAGE_SIZE) as u64
-        );
+        assert_eq!(entry & !page_flags, (base + index * HUGE_PAGE_SIZE) as u64);
         assert_eq!(entry & page_flags, 0x87);
     }
     assert_eq!(
         (pages[page_count - 1] & !page_flags) + HUGE_PAGE_SIZE as u64,
-        GUEST_END as u64
+        end as u64
     );
     assert!(pages[page_count..].iter().all(|&entry| entry == 0));
+}
+
+#[test]
+fn boot_options_preserve_single_and_require_extra_ram_for_dual() {
+    for arguments in [b"".as_slice(), b"sill.bin sill.dual=off", b"skip.sill.dual"] {
+        let roles = boot_options::roles(arguments);
+        assert_eq!(roles, &[GuestRole::Single]);
+        assert_eq!(boot_options::guest_ram_end(roles), GUEST_END);
+    }
+    let roles = boot_options::roles(b"sill.bin \tsill.dual\n");
+    assert_eq!(roles, &[GuestRole::Driver, GuestRole::Application]);
+    assert_eq!(boot_options::guest_ram_end(roles), DUAL_GUEST_END);
 }

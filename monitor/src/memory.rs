@@ -1,6 +1,7 @@
 pub const GUEST_BASE: usize = 128 * 1024 * 1024;
 pub const GUEST_SIZE: usize = 256 * 1024 * 1024;
 pub const GUEST_END: usize = GUEST_BASE + GUEST_SIZE;
+pub const DUAL_GUEST_END: usize = GUEST_END + GUEST_SIZE;
 
 pub const HUGE_PAGE_SIZE: usize = 2 * 1024 * 1024;
 
@@ -9,14 +10,43 @@ const PAGE_WRITABLE: u64 = 1 << 1;
 const PAGE_USER: u64 = 1 << 2;
 const PAGE_HUGE: u64 = 1 << 7;
 
-pub fn guest_page_directory() -> [u64; 512] {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuestRole {
+    Single,
+    Driver,
+    Application,
+}
+
+impl GuestRole {
+    pub const fn slot(self) -> usize {
+        match self {
+            Self::Single | Self::Driver => 0,
+            Self::Application => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct GuestRam {
+    pub base: usize,
+}
+
+impl GuestRam {
+    pub const fn for_role(role: GuestRole) -> Self {
+        Self {
+            base: GUEST_BASE + role.slot() * GUEST_SIZE,
+        }
+    }
+}
+
+pub fn guest_page_directory(ram: GuestRam) -> [u64; 512] {
     let mut entries = [0; 512];
     let flags = PAGE_PRESENT | PAGE_WRITABLE | PAGE_USER | PAGE_HUGE;
     for (index, entry) in entries[..GUEST_SIZE / HUGE_PAGE_SIZE]
         .iter_mut()
         .enumerate()
     {
-        *entry = (GUEST_BASE + index * HUGE_PAGE_SIZE) as u64 | flags;
+        *entry = (ram.base + index * HUGE_PAGE_SIZE) as u64 | flags;
     }
     entries
 }
