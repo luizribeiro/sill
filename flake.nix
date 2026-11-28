@@ -281,6 +281,12 @@
           "768M"
           "-append"
           "sill.dual sill.block"
+          "-icount"
+          "shift=3,align=off,sleep=off"
+          "-seed"
+          "3"
+          "-rtc"
+          "base=2026-01-01T00:00:00,clock=vm"
         ];
         block-read-only = qemuCheck "sill-block-read-only" "${bootImage}/sill-monitor.bin" [
           "--ordered"
