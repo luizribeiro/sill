@@ -46,6 +46,10 @@ Run `nix build .#backend-stop-smoke` to stop the storage service inside the driv
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. Run the emulated IDE persistence profile separately because it needs the outer PIC.
 
+Run `nix build .#checks.x86_64-linux.sparse-boot` to boot both Linux guests with `sill.dual sill.demand` under QEMU TCG. The application guest maps zeroed 4 KiB pages on first touch within its fixed RAM window. This CPU-only profile uses eager RAM for the driver and excludes virtio network and block devices. All application backing frames remain reserved for the application, so this check measures mappings within its window.
+
+Run `nix build .#checks.x86_64-linux.demand-touch` to exercise eight distinct pages. The test requires exactly eight new mappings and verifies reads and repeated writes within each page.
+
 ## Project status
 
 The prototype assumes trusted guests and defaults to cooperative scheduling. IOMMU-backed physical device assignment is planned. See [PLAN.md](PLAN.md) for the project roadmap.

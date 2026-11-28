@@ -171,6 +171,7 @@
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
+        demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
         storage-persistence =
           pkgs.runCommand "sill-storage-persistence"
@@ -202,7 +203,7 @@
         monitor-contracts =
           pkgs.runCommandCC "sill-monitor-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
-              for contract in boot_contract runtime_contract virtio_contract block_request_contract multiboot_mmap; do
+              for contract in boot_contract runtime_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract; do
                 rustc --edition=2024 --test "${./monitor}/tests/$contract.rs" -o "$contract"
                 "./$contract"
               done
