@@ -27,7 +27,8 @@
         overlays = [ rust-overlay.overlays.default ];
       };
       target = "x86_64-unknown-none";
-      toolchain = pkgs.rust-bin.stable."1.98.1".minimal.override {
+      rust = pkgs.rust-bin.stable."1.98.1".minimal;
+      toolchain = rust.override {
         targets = [ target ];
         extensions = [ "rustfmt" ];
       };
@@ -39,6 +40,7 @@
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
+      storageService = pkgs.callPackage ./nix/storage-service.nix { inherit rust; };
       qemuCheck =
         name: image: extraArgs:
         pkgs.runCommand name { nativeBuildInputs = [ pkgs.python3 ]; } ''
@@ -55,6 +57,7 @@
         default = bootImage;
         boot-image = bootImage;
         guest = guest;
+        storage-service = storageService;
       };
 
       devShells.${system}.default = pkgs.mkShell (
