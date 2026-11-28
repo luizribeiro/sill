@@ -51,7 +51,8 @@ We will use a custom hypervisor to measure what this design actually requires. F
 - The pinned QEMU checks boot both Linux roles in separate guest RAM ranges and reach the application over HTTP through the driver VM's emulated NIC and virtio link.
 - The standalone PATA check verifies a sector write and cache flush before reboot, then checks the bytes from a second QEMU process. The Linux volume backend passes bounded I/O and reopen tests.
 - The nested block check verifies a sector write, flush request, and direct readback through the application VM's virtio-blk device. The Linux driver VM opens a disposable raw file and independently verifies its contents.
-- The next storage acceptance test puts the driver VM's volume file on an emulated disk and confirms that a flushed application write persists across a fresh launch.
+- The QEMU persistence check puts the driver VM's raw file on an ext4 filesystem on an emulated IDE disk. It verifies the target ATA write and flush, reads the same sector in a fresh QEMU process, and checks every other byte of the raw volume file offline.
+- The storage appliance milestone still requires read-only attachments, separate volumes per application VM, and image import through the management API.
 
 ## Rust VMM reuse
 
@@ -67,6 +68,7 @@ We will use a custom hypervisor to measure what this design actually requires. F
 ## Formal verification
 
 - Use Kani on the monitor's bounded Rust logic. The flake checks guest buffer ranges, 16-bit little-endian reads from slices of up to eight bytes, fixed-size virtio block headers and transfer bounds, and the guest page-directory leaves and role ranges. [Kani](https://model-checking.github.io/kani/)
+- Verify AMD I/O permission map construction for the dual disk profile. For every port, the Application retains its baseline permissions. Only the Driver gains access to the scoped ATA ports while that profile is enabled.
 - Use TLA+ to model shared resource ownership through frontend reset, timeout, and recovery. The mailbox model checks one monitor producer, one driver, and three tickets under sequential consistency. It permits an indefinitely stalled backend and includes an early-reuse counterexample. [TLA+ tools](https://lamport.azurewebsites.net/tla/tools.html)
 - Record each proof's input bounds and hardware assumptions. Extend checks as guest memory becomes dynamic and devices gain DMA access. Use QEMU and hardware tests for guest boot, interrupt delivery, and device behavior.
 
