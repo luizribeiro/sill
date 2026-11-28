@@ -1,5 +1,61 @@
 #!/bin/busybox sh
-set -eu
+set -efu
 
-printf '\n%s\n' SILL_LINUX_USERSPACE_READY
-exec /bin/busybox halt -f
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t devtmpfs devtmpfs /dev
+
+role=
+network=
+virtio_device=4K@0xf0000000:10
+read -r cmdline </proc/cmdline
+for argument in $cmdline; do
+  case "$argument" in
+    sill.role=*) role=${argument#*=} ;;
+    sill.network=*) network=${argument#*=} ;;
+    virtio_mmio.device=*) virtio_device=${argument#*=} ;;
+  esac
+done
+
+case "$role" in
+  '') marker=SILL_LINUX_USERSPACE_READY ;;
+  driver) marker=SILL_DRIVER_USERSPACE_READY ;;
+  application) marker=SILL_APPLICATION_USERSPACE_READY ;;
+  *) printf 'Invalid Sill guest role: %s\n' "$role" >&2; exec halt -f ;;
+esac
+
+if [ "$network" != 1 ] || [ -z "$role" ]; then
+  printf '\n%s\n' "$marker"
+  if [ -z "$role" ]; then
+    exec halt -f
+  fi
+  exec sleep infinity
+fi
+
+while read -r module; do
+  case "$module" in
+    virtio_mmio.ko) insmod "/modules/$module" "device=$virtio_device" ;;
+    *) insmod "/modules/$module" ;;
+  esac
+done < /modules/load
+
+configure_interface() {
+  ip addr add "$2" dev "$1"
+  ip link set "$1" up
+}
+
+ip link set lo up
+case "$role" in
+  driver)
+    configure_interface eth0 10.0.2.15/24
+    configure_interface eth1 192.168.76.1/24
+    printf '\n%s\n' "$marker"
+    exec nc -lk -s 10.0.2.15 -p 8080 -e /proxy
+    ;;
+  application)
+    configure_interface eth0 192.168.76.2/24
+    printf '\n%s\n' "$marker"
+    exec httpd -f -p 8080 -h /www
+    ;;
+esac
