@@ -66,8 +66,7 @@ PreserveOwnership ==
     /\ (wire = "idle") <=> (owner = 0)
     /\ owner # 0 => owner = epoch
     /\ client => wire # "idle" /\ phase = "ready"
-KeepOwnership ==
-    [][owner = 0 \/ owner' = owner \/ (wire = "response" /\ wire' = "idle")]_vars
+KeepOwnership == [][owner = 0 \/ owner' = owner \/ Drain]_vars
 StartupBound == phase = "waiting" => age < StartupTicks
 StartupResolves == (phase = "waiting") ~> (phase # "waiting")
 ====
