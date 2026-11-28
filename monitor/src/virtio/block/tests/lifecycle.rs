@@ -78,3 +78,30 @@ fn permits_only_one_inflight_request_bound_to_its_guest_ram() {
     );
     assert_eq!(guest.used(1), (2, 2, 1));
 }
+
+#[test]
+fn converts_backend_errors_or_wrong_read_lengths_to_io_errors() {
+    let mut guest = Guest::new(2, true);
+    let short = [0x11; SECTOR_SIZE - 1];
+    let long = [0x22; SECTOR_SIZE + 1];
+    for (index, response) in [
+        Completion::Read(&short),
+        Completion::Read(&long),
+        Completion::Ack,
+        Completion::IoError,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        guest.request(0, 0, Some((SECTOR_SIZE, true)));
+        guest.ram[DATA..DATA + SECTOR_SIZE].fill(0x99);
+        let id = guest.block.dispatch(&mut guest.ram).unwrap().unwrap().id;
+        assert!(guest.block.complete(&mut guest.ram, id, response).unwrap());
+        assert_eq!(guest.ram[STATUS], 1);
+        assert_eq!(
+            guest.used(index),
+            (index as u16 + 1, 0, SECTOR_SIZE as u32 + 1)
+        );
+        assert_eq!(guest.ram[DATA..DATA + SECTOR_SIZE], [0; SECTOR_SIZE]);
+    }
+}

@@ -32,3 +32,40 @@ fn oversized_writable_payload_resets_without_touching_ram() {
     assert_eq!(guest.ram, original);
     assert_eq!(guest.block.read(0x070) & 64, 64);
 }
+
+#[test]
+fn stale_completion_after_reset_cannot_write_a_read_payload() {
+    let mut guest = Guest::new(2, true);
+    guest.request(0, 0, Some((SECTOR_SIZE, true)));
+    let first = guest.block.dispatch(&mut guest.ram).unwrap().unwrap().id;
+    guest.block.write(0x070, 0);
+    guest.ram.fill(0);
+    guest.initialize(true);
+    guest.request(0, 0, Some((SECTOR_SIZE, true)));
+    let current = guest.block.dispatch(&mut guest.ram).unwrap().unwrap().id;
+    guest.ram[DATA..DATA + SECTOR_SIZE].fill(0x81);
+    let original = guest.ram.clone();
+    assert!(
+        !guest
+            .block
+            .complete(
+                &mut guest.ram,
+                first,
+                Completion::Read(&[0x13; SECTOR_SIZE])
+            )
+            .unwrap()
+    );
+    assert_eq!(guest.ram, original);
+    assert!(
+        guest
+            .block
+            .complete(
+                &mut guest.ram,
+                current,
+                Completion::Read(&[0x55; SECTOR_SIZE])
+            )
+            .unwrap()
+    );
+    assert_eq!(guest.ram[DATA..DATA + SECTOR_SIZE], [0x55; SECTOR_SIZE]);
+    assert_eq!(guest.ram[STATUS], 0);
+}
