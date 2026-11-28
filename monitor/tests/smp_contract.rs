@@ -1,0 +1,85 @@
+#![allow(dead_code)]
+
+#[path = "../src/svm/io.rs"]
+mod io;
+#[path = "../src/svm/smp.rs"]
+mod smp;
+#[path = "../src/svm/vmcb.rs"]
+mod vmcb;
+
+mod linux {
+    pub const GDT: usize = 0x5000;
+    pub const STACK: usize = 0x9000;
+}
+
+use smp::{AP_TRAMPOLINE_VECTOR, AppCpu, Effect, GuestLapic, LAPIC_BASE};
+use vmcb::Vmcb;
+
+#[test]
+fn invalid_destination_clears_latch_and_only_valid_sipi_starts_ap() {
+    let mut lapic = GuestLapic::new();
+    let mut bsp = |offset, value| lapic.write(AppCpu::Bsp, LAPIC_BASE + offset, 4, value);
+    assert_eq!(bsp(0x310, 1 << 24), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0x4680), Some(Effect::Ignored));
+    assert_eq!(bsp(0x310, 255 << 24), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0xc500), Some(Effect::Ignored));
+    assert_eq!(bsp(0x310, 1 << 24), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0xc500), Some(Effect::ResetAp));
+    assert_eq!(bsp(0x300, 0x4681), Some(Effect::Ignored));
+    assert_eq!(
+        bsp(0x300, 0x4680),
+        Some(Effect::LaunchAp {
+            vector: AP_TRAMPOLINE_VECTOR
+        })
+    );
+    assert_eq!(bsp(0x300, 0x4680), Some(Effect::Ignored));
+    assert_eq!(lapic.read(AppCpu::Bsp, LAPIC_BASE + 0x300, 4), Some(0x4680));
+}
+
+#[test]
+fn role_and_word_boundaries_keep_registers_local() {
+    let mut lapic = GuestLapic::new();
+    assert_eq!(lapic.read(AppCpu::Ap, LAPIC_BASE + 0x20, 4), Some(1 << 24));
+    assert_eq!(lapic.read(AppCpu::Bsp, LAPIC_BASE + 0x20, 4), Some(0));
+    assert_eq!(lapic.read(AppCpu::Ap, LAPIC_BASE + 0x21, 4), None);
+    assert_eq!(lapic.read(AppCpu::Ap, LAPIC_BASE + 0x20, 8), None);
+    assert_eq!(lapic.write(AppCpu::Bsp, LAPIC_BASE + 0x20, 4, 123), None);
+    assert_eq!(
+        lapic.write(AppCpu::Ap, LAPIC_BASE + 0x310, 4, 1 << 24),
+        Some(Effect::Ignored)
+    );
+    assert_eq!(lapic.read(AppCpu::Bsp, LAPIC_BASE + 0x310, 4), Some(0));
+    lapic.write(AppCpu::Bsp, LAPIC_BASE + 0x310, 4, 1 << 24);
+    lapic.stop();
+    assert_eq!(
+        lapic.write(AppCpu::Bsp, LAPIC_BASE + 0x300, 4, 0xc500),
+        Some(Effect::Ignored)
+    );
+}
+
+#[test]
+fn sipi_resets_to_real_mode_with_the_application_tables() {
+    #[repr(align(4096))]
+    struct AlignedVmcb(Vmcb);
+    let mut storage = AlignedVmcb(Vmcb::zero());
+    let ap = &mut storage.0;
+    ap.initialize(0x1000, 0x2000, 0x3000, 0x100000, true, true);
+    ap.set_rax(93);
+    ap.inject_irq(42);
+    ap.initialize_ap(0x4000, 0x5000, 0x6000, AP_TRAMPOLINE_VECTOR);
+    let bytes = unsafe { std::slice::from_raw_parts(ap.address() as *const u8, 4096) };
+    let word = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    assert_eq!(word(0x40), 0x4000);
+    assert_eq!(word(0x48), 0x5000);
+    assert_eq!(word(0xb0), 0x6000);
+    assert_eq!(word(0x410), 0xffff_009b_8000);
+    assert_eq!(word(0x418), 0x80000);
+    assert_eq!(word(0x4d0), 1 << 12);
+    assert_eq!(word(0x558), 0x6000_0010);
+    assert_eq!(word(0x570), 2);
+    assert_eq!(word(0x60) & (1 << 8), 0);
+    assert_eq!(
+        (ap.rip(), ap.rsp(), ap.rax(), ap.cr3(), ap.cr4()),
+        (0, 0, 0, 0, 0)
+    );
+}
