@@ -120,6 +120,19 @@
               done
               touch "$out"
             '';
+        mailbox-model = pkgs.runCommand "sill-mailbox-model" { nativeBuildInputs = [ pkgs.tlaplus ]; } ''
+          cp ${./tests/mailbox-model}/* .
+          mkdir "$out"
+          tlc -deadlock -workers 1 -metadir safe-states -config safe.cfg StorageMailbox.tla
+          if tlc -deadlock -workers 1 -metadir early-states -config early-reuse.cfg StorageMailbox.tla > "$out/counterexample.txt" 2>&1; then
+            echo "TLC should find a stale completion if reuse before drain is allowed" >&2
+            exit 1
+          fi
+          grep -F 'Invariant NoStaleSuccess is violated' "$out/counterexample.txt" || {
+            cat "$out/counterexample.txt" >&2
+            exit 1
+          }
+        '';
         storage-contracts =
           pkgs.runCommandCC "sill-storage-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
