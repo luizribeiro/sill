@@ -75,6 +75,7 @@ pub fn run(
     tsc_khz: Option<u64>,
     networking: bool,
     storage_mailbox: bool,
+    storage_read_only: bool,
     disk_smoke: bool,
     preemption: bool,
 ) -> ! {
@@ -85,8 +86,12 @@ pub fn run(
     let mut network = networking.then(|| {
         network::Network::discover(storage_mailbox).expect("missing QEMU upstream NIC at 00:05.0")
     });
-    let mut storage =
-        storage_mailbox.then(|| storage::initialize(tsc_khz.expect("storage requires a TSC rate")));
+    let mut storage = storage_mailbox.then(|| {
+        storage::initialize(
+            tsc_khz.expect("storage requires a TSC rate"),
+            storage_read_only,
+        )
+    });
     let pata = disk_smoke.then(pata::Pata::initialize);
     tables::initialize_permissions(
         virtual_legacy,

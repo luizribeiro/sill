@@ -27,12 +27,16 @@ impl mmio::Device for BlockMailbox<'_> {
     }
 }
 
-pub(super) fn initialize(tsc_khz: u64) -> BlockMailbox<'static> {
+pub(super) fn initialize(tsc_khz: u64, read_only: bool) -> BlockMailbox<'static> {
     let address = GuestRam::for_role(GuestRole::Driver).base + STORAGE_MAILBOX_GPA;
     // SAFETY: Linux loading zeroes this aligned reserved range before either
     // guest runs. This call binds the only monitor producer to the mailbox.
     let mailbox = unsafe { &*(address as *const MailboxMemory) };
-    let mut block = BlockMailbox::new(CAPACITY_SECTORS, mailbox);
+    let mut block = if read_only {
+        BlockMailbox::with_read_only(CAPACITY_SECTORS, mailbox, true)
+    } else {
+        BlockMailbox::new(CAPACITY_SECTORS, mailbox)
+    };
     block.set_timeout_ticks(tsc_khz * REQUEST_TIMEOUT_MS);
     block
 }

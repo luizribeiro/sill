@@ -27,6 +27,15 @@ pub(crate) struct DiskSmoke<'a> {
     pub(crate) nonce: &'a str,
 }
 
+pub(crate) fn block_read_only(arguments: &[u8], ram_storage: bool) -> bool {
+    let read_only = has_argument(arguments, b"sill.block.ro");
+    assert!(
+        !read_only || ram_storage,
+        "sill.block.ro requires RAM-backed sill.block"
+    );
+    read_only
+}
+
 pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
     if !has_argument(arguments, b"sill.block.disk") {
         return None;
@@ -57,7 +66,20 @@ pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
 
 #[cfg(test)]
 mod disk_tests {
-    use super::disk_smoke;
+    use super::{block_read_only, disk_smoke};
+
+    #[test]
+    fn read_only_requires_an_exact_opt_in() {
+        assert!(!block_read_only(b"sill.dual sill.block", true));
+        assert!(!block_read_only(b"sill.block.ro=1", false));
+        assert!(block_read_only(b"sill.dual sill.block sill.block.ro", true));
+    }
+
+    #[test]
+    #[should_panic(expected = "sill.block.ro requires RAM-backed sill.block")]
+    fn rejects_read_only_without_a_ram_backed_block_profile() {
+        block_read_only(b"sill.block.ro", false);
+    }
 
     #[test]
     fn parses_only_an_opted_in_disk_smoke() {

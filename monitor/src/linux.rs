@@ -24,6 +24,7 @@ pub fn load(
     tsc_khz: Option<u64>,
     networking: bool,
     storage_mailbox: bool,
+    storage_read_only: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
 ) -> Result<u64, &'static str> {
     let role_option = match role {
@@ -51,6 +52,9 @@ pub fn load(
     let usable_ram = role.boot_ram_size(storage_mailbox);
     if storage_mailbox {
         write!(command, " sill.block=1").map_err(|_| "Linux command line overflow")?;
+    }
+    if storage_read_only {
+        write!(command, " sill.block.ro=1").map_err(|_| "Linux command line overflow")?;
     }
     if let Some(smoke) = disk_smoke {
         write!(
