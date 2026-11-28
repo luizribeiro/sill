@@ -5,6 +5,9 @@ mod block_request;
 mod dma;
 mod packet;
 mod split;
+#[cfg(test)]
+#[allow(dead_code)]
+mod storage_mailbox;
 mod transport;
 
 use transport::Transport;
