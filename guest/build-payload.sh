@@ -2,8 +2,8 @@
 set -euo pipefail
 umask 022
 
-if [[ $# != 3 && $# != 4 ]]; then
-  printf 'Usage: %s KERNEL STATIC_BUSYBOX OUTPUT_DIR [MODULES_CLOSURE]\n' "$0" >&2
+if (( $# < 3 || $# > 5 )); then
+  printf 'Usage: %s KERNEL STATIC_BUSYBOX OUTPUT_DIR [MODULES_CLOSURE [CUSTOM_INIT]]\n' "$0" >&2
   exit 2
 fi
 
@@ -14,14 +14,19 @@ output=$3
 staging=$(mktemp -d)
 trap 'rm -rf -- "$staging"' EXIT
 
-install -D -m 0755 "$source_dir/init" "$staging/init"
+if [[ $# == 5 ]]; then
+  install -D -m 0755 "$5" "$staging/init"
+  mkdir -- "$staging/sys"
+else
+  install -D -m 0755 "$source_dir/init" "$staging/init"
+  install -D -m 0755 "$source_dir/proxy" "$staging/proxy"
+  install -D -m 0644 "$source_dir/index.html" "$staging/www/index.html"
+fi
 install -D -m 0755 "$busybox" "$staging/bin/busybox"
-install -D -m 0755 "$source_dir/proxy" "$staging/proxy"
-install -D -m 0644 "$source_dir/index.html" "$staging/www/index.html"
 mkdir -p -- "$output" "$staging/proc" "$staging/dev"
 install -m 0644 "$kernel" "$output/bzImage"
 
-if [[ $# == 4 ]]; then
+if (( $# >= 4 )); then
   mkdir -- "$staging/modules"
   while IFS= read -r module; do
     name=${module##*/}
