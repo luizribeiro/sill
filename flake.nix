@@ -104,10 +104,20 @@
           python3 ${./tests}/qemu-smoke.py ${image} ${pkgs.qemu}/bin/qemu-system-x86_64 ${pkgs.lib.escapeShellArgs extraArgs}
           touch "$out"
         '';
+      proofSources.boot_ram = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/boot_ram.rs
+          ./monitor/src/boot_options.rs
+          ./monitor/src/boot_ram.rs
+          ./monitor/src/memory.rs
+          ./monitor/src/multiboot_mmap.rs
+        ];
+      };
       rustProof =
         name: proof:
         pkgs.runCommandCC name { nativeBuildInputs = [ kani ]; } ''
-          cp -r ${./monitor} monitor
+          cp -r ${proofSources.${proof} or ./monitor} monitor
           chmod -R u+w monitor
           cd monitor
           export RUSTFLAGS='--edition=2024 --check-cfg=cfg(test)'
