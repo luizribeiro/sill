@@ -1,3 +1,9 @@
+#[path = "../src/amdvi/inspection.rs"]
+mod inspection;
+
+#[path = "ivrs/inspection.rs"]
+mod inspection_contract;
+
 #[path = "../src/amdvi/pci.rs"]
 mod amdvi_pci;
 
