@@ -48,6 +48,7 @@ pub(super) struct Block<const BOUNCE: usize> {
     transport: Transport<1>,
     capacity: u64,
     read_only: bool,
+    transfer_limit: usize,
     bounce: [u8; BOUNCE],
     pending: Option<Pending>,
     next_id: u64,
@@ -65,17 +66,35 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
             transport: Transport::new(BLOCK_DEVICE_ID, features),
             capacity: capacity_sectors,
             read_only,
+            transfer_limit: BOUNCE,
             bounce: [0; BOUNCE],
             pending: None,
             next_id: 0,
         }
     }
 
+    pub(super) fn with_large_read_limit(capacity_sectors: u64, limit: usize) -> Self {
+        assert!(limit > BOUNCE && limit.is_multiple_of(SEGMENT_SIZE));
+        Self {
+            transfer_limit: limit,
+            ..Self::new(capacity_sectors, true)
+        }
+    }
+
+    pub(super) fn needs_external_buffer(&self) -> bool {
+        self.transfer_limit > BOUNCE
+    }
+
     pub(super) fn read(&self, offset: u64) -> u32 {
         match offset {
             0x100..=0x107 => (self.capacity >> ((offset - 0x100) * 8)) as u32,
             0x108..=0x10f => {
-                let limits = (SEGMENT_SIZE as u64) | ((BOUNCE / SEGMENT_SIZE) as u64) << 32;
+                let (size, segments) = if self.needs_external_buffer() {
+                    (self.transfer_limit, 1)
+                } else {
+                    (SEGMENT_SIZE, BOUNCE / SEGMENT_SIZE)
+                };
+                let limits = (size as u64) | (segments as u64) << 32;
                 (limits >> ((offset - 0x108) * 8)) as u32
             }
             _ => self.transport.read(offset),

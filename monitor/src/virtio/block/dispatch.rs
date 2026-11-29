@@ -23,7 +23,7 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
             &chain,
             ram,
             self.capacity,
-            BOUNCE,
+            self.transfer_limit,
             transport.negotiated(FLUSH_FEATURE),
         ) {
             Ok(request) => request,

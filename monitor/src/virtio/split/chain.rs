@@ -108,6 +108,18 @@ impl Chain {
         Ok(())
     }
 
+    pub(in crate::virtio) fn zero_writable(
+        &self,
+        ram: &mut [u8],
+        length: usize,
+    ) -> Result<(), Error> {
+        self.check_size(true, 0, length)?;
+        for chunk in self.chunks(true, 0, length) {
+            ram[chunk].fill(0);
+        }
+        Ok(())
+    }
+
     fn check_size(&self, writable: bool, offset: usize, length: usize) -> Result<(), Error> {
         let capacity = if writable {
             self.writable_len()

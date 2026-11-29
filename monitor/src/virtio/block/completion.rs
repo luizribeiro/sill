@@ -39,15 +39,19 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
     }
 
     pub(super) fn fail(&mut self, ram: &mut [u8], chain: &Chain, status: u8) -> Result<(), Error> {
-        let Some(payload) = chain
+        let Some(length) = chain
             .writable_len()
             .checked_sub(1)
-            .and_then(|len| self.bounce.get_mut(..len))
+            .filter(|&length| length <= self.transfer_limit)
         else {
             return self.transport.accept(Err(Error::Descriptor));
         };
-        payload.fill(0);
-        self.transport.accept(chain.copy_in(ram, payload, 0))?;
+        if let Some(payload) = self.bounce.get_mut(..length) {
+            payload.fill(0);
+            self.transport.accept(chain.copy_in(ram, payload, 0))?;
+        } else {
+            self.transport.accept(chain.zero_writable(ram, length))?;
+        }
         self.finish(ram, chain, status)
     }
 
