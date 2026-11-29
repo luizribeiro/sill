@@ -585,6 +585,12 @@
               python3 ${./tests}/qemu-concurrent-apps.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --network
               touch "$out"
             '';
+        concurrent-managed-network =
+          pkgs.runCommand "sill-m2-net" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-concurrent-managed.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --network
+              touch "$out"
+            '';
         managed-lifecycle =
           pkgs.runCommand "sill-managed-lifecycle" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''

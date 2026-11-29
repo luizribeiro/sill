@@ -1,5 +1,7 @@
 import argparse
 from contextlib import ExitStack
+from pathlib import Path
+import runpy
 import selectors
 import time
 
@@ -9,7 +11,7 @@ DRIVER, FIRST, PEER = "driver", "application", "peer"
 PROFILE = ("sill.app.lock-io", "sill.apps=2", "sill.manage")
 
 
-def exercise(process, paths, qmp, deadline):
+def exercise(process, paths, qmp, deadline, request=None):
     output = {name: bytearray() for name in (*paths, "monitor")}
     idle = {FIRST, PEER}
     with selectors.DefaultSelector() as selector, ExitStack() as stack:
@@ -48,6 +50,13 @@ def exercise(process, paths, qmp, deadline):
 
         empty = b"state=empty id=0 reason=0"
         readback = b"printf '\\nSILL_GUEST_VALUE_%s\\n' \"$(cat /lifecycle-owner)\""
+
+        def publish(name, value):
+            write = b"printf %s " + value + b" >/lifecycle-owner"
+            if request is not None:
+                write += b" && cp /lifecycle-owner /www/lifecycle-owner"
+            command(name, write + b" && " + readback, b"SILL_GUEST_VALUE_" + value)
+
         try:
             resume(qmp, process, deadline)
             wait("monitor", b"SILL_APPLICATION_IO_LOCKED")
@@ -59,6 +68,9 @@ def exercise(process, paths, qmp, deadline):
             wait(PEER, b"application# ", exact=False)
             ctl(b"status 2", b"state=running id=2 reason=0")
             ctl(b"status 1", empty)
+            if request is not None:
+                publish(PEER, b"peer-only")
+                request(PEER, b"peer-only")
             drain_pending(pump, deadline)
 
             idle.remove(FIRST)
@@ -67,14 +79,20 @@ def exercise(process, paths, qmp, deadline):
             ctl(b"status 1", b"state=running id=1 reason=0")
             for name, value in ((FIRST, b"first"), (PEER, b"peer")):
                 command(name, b"sillctl status 2", b"sillctl: lifecycle ABI unavailable or incompatible", 1)
-                command(name, b"printf %s " + value + b" >/lifecycle-owner; " + readback,
-                        b"SILL_GUEST_VALUE_" + value)
+                publish(name, value)
+            if request is not None:
+                request(FIRST, b"first")
+                request(PEER, b"peer")
 
             ctl(b"stop 2", b"stop accepted id=2")
             ctl(b"status 2", b"state=stopped id=2 reason=1")
             ctl(b"status 1", b"state=running id=1 reason=0")
             write_console(ports[PEER], b"printf '\\n%s%s\\n' SILL_STOPPED_ execution\n", deadline)
             command(FIRST, readback, b"SILL_GUEST_VALUE_first")
+            if request is not None:
+                publish(FIRST, b"first-after-stop")
+                request(FIRST, b"first-after-stop")
+                print("Verified managed HTTP on both Applications and a fresh response after Stop.", flush=True)
             drain_pending(pump, deadline)
             if b"SILL_STOPPED_execution" in output[PEER].splitlines():
                 raise RuntimeError("The stopped Application executed a shell command")
@@ -86,11 +104,33 @@ def exercise(process, paths, qmp, deadline):
             raise
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("image")
     parser.add_argument("qemu")
+    parser.add_argument("--network", action="store_true")
     args = parser.parse_args()
-    with guest(args.qemu, args.image, (DRIVER, FIRST, PEER), PROFILE, memory="1G") as (process, paths, qmp):
-        exercise(process, paths, qmp, time.monotonic() + 420)
+    profile = PROFILE
+    options = {}
+    if args.network:
+        net = runpy.run_path(Path(__file__).with_name("qemu-concurrent-apps.py"))
+        http = net["HTTP"]
+        ports = net["forwarded_ports"]()
+        forwards = ",".join(f"hostfwd=tcp:{http['HOST']}:{ports[name]}-10.0.2.15:{target}"
+                            for name, target in ((FIRST, 8080), (PEER, 8082)))
+        options["extra_options"] = ["-netdev", f"user,id=uplink,restrict=on,{forwards}",
+                                    "-device", "ne2k_pci,netdev=uplink,addr=0x05"]
+        profile += ("sill.net",)
+    with guest(args.qemu, args.image, (DRIVER, FIRST, PEER), profile, memory="1G", **options) as (process, paths, qmp):
+        deadline = time.monotonic() + 420
+        request = None
+        if args.network:
+            def request(name, value):
+                http["wait_for_http"](process, ports[name], deadline,
+                                      path="/lifecycle-owner", expected_body=value)
+        exercise(process, paths, qmp, deadline, request)
     print("Verified independent Driver-managed Create, Status, and Stop for two live Linux Applications.")
+
+
+if __name__ == "__main__":
+    main()
