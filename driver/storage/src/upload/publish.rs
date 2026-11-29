@@ -29,7 +29,7 @@ pub(super) fn attachment(
             read_only,
         };
         match import_attachment(directory, source, &manifest, IMAGE_SIZE) {
-            Ok(AttachmentPublication::Synced) => return (Status::Published, id.get()),
+            Ok(AttachmentPublication::Synced) => return (Status::Success, id.get()),
             Ok(AttachmentPublication::VisibleButParentSyncFailed(_)) => {
                 return (Status::VisibleButSyncFailed, id.get());
             }

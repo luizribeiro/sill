@@ -11,7 +11,7 @@ const HEADER_SIZE: usize = MODE_END + 4;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub(super) enum Status {
-    Published = 0,
+    Success = 0,
     Invalid = 1,
     Unauthorized = 2,
     Unavailable = 3,

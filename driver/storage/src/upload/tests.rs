@@ -92,7 +92,7 @@ fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
             &TOKEN,
             &mut Cursor::new(entropy)
         ),
-        (Status::Published, 8)
+        (Status::Success, 8)
     );
     let mut volume = open_attachment(&directory, NonZeroU64::new(8).unwrap(), IMAGE_SIZE).unwrap();
     let mut bytes = vec![0; IMAGE_SIZE as usize];

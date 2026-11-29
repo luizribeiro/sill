@@ -9,7 +9,7 @@ use std::{
     ffi::OsStr,
     fs::File,
     io::{self, Read, Write},
-    net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener},
+    net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
     time::{Duration, Instant},
 };
 
@@ -31,18 +31,31 @@ pub fn serve(address: SocketAddr, directory: &OsStr, token_path: &OsStr) -> io::
     let token = auth::load(token_path)?;
     let directory = image::pin_no_follow(directory)?;
     owned_directory(&directory)?;
-    let mut entropy = File::open("/dev/urandom")?;
+    let entropy = File::open("/dev/urandom")?;
     let listener = TcpListener::bind(address)?;
     println!("SILL_DRIVER_UPLOAD_LISTENING {}", listener.local_addr()?);
-    for stream in listener.incoming() {
-        let mut stream = stream?;
+    listen(listener, directory, token, entropy)
+}
+
+fn listen(
+    listener: TcpListener,
+    directory: File,
+    token: [u8; protocol::TOKEN_SIZE],
+    mut entropy: File,
+) -> io::Result<()> {
+    loop {
+        let (mut stream, _) = listener.accept()?;
         let mut input = receive::DeadlineRead(&stream, Instant::now() + REQUEST_TIMEOUT);
         let (status, id) = process(&mut input, &directory, &token, &mut entropy);
-        if stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_ok() {
-            let _ = stream.write_all(&protocol::reply(status, id));
-        }
+        respond(&mut stream, status, id);
     }
-    Ok(())
+}
+
+fn respond(stream: &mut TcpStream, status: Status, id: u64) {
+    if stream.set_write_timeout(Some(REPLY_TIMEOUT)).is_ok() {
+        let _ = stream.write_all(&protocol::reply(status, id));
+    }
+    let _ = stream.shutdown(Shutdown::Write);
 }
 
 fn process(
