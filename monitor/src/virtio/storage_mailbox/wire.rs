@@ -33,7 +33,9 @@ pub struct MailboxMemory {
     attachment_flags: AtomicU32,
     attachment_version: AtomicU32,
     acknowledged_epoch: AtomicU64,
-    reserved: [u8; CONTROL_SIZE - 0x48],
+    selected_image: AtomicU64,
+    accepted_epoch: AtomicU64,
+    reserved: [u8; CONTROL_SIZE - 0x58],
     payload: [AtomicU8; PAYLOAD_SIZE],
 }
 
@@ -50,6 +52,8 @@ const _: () = {
     assert!(offset_of!(MailboxMemory, attachment_flags) == 0x38);
     assert!(offset_of!(MailboxMemory, attachment_version) == 0x3c);
     assert!(offset_of!(MailboxMemory, acknowledged_epoch) == 0x40);
+    assert!(offset_of!(MailboxMemory, selected_image) == 0x48);
+    assert!(offset_of!(MailboxMemory, accepted_epoch) == 0x50);
     assert!(offset_of!(MailboxMemory, payload) == CONTROL_SIZE);
     assert!(size_of::<MailboxMemory>() == MAILBOX_SIZE);
 };
@@ -70,12 +74,14 @@ impl MailboxMemory {
             attachment_flags: AtomicU32::new(0),
             attachment_version: AtomicU32::new(0),
             acknowledged_epoch: AtomicU64::new(0),
-            reserved: [0; CONTROL_SIZE - 0x48],
+            selected_image: AtomicU64::new(0),
+            accepted_epoch: AtomicU64::new(0),
+            reserved: [0; CONTROL_SIZE - 0x58],
             payload: [const { AtomicU8::new(0) }; PAYLOAD_SIZE],
         }
     }
 
-    /// Called once on the fresh mailbox before starting either guest.
+    /// Publishes one monitor-owned offer before starting the Application.
     pub fn offer_attachment(&self, epoch: u64, image: u64, capacity: u64, read_only: bool) {
         assert!(epoch != 0 && self.offer_epoch.load(Ordering::Relaxed) == 0);
         self.attachment_image
@@ -87,6 +93,16 @@ impl MailboxMemory {
         self.attachment_version
             .store(1u32.to_le(), Ordering::Relaxed);
         self.offer_epoch.store(epoch.to_le(), Ordering::Release);
+    }
+
+    /// Reads the Driver-owned selection field. Zero leaves the image unselected.
+    pub fn selected_image(&self) -> u64 {
+        u64::from_le(self.selected_image.load(Ordering::Acquire))
+    }
+
+    /// Publishes the monitor's acceptance of the Driver's claim before App runs.
+    pub fn accept_attachment(&self, epoch: u64) {
+        self.accepted_epoch.store(epoch.to_le(), Ordering::Release);
     }
 
     pub fn acknowledged_epoch(&self) -> u64 {
