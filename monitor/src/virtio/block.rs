@@ -1,5 +1,7 @@
 mod completion;
 mod dispatch;
+#[path = "block/pci.rs"]
+mod pci;
 mod request_chain;
 #[cfg(test)]
 mod tests;

@@ -67,6 +67,14 @@ impl<'a> BlockMailbox<'a> {
         self.block.interrupt_pending()
     }
 
+    pub fn pci_access(&mut self, offset: u32, width: u8, write: Option<u32>) -> Option<u32> {
+        let result = self.block.pci_access(offset, width, write)?;
+        if self.block.pending_id().is_none() {
+            self.mailbox.cancel();
+        }
+        Some(result)
+    }
+
     pub fn poll(&mut self, ram: &mut [u8], now: u64) -> Result<(), Error> {
         self.poll_with_buffer(ram, now, None)
     }
