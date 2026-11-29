@@ -73,6 +73,28 @@ To start the two Applications on demand, run `nix build .#managed-image` and add
 
 Keep the network options when launching the managed image to enable HTTP after each Create. Run `nix build -L .#checks.x86_64-linux.concurrent-managed-network` to check that the remaining Application still serves after an operator stops its peer.
 
+### Give each Application a disk
+
+Add `sill.block sill.block.ready sill.block.pair sill.block.peer-ro` to the manual three-console QEMU command with `sill.manage`. Keep `sill.net` and the network options to use HTTP alongside the disks. In the Driver shell, prepare two 1 MiB raw images and publish them in the attachment directory.
+
+```sh
+mkdir -m 700 /attachments
+truncate -s 1048576 /first.raw
+truncate -s 1048576 /peer.raw
+printf first | dd of=/first.raw conv=notrunc
+printf peer | dd of=/peer.raw conv=notrunc
+sill-storage --import-attachment 1 /first.raw /attachments first.raw
+sill-storage --import-attachment 2 /peer.raw /attachments peer.raw --read-only
+sill-storage --attach-manifest 1 /attachments &
+sill-storage --peer-mailbox --attach-manifest 2 /attachments &
+sillctl create 1
+sillctl create 2
+```
+
+Each Application waits for the Driver to claim its attachment and for its own Create. Start the attachment services soon after the Driver shell appears because each claim has a boot deadline. If a claim expires, `sillctl status ID` reports failure reason `4`. Each guest sees its own `/dev/vda`, and only the first disk accepts writes. This profile keeps the imported copies in Driver RAM for the QEMU session.
+
+Run `nix build -L .#checks.x86_64-linux.independent-disks-network` to check distinct HTTP responses, independent disks, read-only rejection, and fresh HTTP and direct disk reads after stopping one Application.
+
 ## Start and stop the Application VM
 
 Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.
