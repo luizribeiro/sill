@@ -58,6 +58,8 @@ To run two Application VMs at once, keep the same console launcher and give QEMU
 
 The `application` and `peer` sockets each lead to an independent `application#` shell. Both Applications start at boot with their own RAM. This trusted QEMU profile provides CPU and serial access. Run `nix build -L .#checks.x86_64-linux.concurrent-apps` to verify that one Application can crash while the Driver and the other Application keep responding.
 
+To start the two Applications on demand, run `nix build .#managed-image` and add `sill.manage` to the three-console launch command. In the Driver shell, run `sillctl create 1` or `sillctl create 2`. ID 1 uses the `application` socket and ID 2 uses `peer`. Check each with `sillctl status ID`, and stop it with `sillctl stop ID`. Each slot stays reserved after stop. Run `nix build -L .#checks.x86_64-linux.concurrent-managed` to verify the two-slot lifecycle in QEMU.
+
 ## Start and stop the Application VM
 
 Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.
