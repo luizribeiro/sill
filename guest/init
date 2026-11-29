@@ -12,6 +12,7 @@ block=
 block_pair=
 block_manual=
 block_select=
+block_store=
 serial=
 network_peer=
 set --
@@ -24,6 +25,7 @@ for argument in $cmdline; do
     sill.block.pair=*) block_pair=${argument#*=} ;;
     sill.block.manual=*) block_manual=${argument#*=} ;;
     sill.block.select=*) block_select=${argument#*=} ;;
+    sill.block.store=*) block_store=${argument#*=} ;;
     sill.serial) serial=1 ;;
     sill.net.peer) network_peer=1 ;;
     virtio_mmio.device=*) set -- "$@" "device=${argument#*=}" ;;
@@ -84,6 +86,12 @@ configure_interface() {
 }
 
 ip link set lo up
+if [ "$role" = driver ] && [ "$block_pair" = 1 ] && [ "$block_store" = 1 ]; then
+  # shellcheck source=/dev/null
+  . /storage-functions
+  mount_persistent_store /store
+  mkdir -m 700 -p /store/attachments
+fi
 if [ "$block_manual" = 1 ] && [ "$role" = application ]; then
   timeout 60 sh -c 'until test -b /dev/vda; do sleep 1; done'
 fi

@@ -277,10 +277,6 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let storage_select = boot_options::block_select(arguments, storage_ready && networking);
     let persistent_store = boot_options::has_argument(arguments, b"sill.block.store");
-    assert!(
-        !persistent_store || storage_select,
-        "sill.block.store requires sill.block.select"
-    );
     let linux_smp = boot_options::has_argument(arguments, b"sill.smp.linux");
     assert!(
         !linux_smp || cfg!(feature = "linux-smp-fixture"),
@@ -305,6 +301,10 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.serial requires a firmware guest or preemptive eager guests with a supported storage profile"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
+    assert!(
+        !persistent_store || storage_select || (storage_pair && networking && managed),
+        "sill.block.store requires selected storage or a managed network storage pair"
+    );
     let watchdog_ib700 = boot_options::watchdog_ib700(
         arguments,
         preemption

@@ -59,6 +59,13 @@
           SILL_GUEST_INITRD = "${managedGuest}/initramfs.cpio.gz";
         };
       };
+      pairedStoreGuest = managedGuest.override { persistentStorage = true; };
+      pairedStoreImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${pairedStoreGuest}/bzImage";
+          SILL_GUEST_INITRD = "${pairedStoreGuest}/initramfs.cpio.gz";
+        };
+      };
       managedLaunch = pkgs.writeShellApplication {
         name = "sill-managed-launch";
         runtimeInputs = [ pkgs.python3 ];
@@ -524,6 +531,7 @@
             ${builtins.readFile ./tests/preemption-capsule.S}
           ''
         );
+        paired-storage-image = pairedStoreImage;
         default = bootImage;
         boot-image = bootImage;
         multiboot2-image = multiboot2Image;
