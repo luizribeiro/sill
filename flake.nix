@@ -417,6 +417,7 @@
       );
 
       checks.${system} = {
+        uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
         management-upload =
           pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
