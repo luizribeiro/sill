@@ -46,8 +46,8 @@ def verify_disk(shell, payload, writable, deadline, *, write=False):
     if write:
         command += (
             b"dd if=/dev/zero of=/dev/vda bs=512 count=1 conv=fsync,notrunc status=none && "
-            b"dd if=/dev/vda of=/observed bs=65536 count=16 iflag=direct status=none && "
-            b"sha256sum /observed"
+            b"dd if=/dev/vda of=/observed bs=65536 count=%d iflag=direct status=none && "
+            b"sha256sum /observed" % ((len(payload) + 65535) // 65536)
         )
         digest = hashlib.sha256(bytes(512) + payload[512:]).hexdigest()
         expected = {b"SILL_PROVISIONED_DISK_RO 0", f"{digest}  /observed".encode()}
@@ -97,7 +97,7 @@ def main(launcher):
         source = Path(directory) / "image.raw"
         source.write_bytes(b"short image")
         invalid = subprocess.run([launcher, source], capture_output=True, timeout=10, check=False)
-        if invalid.returncode != 1 or b"regular 1 MiB raw file" not in invalid.stderr:
+        if invalid.returncode != 1 or b"positive multiple of 512 bytes" not in invalid.stderr:
             raise RuntimeError("storage launcher did not reject a short image")
         payload = hashlib.sha256(b"Sill real storage provisioning test").digest() * 32768
         source.write_bytes(payload)

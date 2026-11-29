@@ -138,6 +138,19 @@
             --monitor ${operatorStorageImage}/sill-monitor.bin "$@"
         '';
       };
+      storageReopenCheck =
+        name: arguments:
+        pkgs.runCommand name
+          {
+            nativeBuildInputs = [
+              pkgs.python3
+              pkgs.e2fsprogs
+            ];
+          }
+          ''
+            PYTHONPATH=${./nix} python3 ${./tests}/qemu-storage-reopen.py ${storageLaunch}/bin/sill-storage-launch ${pkgs.lib.escapeShellArgs arguments}
+            touch "$out"
+          '';
       backendStopImage = bootImage.override {
         guestPaths = {
           SILL_GUEST_KERNEL = "${backendStopGuest}/bzImage";
@@ -490,18 +503,8 @@
           PYTHONPATH=${./nix}:${./tests} python3 ${./tests}/storage-client-test.py
           touch "$out"
         '';
-        storage-reopen =
-          pkgs.runCommand "sill-storage-reopen"
-            {
-              nativeBuildInputs = [
-                pkgs.python3
-                pkgs.e2fsprogs
-              ];
-            }
-            ''
-              PYTHONPATH=${./nix} python3 ${./tests}/qemu-storage-reopen.py ${storageLaunch}/bin/sill-storage-launch
-              touch "$out"
-            '';
+        storage-reopen = storageReopenCheck "sill-storage-reopen" [ ];
+        storage-reopen-sized = storageReopenCheck "sill-storage-reopen-sized" [ "2097152" ];
         appliance-selector =
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
