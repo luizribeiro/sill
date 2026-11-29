@@ -37,7 +37,7 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 
 struct BootProfile<'a> {
     roles: &'static [GuestRole],
-    firmware: Option<svm::FirmwareRom>,
+    firmware: Option<(GuestRole, svm::FirmwareRom)>,
     networking: bool,
     storage_mailbox: Option<MailboxLayout>,
     storage_read_only: bool,
@@ -83,13 +83,13 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         // SAFETY: Boot verified the arena and excluded DMA, devices, and other sparse ownership.
         unsafe { svm::demand::shared::Shared::prepare(profile.max_app_pages) }
     });
-    let boot = if let Some(rom) = profile.firmware {
-        let ram = GuestRam::for_role(GuestRole::Single);
+    let entries = load_linux(&profile, tsc_khz, shared.as_ref());
+    let boot = if let Some((role, rom)) = profile.firmware {
+        let ram = GuestRam::for_role(role);
         // SAFETY: Boot selection verified this exclusive eager RAM window before VMRUN.
         unsafe { write_bytes(ram.base as *mut u8, 0, GUEST_SIZE) };
-        svm::GuestBoot::firmware([0; MAX_GUESTS], GuestRole::Single, rom)
+        svm::GuestBoot::firmware(entries, role, rom)
     } else {
-        let entries = load_linux(&profile, tsc_khz, shared.as_ref());
         if profile.managed
             && entries[..profile.roles.len()]
                 .iter()
@@ -137,6 +137,9 @@ fn load_linux(
 ) -> [u64; MAX_GUESTS] {
     let mut entries = [0; MAX_GUESTS];
     for (&role, entry) in profile.roles.iter().zip(&mut entries) {
+        if profile.firmware.is_some_and(|(owner, _)| owner == role) {
+            continue;
+        }
         let loaded = linux::load(
             KERNEL,
             INITRD,
@@ -200,12 +203,29 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     };
     let arguments = &command[..length];
     let roles = boot_options::roles(arguments);
-    let firmware = boot_options::has_argument(arguments, b"sill.firmware").then(|| {
-        assert!(
-            roles == [GuestRole::Single],
-            "firmware requires one CPU-only guest"
-        );
-        svm::FirmwareRom::embedded().expect("firmware ROM unavailable in this monitor image")
+    let standalone_firmware = boot_options::has_argument(arguments, b"sill.firmware");
+    let app_firmware = boot_options::has_argument(arguments, b"sill.app.firmware");
+    assert!(
+        !standalone_firmware || !app_firmware,
+        "sill.firmware and sill.app.firmware are separate profiles"
+    );
+    let firmware = (standalone_firmware || app_firmware).then(|| {
+        let role = if app_firmware {
+            assert!(
+                roles == [GuestRole::Driver, GuestRole::Application],
+                "sill.app.firmware requires one Application alongside the Driver"
+            );
+            GuestRole::Application
+        } else {
+            assert!(
+                roles == [GuestRole::Single],
+                "firmware requires one CPU-only guest"
+            );
+            GuestRole::Single
+        };
+        let rom =
+            svm::FirmwareRom::embedded().expect("firmware ROM unavailable in this monitor image");
+        (role, rom)
     });
     let shared_demand = boot_options::has_argument(arguments, b"sill.demand.shared");
     assert!(
@@ -383,6 +403,20 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.manage.reuse requires one CPU-only Application slot"
     );
     let ivrs = boot_options::has_argument(arguments, b"sill.boot.ivrs");
+    assert!(
+        !app_firmware
+            || (cfg!(feature = "firmware-disk")
+                && storage_select
+                && storage_read_only
+                && guest_serial
+                && preemption
+                && !storage_pair
+                && !smp
+                && !demand
+                && !shared_demand
+                && !managed),
+        "sill.app.firmware requires a selected read-only disk and preemptive serial guests"
+    );
     let ivrs_pci = boot_options::has_argument(arguments, b"sill.boot.ivrs-pci");
     let ivrs_mmio = boot_options::has_argument(arguments, b"sill.boot.ivrs-mmio");
     assert!(

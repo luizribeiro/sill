@@ -9,6 +9,7 @@ build = "build.rs"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [features]
+firmware-disk = ["firmware-vars"]
 firmware-image = []
 firmware-vars = ["firmware-image"]
 linux-smp-fixture = []
