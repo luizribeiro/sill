@@ -780,6 +780,22 @@
               python3 ${./tests}/qemu-firmware-serial.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin
               touch "$out"
             '';
+        firmware-edk2-disk =
+          pkgs.runCommand "sill-firmware-edk2-disk"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+                pkgs.gnutar
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-firmware-disk.py \
+                ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2DiskImage}/sill-monitor.bin \
+                ${firmwareDiskLaunch}/bin/sill-firmware-disk-launch \
+                ${storageService}/bin/sill-storage ${uefiBootDisk}/disk.raw
+              touch "$out"
+            '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
         linux-uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix {
           disk = linuxUefiBootDisk;
