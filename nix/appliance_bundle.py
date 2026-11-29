@@ -6,10 +6,15 @@ import re
 import stat
 
 
+MANAGED = "managed-v1"
+STORAGE = "selected-storage-v1"
+
+
 @dataclass(frozen=True)
 class Bundle:
     root: Path
     release: str
+    profile: str
 
     @classmethod
     def load(cls, root):
@@ -25,7 +30,11 @@ class Bundle:
         if not isinstance(metadata, dict):
             raise ValueError("invalid appliance manifest")
         release = metadata.get("release")
-        if (type(metadata.get("schema")) is not int or metadata["schema"] != 1
+        schema = metadata.get("schema")
+        profile = MANAGED if schema == 1 else metadata.get("profile")
+        if (type(schema) is not int or schema not in (1, 2)
+                or (schema == 1 and "profile" in metadata)
+                or profile not in (MANAGED, STORAGE)
                 or metadata.get("persistentRoot", False) is not None
                 or not isinstance(release, str)
                 or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", release) is None):
@@ -33,7 +42,7 @@ class Bundle:
         for name in ("bzImage", "initramfs.cpio.gz", "sill-monitor.bin"):
             if not (root / name).is_file():
                 raise ValueError(f"appliance artifact is missing: {name}")
-        return cls(root, release)
+        return cls(root, release, profile)
 
     @property
     def image(self):

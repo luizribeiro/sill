@@ -8,6 +8,8 @@ from appliance_state import lock_state, select, selected
 
 
 def update(fd, candidate, previous, probe):
+    if previous is not None and previous.profile != candidate.profile:
+        raise ValueError("cannot replace an appliance release with a different profile")
     print(f"Booting appliance release {candidate.release}", flush=True)
     try:
         probe(candidate)

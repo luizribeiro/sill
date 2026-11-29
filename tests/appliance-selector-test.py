@@ -6,19 +6,22 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from appliance_bundle import Bundle
+from appliance_bundle import Bundle, MANAGED, STORAGE
 from appliance_probe import BootFailure
 from appliance_state import SelectionSyncError, lock_state, select, selected
 from appliance_update import update
 
 
-def fixtures(directory, release):
+def fixtures(directory, release, profile=None):
     root = directory / release
     root.mkdir()
     for name in ("bzImage", "initramfs.cpio.gz", "sill-monitor.bin"):
         (root / name).touch()
     record = root / "manifest.json"
-    record.write_text(json.dumps({"schema": 1, "release": release, "persistentRoot": None}))
+    metadata = {"schema": 1, "release": release, "persistentRoot": None}
+    if profile is not None:
+        metadata.update(schema=2, profile=profile)
+    record.write_text(json.dumps(metadata))
     return Bundle.load(root)
 
 
@@ -103,6 +106,29 @@ class ApplianceSelector(unittest.TestCase):
                 with self.assertRaisesRegex(SelectionSyncError, "release second became visible"):
                     select(fd, self.candidate)
             self.assertEqual(selected(fd), self.candidate)
+
+    def test_legacy_manifest_and_selector_remain_managed_only(self):
+        storage = fixtures(self.root, "disk-v1", STORAGE)
+        self.assertEqual(self.stable.profile, MANAGED)
+        with lock_state(self.state) as fd:
+            record = self.state / "selected.json"
+            record.write_text(json.dumps({"root": str(self.stable.root), "release": self.stable.release}))
+            self.assertEqual(selected(fd), self.stable)
+            record.write_text(json.dumps({"root": str(storage.root), "release": storage.release}))
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                selected(fd)
+
+    def test_profile_changes_reject_without_a_candidate_boot(self):
+        storage = fixtures(self.root, "disk-v1", STORAGE)
+        with lock_state(self.state) as fd:
+            select(fd, storage)
+            with self.assertRaisesRegex(ValueError, "different profile"):
+                update(fd, self.stable, selected(fd), lambda _: self.fail("unexpected probe"))
+            self.assertEqual(selected(fd), storage)
+            metadata = {"schema": 2, "release": storage.release, "persistentRoot": None, "profile": MANAGED}
+            (storage.root / "manifest.json").write_text(json.dumps(metadata))
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                selected(fd)
 
 
 if __name__ == "__main__":

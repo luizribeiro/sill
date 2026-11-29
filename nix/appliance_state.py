@@ -6,7 +6,7 @@ from pathlib import Path
 import stat
 import tempfile
 
-from appliance_bundle import Bundle
+from appliance_bundle import Bundle, MANAGED
 
 
 class SelectionSyncError(OSError):
@@ -62,7 +62,8 @@ def selected(fd):
             or not Path(entry["root"]).is_absolute()):
         raise ValueError("invalid appliance selection record")
     bundle = Bundle.load(entry["root"])
-    if str(bundle.root) != entry["root"] or bundle.release != entry.get("release"):
+    if (str(bundle.root) != entry["root"] or bundle.release != entry.get("release")
+            or bundle.profile != entry.get("profile", MANAGED)):
         raise ValueError("selected appliance identity changed")
     return bundle
 
@@ -95,6 +96,7 @@ def write_record(fd, name, entry, identity):
 
 def select(fd, bundle):
     write_record(
-        fd, "selected.json", {"root": str(bundle.root), "release": bundle.release},
+        fd, "selected.json",
+        {"root": str(bundle.root), "release": bundle.release, "profile": bundle.profile},
         f"appliance release {bundle.release}",
     )
