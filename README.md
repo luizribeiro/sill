@@ -167,6 +167,17 @@ The guests serve HTTP at `127.0.0.1:8080` and `127.0.0.1:8082`. Use the same sto
 
 Run `nix build -L .#checks.x86_64-linux.independent-disks-persistent` to verify both disks and HTTP routes across fresh QEMU boots.
 
+To save the store and both role bindings, use a separate state directory and launch the prepared store with `--save-state`.
+
+```sh
+nix run .#paired-storage-launch -- --save-state ./paired-state "$store"
+nix run .#paired-storage-launch -- --resume-state ./paired-state
+```
+
+Run the second command after stopping the first launch. Both commands attach the two saved IDs before publishing the private consoles. Use the Driver console to run `sillctl create 1` and `sillctl create 2` when you want to start the guests. The saved record tracks the disks and their roles. Each new boot starts with empty guest lifecycle state.
+
+Run `nix build -L .#checks.x86_64-linux.paired-storage-replay` for the saved-state check.
+
 ## Start and stop the Application VM
 
 Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.
