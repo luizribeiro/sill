@@ -3,6 +3,7 @@ mod startup;
 use core::{cell::Cell, fmt::Write};
 
 use crate::{
+    boot_options::block_geometry::DiskGeometry,
     memory::{GuestRam, GuestRole, STORAGE_MAILBOX_SIZE, storage_layout::MailboxLayout},
     serial::Serial,
     virtio::{BlockMailbox, MAILBOX_SIZE, MailboxMemory},
@@ -12,7 +13,6 @@ use super::{Registers, Vmcb, clock::timestamp, guest_ram, legacy::Legacy, mmio};
 
 pub(crate) const MMIO_BASE: u64 = 0xf000_1000;
 pub(crate) const IRQ: u8 = 11;
-const CAPACITY_SECTORS: u64 = 2048;
 const REQUEST_TIMEOUT_MS: u64 = 30_000;
 const STARTUP_TIMEOUT_MS: u64 = 45_000;
 const FIXTURE_IMAGE_ID: u64 = 1;
@@ -36,14 +36,19 @@ impl mmio::Device for BlockMailbox<'_> {
 pub(super) struct Ports([Option<BlockMailbox<'static>>; 2]);
 
 impl Ports {
-    pub(super) fn new(tsc_khz: u64, layout: MailboxLayout, read_only: [bool; 2]) -> Self {
+    pub(super) fn new(
+        tsc_khz: u64,
+        layout: MailboxLayout,
+        read_only: [bool; 2],
+        geometry: [DiskGeometry; 2],
+    ) -> Self {
         let applications = [GuestRole::Application, GuestRole::ApplicationPeer];
         Self(core::array::from_fn(|index| {
             let mailbox = memory(layout, applications[index])?;
             let mut block = if read_only[index] {
-                BlockMailbox::with_read_only(CAPACITY_SECTORS, mailbox, true)
+                BlockMailbox::with_read_only(geometry[index].sectors(), mailbox, true)
             } else {
-                BlockMailbox::new(CAPACITY_SECTORS, mailbox)
+                BlockMailbox::new(geometry[index].sectors(), mailbox)
             };
             block.set_timeout_ticks(tsc_khz * REQUEST_TIMEOUT_MS);
             Some(block)
@@ -70,6 +75,7 @@ pub(super) struct Startup {
     started: u64,
     limit: u64,
     read_only: bool,
+    geometry: DiskGeometry,
     offered: Cell<bool>,
     mailbox: &'static MailboxMemory,
 }
@@ -80,12 +86,14 @@ impl Startup {
         layout: MailboxLayout,
         role: GuestRole,
         read_only: bool,
+        geometry: DiskGeometry,
         select: bool,
     ) -> Option<Self> {
         let startup = Self {
             started: timestamp(),
             limit: tsc_khz * STARTUP_TIMEOUT_MS,
             read_only,
+            geometry,
             offered: Cell::new(false),
             mailbox: memory(layout, role)?,
         };
@@ -101,12 +109,8 @@ impl Startup {
     }
 
     fn offer(&self, image: u64) {
-        self.mailbox.offer_attachment(
-            startup::EPOCH,
-            image,
-            CAPACITY_SECTORS * 512,
-            self.read_only,
-        );
+        self.mailbox
+            .offer_attachment(startup::EPOCH, image, self.geometry.bytes(), self.read_only);
         self.offered.set(true);
     }
 

@@ -8,6 +8,7 @@ use core::{
 };
 
 use crate::{
+    boot_options::block_geometry::DiskGeometry,
     linux,
     memory::{GuestRam, GuestRole, MAX_GUESTS, storage_layout::MailboxLayout},
     serial::{ConsolePort, Serial},
@@ -87,6 +88,7 @@ pub fn run(
     networking: bool,
     storage_mailbox: Option<MailboxLayout>,
     storage_read_only: [bool; 2],
+    storage_geometry: [DiskGeometry; 2],
     driver_pata: bool,
     preemption: bool,
     demand_application: bool,
@@ -124,6 +126,7 @@ pub fn run(
             tsc_khz.expect("storage requires a TSC rate"),
             layout,
             storage_read_only,
+            storage_geometry,
         )
     });
     let pata = driver_pata.then(|| pata::Pata::initialize(preemption));
@@ -204,11 +207,13 @@ pub fn run(
     }
     let mut startup = [GuestRole::Application, GuestRole::ApplicationPeer].map(|role| {
         let layout = storage_mailbox.filter(|_| storage_ready)?;
+        let slot = role.slot() - GuestRole::Application.slot();
         storage::Startup::new(
             tsc_khz.expect("storage startup requires a TSC rate"),
             layout,
             role,
-            storage_read_only[role.slot() - GuestRole::Application.slot()],
+            storage_read_only[slot],
+            storage_geometry[slot],
             storage_select,
         )
     });

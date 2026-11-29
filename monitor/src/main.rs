@@ -11,6 +11,7 @@ mod serial;
 mod svm;
 mod virtio;
 
+use boot_options::block_geometry::{DiskGeometry, block_geometry};
 use core::{
     arch::{asm, global_asm},
     fmt::Write,
@@ -30,6 +31,7 @@ struct BootProfile<'a> {
     storage_mailbox: Option<MailboxLayout>,
     storage_read_only: bool,
     peer_storage_read_only: bool,
+    storage_geometry: [DiskGeometry; 2],
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
     demand: bool,
@@ -111,6 +113,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.networking,
         profile.storage_mailbox,
         [profile.storage_read_only, profile.peer_storage_read_only],
+        profile.storage_geometry,
         profile.disk_smoke.is_some() || profile.persistent_store,
         profile.preemption,
         profile.demand,
@@ -223,6 +226,11 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.smp requires eager CPU-only dual guests"
     );
     let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
+    let custom_geometry = block_geometry(
+        arguments,
+        storage_ready && !storage_select && guest_serial && storage_pair,
+        storage_pair,
+    );
     assert!(
         !guest_serial
             || (preemption && !demand && (!storage_mailbox || storage_select || storage_pair)),
@@ -309,6 +317,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         }),
         storage_read_only,
         peer_storage_read_only: storage_read_only || peer_storage_read_only,
+        storage_geometry: custom_geometry.unwrap_or([DiskGeometry::DEFAULT; 2]),
         disk_smoke,
         preemption,
         demand,
