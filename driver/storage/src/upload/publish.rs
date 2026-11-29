@@ -1,0 +1,41 @@
+use std::{
+    fs::File,
+    io::{ErrorKind, Read},
+    num::NonZeroU64,
+};
+
+use crate::{AttachmentManifest, AttachmentPublication, IMAGE_SIZE, import_attachment};
+
+use super::protocol::Status;
+
+pub(super) fn attachment(
+    directory: &File,
+    source: &File,
+    read_only: bool,
+    entropy: &mut impl Read,
+) -> (Status, u64) {
+    for _ in 0..4 {
+        let mut bytes = [0; 8];
+        if entropy.read_exact(&mut bytes).is_err() {
+            break;
+        }
+        let Some(id) = NonZeroU64::new(u64::from_be_bytes(bytes)) else {
+            continue;
+        };
+        let manifest = AttachmentManifest {
+            id,
+            basename: "disk.raw".into(),
+            length: IMAGE_SIZE,
+            read_only,
+        };
+        match import_attachment(directory, source, &manifest, IMAGE_SIZE) {
+            Ok(AttachmentPublication::Synced) => return (Status::Published, id.get()),
+            Ok(AttachmentPublication::VisibleButParentSyncFailed(_)) => {
+                return (Status::VisibleButSyncFailed, id.get());
+            }
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+            Err(_) => break,
+        }
+    }
+    (Status::Unavailable, 0)
+}

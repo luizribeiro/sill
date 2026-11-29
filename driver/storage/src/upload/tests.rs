@@ -1,13 +1,14 @@
 use std::{
     fs::{self, OpenOptions},
     io::Cursor,
+    num::NonZeroU64,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::PathBuf,
 };
 
-use crate::IMAGE_SIZE;
+use crate::{IMAGE_SIZE, open_attachment};
 
-use super::{auth, protocol::{self, Status}, receive};
+use super::{auth, protocol::{self, Status}, publish, receive};
 
 const TOKEN: [u8; 32] = [0x71; 32];
 
@@ -54,6 +55,31 @@ fn receives_one_exact_image_through_eof() {
     content.push(0);
     assert_eq!(receive::image(&mut Cursor::new(&content)).unwrap_err(), Status::Invalid);
     assert_eq!(receive::image(&mut Cursor::new([0])).unwrap_err(), Status::Invalid);
+}
+
+#[test]
+fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
+    let (scratch, directory) = Directory::new("published");
+    fs::create_dir(scratch.0.join("attachment-7")).unwrap();
+    let body = vec![0x9c; IMAGE_SIZE as usize];
+    let image = receive::image(&mut Cursor::new(body)).unwrap();
+    let entropy: Vec<_> = [0u64, 7, 8]
+        .into_iter()
+        .flat_map(u64::to_be_bytes)
+        .collect();
+    assert_eq!(
+        publish::attachment(&directory, &image, true, &mut Cursor::new(entropy)),
+        (Status::Published, 8)
+    );
+    let mut volume = open_attachment(&directory, NonZeroU64::new(8).unwrap(), IMAGE_SIZE).unwrap();
+    let mut bytes = vec![0; IMAGE_SIZE as usize];
+    volume.read(0, &mut bytes).unwrap();
+    assert_eq!(bytes, vec![0x9c; IMAGE_SIZE as usize]);
+    assert_eq!(
+        volume.write(0, &[0]).unwrap_err().kind(),
+        std::io::ErrorKind::PermissionDenied
+    );
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 2);
 }
 
 #[test]
