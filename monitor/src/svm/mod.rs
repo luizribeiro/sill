@@ -351,6 +351,9 @@ pub fn run(
                     {
                         role_legacy.pic.raise(pata::DRIVER_IRQ);
                     }
+                    if let Some(apic) = &mut firmware_apic {
+                        apic.poll(vmcb);
+                    }
                     role_legacy.poll(vmcb);
                     let guest = if second_app {
                         &mut *addr_of_mut!(replacement::XSTATE)

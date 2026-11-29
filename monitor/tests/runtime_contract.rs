@@ -9,6 +9,8 @@ mod revocation;
 
 #[path = "../src/svm/firmware_apic/base.rs"]
 mod firmware_apic_base;
+#[path = "../src/svm/firmware_apic/cpuid.rs"]
+mod firmware_cpuid;
 #[path = "../src/svm/io.rs"]
 mod io;
 #[path = "../src/svm/lifecycle/mod.rs"]
