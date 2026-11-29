@@ -10,7 +10,7 @@ fn selector_resets_the_fifo_and_only_fixed_items_supply_bytes() {
         1 => [1, 0, 0, 0, 0, 0],
         _ => [0; 6],
     };
-    let mut device = FwCfg::default();
+    let mut device = FwCfg::test_device();
     assert_eq!(device.read_byte(), 0x51);
     assert_eq!(device.access(0x510, 2, Some(selector)), Some(0));
     for byte in expected {
@@ -30,7 +30,7 @@ fn unsupported_accesses_preserve_the_fifo() {
         (port, width, output),
         (0x510, 2, Some(_)) | (0x511, 1, _)
     ));
-    let mut device = FwCfg::default();
+    let mut device = FwCfg::test_device();
     assert_eq!(device.read_byte(), 0x51);
     assert_eq!(device.access(port, width, output), None);
     assert_eq!(device.read_byte(), 0x45);
@@ -44,7 +44,7 @@ fn rep_advances_only_for_successful_stores() {
     let backwards: bool = kani::any();
     let reject_by_bounds: bool = kani::any();
     let first = if backwards { 3u64 } else { 0 };
-    let mut device = FwCfg::default();
+    let mut device = FwCfg::test_device();
     let mut ram = [0x55; 4];
     let mut rep = RepInput {
         address: first,

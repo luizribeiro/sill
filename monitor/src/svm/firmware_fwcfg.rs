@@ -18,6 +18,11 @@ pub(super) struct FwCfg {
 }
 
 impl FwCfg {
+    #[cfg(any(test, kani))]
+    fn test_device() -> Self {
+        Self::default()
+    }
+
     pub(super) fn access(&mut self, port: u16, width: u8, output: Option<u32>) -> Option<u32> {
         match (port, width, output) {
             (SELECTOR, 2, Some(selector)) => {
@@ -48,7 +53,7 @@ impl FwCfg {
 #[cfg(test)]
 #[test]
 fn selects_and_reads_pio_items_in_order() {
-    let mut device = FwCfg::default();
+    let mut device = FwCfg::test_device();
     assert_eq!(device.access(DATA, 1, None), Some(u32::from(b'Q')));
     assert_eq!(device.access(DATA, 1, Some(0xff)), Some(0));
     assert_eq!(device.access(DATA, 2, None), None);

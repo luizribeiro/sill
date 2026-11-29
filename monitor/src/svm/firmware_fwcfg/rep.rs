@@ -34,7 +34,7 @@ mod tests {
     #[test]
     fn stops_before_consuming_a_byte_for_an_invalid_destination() {
         for rejected in [None, Some(4)] {
-            let mut device = FwCfg::default();
+            let mut device = FwCfg::test_device();
             let mut rep = RepInput {
                 address: 0,
                 remaining: 4,
@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn bounds_each_exit_and_can_resume_at_the_next_byte() {
-        let mut device = FwCfg::default();
+        let mut device = FwCfg::test_device();
         let mut rep = RepInput {
             address: 32,
             remaining: 33,
