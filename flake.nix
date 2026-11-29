@@ -298,6 +298,7 @@
         fileset = pkgs.lib.fileset.unions [
           ./monitor/proofs/boot_ram.rs
           ./monitor/src/boot_options.rs
+          ./monitor/src/boot_options/block_geometry.rs
           ./monitor/src/boot_options/demand_budget.rs
           ./monitor/src/boot_ram.rs
           monitorMemorySources
@@ -481,6 +482,7 @@
         storage-admission-proof = rustProof "sill-storage-admission-proof" "storage_admission";
         smp-interrupt-proof = rustProof "sill-smp-interrupt-proof" "smp_interrupts";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
+        block-geometry-proof = rustProof "sill-block-geometry-proof" "block_geometry";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         storage-layout-proof = rustProof "sill-storage-layout-proof" "storage_layout";
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";

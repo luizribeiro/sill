@@ -1,3 +1,5 @@
+#[path = "boot_options/block_geometry.rs"]
+pub(crate) mod block_geometry;
 #[path = "boot_options/demand_budget.rs"]
 pub(crate) mod demand_budget;
 
