@@ -76,6 +76,16 @@
             --monitor ${managedImage}/sill-monitor.bin "$@"
         '';
       };
+      pairedStorageLaunch = pkgs.writeShellApplication {
+        name = "sill-paired-storage-launch";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          export PYTHONPATH=${./tests}
+          exec python3 ${./nix}/paired_storage_launch.py \
+            --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            --monitor ${pairedStoreImage}/sill-monitor.bin "$@"
+        '';
+      };
       makeBundle =
         release: profile: bundleGuest:
         let
@@ -532,6 +542,7 @@
           ''
         );
         paired-storage-image = pairedStoreImage;
+        paired-storage-launch = pairedStorageLaunch;
         default = bootImage;
         boot-image = bootImage;
         multiboot2-image = multiboot2Image;
@@ -587,6 +598,10 @@
         managed-launch = {
           type = "app";
           program = "${managedLaunch}/bin/sill-managed-launch";
+        };
+        paired-storage-launch = {
+          type = "app";
+          program = "${pairedStorageLaunch}/bin/sill-paired-storage-launch";
         };
       };
 

@@ -48,8 +48,12 @@ class Monitor:
 
 
 def launch(qemu, image):
+    return relay_guest(guest(qemu, image, ROLES, PROFILE, memory="1G"))
+
+
+def relay_guest(boot):
     with TemporaryDirectory(prefix="sill-managed-") as directory, ExitStack() as stack:
-        process, paths, qmp = stack.enter_context(guest(qemu, image, ROLES, PROFILE, memory="1G"))
+        process, paths, qmp = stack.enter_context(boot)
         selector = stack.enter_context(selectors.DefaultSelector())
         deadline = time.monotonic() + 30
         consoles = {}
