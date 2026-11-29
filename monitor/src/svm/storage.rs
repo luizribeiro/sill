@@ -75,19 +75,29 @@ pub(super) struct Startup {
 }
 
 impl Startup {
-    pub(super) fn new(tsc_khz: u64, read_only: bool, select: bool) -> Self {
+    pub(super) fn new(
+        tsc_khz: u64,
+        layout: MailboxLayout,
+        role: GuestRole,
+        read_only: bool,
+        select: bool,
+    ) -> Option<Self> {
         let startup = Self {
             started: timestamp(),
             limit: tsc_khz * STARTUP_TIMEOUT_MS,
             read_only,
             offered: Cell::new(false),
-            mailbox: memory(MailboxLayout::Single, GuestRole::Application)
-                .expect("primary mailbox"),
+            mailbox: memory(layout, role)?,
         };
         if !select {
-            startup.offer(FIXTURE_IMAGE_ID);
+            let id = if role == GuestRole::ApplicationPeer {
+                2
+            } else {
+                FIXTURE_IMAGE_ID
+            };
+            startup.offer(id);
         }
-        startup
+        Some(startup)
     }
 
     fn offer(&self, image: u64) {

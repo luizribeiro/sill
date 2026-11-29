@@ -197,16 +197,16 @@ pub fn run(
     if demand_application {
         demand::report();
     }
-    let mut startup = [
-        storage_ready.then(|| {
-            storage::Startup::new(
-                tsc_khz.expect("storage startup requires a TSC rate"),
-                storage_read_only,
-                storage_select,
-            )
-        }),
-        None,
-    ];
+    let mut startup = [GuestRole::Application, GuestRole::ApplicationPeer].map(|role| {
+        let layout = (storage_mailbox && storage_ready).then_some(MailboxLayout::Single)?;
+        storage::Startup::new(
+            tsc_khz.expect("storage startup requires a TSC rate"),
+            layout,
+            role,
+            storage_read_only,
+            storage_select,
+        )
+    });
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; MAX_GUESTS];
     let mut revocation = demand::revocation::Revocation::Dormant;
