@@ -598,14 +598,28 @@ pub fn run(
                 if let Some((pci, timer)) = &mut firmware_pci
                     && vmcb.exit_code() == 0x7b
                     && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
-                    && let Some(value) = pci
-                        .access(io.port, io.width, (!io.input).then(|| vmcb.rax() as u32))
-                        .or_else(|| {
+                {
+                    let write = (!io.input).then(|| vmcb.rax() as u32);
+                    let value = if let Some(offset) =
+                        pci.block_configuration_offset(io.port, io.width)
+                        && let Some(disk) = storage.as_mut().and_then(|ports| ports.by_role(role))
+                    {
+                        disk.pci_access(offset, io.width, write)
+                    } else {
+                        pci.access(io.port, io.width, write).or_else(|| {
                             (io.input && io.width == 4 && pci.pm_timer_port() == Some(io.port))
                                 .then(|| timer.read(clock::timestamp()))
                         })
+                    };
+                    if let Some(value) = value {
+                        vmcb.finish_io(io, value);
+                        continue;
+                    }
+                }
+                if let Some((pci, _)) = &firmware_pci
+                    && let Some(disk) = storage.as_mut().and_then(|ports| ports.by_role(role))
+                    && firmware_block::mmio(owner, rom, pci, disk, vmcb, role_regs).is_some()
                 {
-                    vmcb.finish_io(io, value);
                     continue;
                 }
                 #[cfg(feature = "firmware-vars")]
