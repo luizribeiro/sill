@@ -32,23 +32,38 @@ pub(crate) enum Error {
     Address,
 }
 
-/// Corroborate one firmware descriptor against the snapshot of its PCI function.
+/// Corroborate one firmware descriptor against a captured PCI function.
+#[cfg(any(test, kani))]
 pub(crate) fn corroborate(
     unit: &Ivhd<'_>,
     function: Function,
     config: &[u8; CONFIG_BYTES],
 ) -> Result<Capability, Error> {
+    corroborate_with(unit, function, |offset| {
+        let start = usize::from(offset);
+        let bytes = config.get(start..start + 4)?;
+        Some(u32::from_le_bytes(bytes.try_into().unwrap()))
+    })
+}
+
+pub(crate) fn corroborate_with(
+    unit: &Ivhd<'_>,
+    function: Function,
+    mut read: impl FnMut(u8) -> Option<u32>,
+) -> Result<Capability, Error> {
     if (function.segment, function.requester) != (unit.segment, unit.requester) {
         return Err(Error::Identity);
     }
-    if config[..2] == [0xff, 0xff] {
+    if read(0).ok_or(Error::Chain)? as u16 == u16::MAX {
         return Err(Error::MissingFunction);
     }
-    if config[0x06] & (1 << 4) == 0 || config[0x0e] & 0x7f > 1 {
+    let status = read(0x04).ok_or(Error::Chain)? >> 16;
+    let header_type = (read(0x0c).ok_or(Error::Chain)? >> 16) & 0x7f;
+    if status & (1 << 4) == 0 || header_type > 1 {
         return Err(Error::Chain);
     }
 
-    let raw_address = find_aperture(config, unit.capability_offset)?;
+    let raw_address = find_aperture(&mut read, unit.capability_offset)?;
     let mmio_base = raw_address & APERTURE_MASK;
     if mmio_base == 0 || mmio_base != unit.mmio_base {
         return Err(Error::Address);
@@ -61,8 +76,8 @@ pub(crate) fn corroborate(
     })
 }
 
-fn find_aperture(config: &[u8; CONFIG_BYTES], target: u16) -> Result<u64, Error> {
-    let mut offset = config[0x34];
+fn find_aperture(read: &mut impl FnMut(u8) -> Option<u32>, target: u16) -> Result<u64, Error> {
+    let mut offset = read(0x34).ok_or(Error::Chain)? as u8;
     let mut seen = 0u64;
     let mut bodies = 0u64;
     let mut matched = None;
@@ -76,21 +91,24 @@ fn find_aperture(config: &[u8; CONFIG_BYTES], target: u16) -> Result<u64, Error>
         }
         seen |= slot;
 
-        let header = &config[usize::from(offset)..];
-        if header[0] == SECURE_DEVICE && header[2] & 7 == AMDVI_CAP_TYPE {
+        let [id, next, info, features] = read(offset).ok_or(Error::Chain)?.to_le_bytes();
+        if id == SECURE_DEVICE && info & 7 == AMDVI_CAP_TYPE {
             // Range and Misc0 follow the aperture. CapExt adds Misc1.
-            let dwords = 5 + usize::from(header[3] & 0x10 != 0);
-            let capability = header.get(..4 * dwords).ok_or(Error::Chain)?;
+            let dwords = 5 + usize::from(features & 0x10 != 0);
             let body_slots = slot * ((1 << dwords) - 2);
-            if seen & body_slots != 0 {
+            if usize::from(offset) + 4 * dwords > CONFIG_BYTES || seen & body_slots != 0 {
                 return Err(Error::Chain);
             }
             bodies |= body_slots;
             if u16::from(offset) == target {
-                matched = Some(u64::from_le_bytes(capability[4..12].try_into().unwrap()));
+                matched = Some(offset);
             }
         }
-        offset = header[1];
+        offset = next;
     }
-    matched.ok_or(Error::Capability)
+
+    let offset = matched.ok_or(Error::Capability)?;
+    let low = read(offset + 4).ok_or(Error::Chain)?;
+    let high = read(offset + 8).ok_or(Error::Chain)?;
+    Ok((u64::from(high) << 32) | u64::from(low))
 }
