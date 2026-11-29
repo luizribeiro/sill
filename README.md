@@ -160,17 +160,21 @@ Run `nix build .#checks.x86_64-linux.storage-persistence` to repeat the test wit
 
 The opt-in `sill.block.ready` profile holds the Application until the Driver claims the configured RAM-backed attachment. It requires `sill.dual sill.block sill.preempt`. Run `nix build .#checks.x86_64-linux.storage-readiness .#checks.x86_64-linux.storage-readiness-expiry` to check delayed startup, I/O failure after the backend stops, and startup expiry for a mismatched attachment.
 
-The Driver can also import a local raw image with `sill-storage --import SOURCE DIRECTORY BASENAME`. The current block profile accepts an exact 1 MiB file that stays unchanged during import. The destination directory must be owned by the Driver user with group and other writes disabled. Import publishes the complete file atomically and preserves existing destination entries.
+The Driver can also import a local raw image with `sill-storage --import SOURCE DIRECTORY BASENAME`. This command accepts an exact 1 MiB file that stays unchanged during import. The destination directory must be owned by the Driver user with group and other writes disabled. Import publishes the complete file atomically and preserves existing destination entries.
 
 Use `sill-storage --import-attachment 1 SOURCE DIRECTORY disk.raw` to publish an image and its attachment metadata together. Add `--read-only` to create a read-only attachment. Start the Driver service with `sill-storage --attach-manifest 1 DIRECTORY`. The `sill.block.ready` profile offers attachment ID `1`, and the Driver checks its size and access mode against that offer before serving requests. Import syncs the image and metadata before publication, then syncs the destination directory.
 
 The Linux Driver can accept an attachment over a trusted local management link with `sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE`. Provision a private 32-byte bearer token in the Driver outside the Nix store. The listener accepts a loopback bind address or the pinned QEMU Driver address. Its caller owns the attachment directory and supplies a fixed 1 MiB raw image.
 
-Each TCP connection sends `SILLUP01`, the 32 token bytes, a mode byte (`0` for writable or `1` for read-only), and a big-endian 32-bit image length. Send the image bytes and close the write side. The server replies with one status byte and a big-endian 64-bit attachment ID. Status `0` means publication succeeded. Statuses `1`, `2`, and `3` report an invalid request, failed authentication, or unavailable storage with an ID of zero. Status `4` returns the ID that became visible and leaves its durability uncertain after a directory-sync failure.
+For a 1 MiB upload, send `SILLUP01`, the 32 token bytes, a mode byte (`0` for writable or `1` for read-only), and a big-endian 32-bit image length. Send the image bytes and close the write side. The server replies with one status byte and a big-endian 64-bit attachment ID. Status `0` means publication succeeded. Statuses `1`, `2`, and `3` report an invalid request, failed authentication, or unavailable storage with an ID of zero. Status `4` returns the ID that became visible and leaves its durability uncertain after a directory-sync failure.
+
+`SILLUP02` carries a big-endian 64-bit length after the mode byte and uses the same token, payload framing, and reply. The listener accepts the exact configured capacity and streams the payload into private staging on the Driver's backing filesystem before publishing the attachment.
 
 Run `nix build -L .#checks.x86_64-linux.management-upload` to verify the host-loopback forwarding, invalid-request rejection, and the Driver’s saved bytes and access mode alongside the existing Application HTTP service.
 
 To attach an uploaded image, boot with `sill.dual sill.net sill.preempt sill.block sill.block.ready sill.block.select` and configure the Driver init to run `sill-storage --upload-select-server ADDRESS DIRECTORY TOKEN_FILE`. For a read-only disk, use `sill.block.ro` with the Driver's `--read-only` option and upload with mode `1`. Keep the same private token and operator-owned attachment directory as for upload.
+
+For another capacity, include `sill.serial sill.block.bytes=N` in the monitor command line and pass `--bytes N` to the selecting Driver service. The packaged launcher configures this from the input file's length and uses `SILLUP02` for sizes other than 1 MiB.
 
 After upload, open a new connection and send `SILLSEL1`, the same 32-byte token, and the returned big-endian 64-bit ID. Close the write side. The reply uses the upload reply format. Status `0` echoes the accepted ID after the monitor authorizes Application startup. Status `3` with ID zero reports an unavailable image or selection. The 45-second startup deadline is measured by the monitor from guest startup. One image can be selected per boot. The Driver keeps serving the accepted disk and rejects later selections, including a repeated ID.
 
@@ -178,7 +182,7 @@ Run `nix build -L .#checks.x86_64-linux.management-attach` to verify upload, sel
 
 ### Use your own image in QEMU
 
-Pass a regular 1 MiB raw image to the launcher.
+Pass a regular raw image whose length is a positive multiple of 512 bytes.
 
 ```sh
 nix run .#storage-launch -- ./data.raw
@@ -211,7 +215,9 @@ The launcher prints the attachment ID. Stop QEMU, then start it again with the s
 nix run .#storage-launch -- --driver-store "$store" --writable --attachment-id ID
 ```
 
-Run `nix build -L .#checks.x86_64-linux.storage-reopen` to verify that a fresh QEMU instance reopens the same ID and reads a flushed guest write after the upload source is removed. The store uses the pinned QEMU PIO ATA path. Physical power-loss recovery remains open.
+For disks larger or smaller than 1 MiB, supply the original length on reopen with `--disk-bytes N`.
+
+Run `nix build -L .#checks.x86_64-linux.storage-reopen .#checks.x86_64-linux.storage-reopen-sized` to verify that a fresh QEMU instance reopens the same ID and reads a flushed guest write after the upload source is removed. The store uses the pinned QEMU PIO ATA path. Physical power-loss recovery remains open.
 
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
