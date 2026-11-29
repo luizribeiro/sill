@@ -25,12 +25,33 @@ enum Mode {
 pub(super) struct Flash<'a> {
     array: &'a mut [u8],
     last_sector: u16,
+    state: State,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct State {
     mode: Mode,
     status: u8,
 }
 
+impl State {
+    pub(super) fn array_visible(self) -> bool {
+        self.mode == Mode::Array
+    }
+}
+
 impl<'a> Flash<'a> {
     pub(super) fn new(array: &'a mut [u8]) -> Option<Self> {
+        Self::resume(
+            array,
+            State {
+                mode: Mode::Array,
+                status: READY,
+            },
+        )
+    }
+
+    pub(super) fn resume(array: &'a mut [u8], state: State) -> Option<Self> {
         let sectors = (array.len() / SECTOR_BYTES).checked_sub(1)?;
         if !array.len().is_multiple_of(SECTOR_BYTES) {
             return None;
@@ -38,37 +59,41 @@ impl<'a> Flash<'a> {
         Some(Self {
             array,
             last_sector: u16::try_from(sectors).ok()?,
-            mode: Mode::Array,
-            status: READY,
+            state,
         })
     }
 
-    pub(super) fn array_visible(&self) -> bool {
-        self.mode == Mode::Array
+    pub(super) fn into_state(self) -> State {
+        self.state
+    }
+
+    #[cfg(test)]
+    fn array_visible(&self) -> bool {
+        self.state.array_visible()
     }
 
     pub(super) fn read(&self, offset: usize) -> Option<u8> {
         let array = *self.array.get(offset)?;
-        Some(match self.mode {
+        Some(match self.state.mode {
             Mode::Array => array,
             Mode::Query => self.query(offset),
-            Mode::Status | Mode::Program(_) | Mode::Erase(_) => self.status,
+            Mode::Status | Mode::Program(_) | Mode::Erase(_) => self.state.status,
         })
     }
 
     pub(super) fn write(&mut self, offset: usize, value: u8) -> Option<()> {
         let old = *self.array.get(offset)?;
-        self.mode = match self.mode {
+        self.state.mode = match self.state.mode {
             Mode::Program(address) => {
                 if address == offset {
                     self.array[offset] = old & value;
                     if self.array[offset] != value {
-                        self.status |= PROGRAM_ERROR;
+                        self.state.status |= PROGRAM_ERROR;
                     }
                 } else {
-                    self.status |= PROGRAM_ERROR;
+                    self.state.status |= PROGRAM_ERROR;
                 }
-                self.status |= READY;
+                self.state.status |= READY;
                 Mode::Status
             }
             Mode::Erase(_) if value == 0xff => Mode::Array,
@@ -77,15 +102,15 @@ impl<'a> Flash<'a> {
                 if value == 0xd0 && span.start == sector {
                     self.array[span].fill(0xff);
                 } else {
-                    self.status |= ERASE_ERROR;
+                    self.state.status |= ERASE_ERROR;
                 }
-                self.status |= READY;
+                self.state.status |= READY;
                 Mode::Status
             }
             _ => match value {
                 0xff => Mode::Array,
                 0x50 => {
-                    self.status = 0;
+                    self.state.status = 0;
                     Mode::Array
                 }
                 0x70 => Mode::Status,
