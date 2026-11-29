@@ -1,3 +1,5 @@
+mod rename;
+
 use std::{
     ffi::{OsStr, OsString},
     fs::File,
