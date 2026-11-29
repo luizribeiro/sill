@@ -250,6 +250,8 @@ Run `nix build .#backend-stop-smoke` to stop the storage service inside the driv
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. The legacy `storage-persistence` check uses nonpreemptive outer PIC routing. The selected Driver store polls PATA alongside the quantum timer.
 
+Add `sill.sched.stats` to a preemptive QEMU TCG boot to see aggregate scheduler measurements on the monitor serial console. Each `SILL_SCHED_STATS` line covers at least one calibrated TSC second and ends just before a new Driver entry. `max_driver_gap_ticks` includes time spent on other guests and monitor work between Driver turns. The per-role `*_entry_ticks` fields bracket the guest-entry assembly call, and `*_entries` counts those calls. A slot with no entries reports zero. Use `tsc_khz` to convert ticks to milliseconds. Reporting time falls between windows. A stopped Driver leaves no further complete window to report.
+
 Add `sill.watchdog=ib700` to the monitor command line of a QEMU TCG launch with `sill.dual sill.preempt` and eager CPU-only guests. Supply the emulated device with `-device ib700 -action watchdog=reset` and omit QEMU's `-no-reboot` if the virtual PC should reboot on expiry. The monitor feeds the two-second virtual-time watchdog after scheduler progress, including interrupt-driven idle after all guests stop.
 
 Run `nix build -L .#checks.x86_64-linux.watchdog-monitor .#checks.x86_64-linux.watchdog-feed-proof` to check real device writes and the feed schedule.
