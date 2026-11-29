@@ -7,7 +7,7 @@ pub(super) const OFFSET: usize = 0x20;
 
 #[repr(C)]
 pub(super) struct Readiness {
-    pub(super) epoch: AtomicU64,
+    epoch: AtomicU64,
     image: AtomicU64,
     capacity: AtomicU64,
     flags: AtomicU32,

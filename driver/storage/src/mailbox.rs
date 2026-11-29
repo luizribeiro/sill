@@ -20,7 +20,6 @@ const RESPONSE: u32 = 2;
 pub struct Mailbox {
     base: NonNull<u8>,
     bounce: Box<[u8]>,
-    can_poll: bool,
 }
 
 /// A service session holding the exact volume accepted by the mailbox claim.
@@ -49,18 +48,18 @@ impl Mailbox {
         if len < DATA || !base.cast::<Readiness>().is_aligned() {
             return None;
         }
-        // SAFETY: The control bytes include the aligned readiness record.
-        let readiness = unsafe { base.add(readiness::OFFSET).cast::<Readiness>().as_ref() };
         Some(Self {
             base,
             bounce: vec![0; (len - DATA).min(MAX_PAYLOAD)].into_boxed_slice(),
-            can_poll: readiness.epoch.load(Ordering::Acquire) == 0,
         })
     }
 
-    /// Claims a fixed attachment after the caller acquires the service lock.
-    /// Use this same volume for the life of the endpoint.
-    pub fn claim_attachment(&mut self, image: Option<u64>, volume: &Volume) -> std::io::Result<()> {
+    /// Claims and takes ownership of the exact volume used for all later requests.
+    pub fn bind_attachment(
+        self,
+        image: Option<u64>,
+        volume: Volume,
+    ) -> std::io::Result<MailboxSession> {
         // SAFETY: The live mapping contains the aligned readiness record.
         let readiness = unsafe {
             self.base
@@ -69,27 +68,13 @@ impl Mailbox {
                 .as_ref()
         };
         readiness.claim(image, volume.capacity(), !volume.writable)?;
-        self.can_poll = true;
-        Ok(())
-    }
-
-    /// Claims and takes ownership of the exact volume used for all later requests.
-    pub fn bind_attachment(
-        mut self,
-        image: Option<u64>,
-        volume: Volume,
-    ) -> std::io::Result<MailboxSession> {
-        self.claim_attachment(image, &volume)?;
         Ok(MailboxSession {
             mailbox: self,
             volume,
         })
     }
 
-    pub fn poll(&mut self, volume: &mut Volume) -> bool {
-        if !self.can_poll {
-            return false;
-        }
+    fn poll(&mut self, volume: &mut Volume) -> bool {
         let base = self.base.as_ptr();
         // SAFETY: The mapping contract reserves an aligned atomic state word.
         let state = unsafe { AtomicU32::from_ptr(base.cast()) };

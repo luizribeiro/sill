@@ -29,10 +29,3 @@ pub(crate) unsafe fn connect_with_backing(
     let driver = unsafe { Mailbox::from_mapping(base, mapping_len) }.unwrap();
     (driver, volume, backing)
 }
-
-/// The mapping must remain live for the driver endpoint.
-pub(crate) unsafe fn connect(base: NonNull<u8>, mapping_len: usize) -> (Mailbox, Volume) {
-    // SAFETY: The caller provides the same mapping ownership as connect_with_backing.
-    let (driver, volume, _) = unsafe { connect_with_backing(base, mapping_len) };
-    (driver, volume)
-}
