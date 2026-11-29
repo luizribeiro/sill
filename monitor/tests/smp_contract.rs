@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use core::num::NonZeroU32;
+
 #[path = "../src/svm/io.rs"]
 mod io;
 #[path = "../src/svm/smp.rs"]
@@ -63,7 +65,10 @@ fn sipi_resets_to_real_mode_with_the_application_tables() {
     struct AlignedVmcb(Vmcb);
     let mut storage = AlignedVmcb(Vmcb::zero());
     let ap = &mut storage.0;
-    ap.initialize(0x1000, 0x2000, 0x3000, 0x100000, true, true);
+    let original_asid = NonZeroU32::new(2).unwrap();
+    ap.initialize(0x1000, 0x2000, 0x3000, 0x100000, true, true, original_asid);
+    let bytes = unsafe { std::slice::from_raw_parts(ap.address() as *const u8, 4096) };
+    assert_eq!(bytes[0x58..0x5c], original_asid.get().to_le_bytes());
     ap.set_rax(93);
     ap.inject_irq(42);
     ap.initialize_ap(0x4000, 0x5000, 0x6000, AP_TRAMPOLINE_VECTOR, false);
@@ -71,6 +76,7 @@ fn sipi_resets_to_real_mode_with_the_application_tables() {
     let word = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     assert_eq!(word(0x40), 0x4000);
     assert_eq!(word(0x48), 0x5000);
+    assert_eq!(word(0x58), u64::from(Vmcb::DEFAULT_ASID.get()));
     assert_eq!(word(0xb0), 0x6000);
     assert_eq!(word(0x410), 0xffff_009b_8000);
     assert_eq!(word(0x418), 0x80000);

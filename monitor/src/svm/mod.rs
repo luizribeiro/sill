@@ -145,6 +145,7 @@ pub fn run(
             entry,
             virtual_legacy,
             preemption,
+            Vmcb::DEFAULT_ASID,
         );
         registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
     }

@@ -34,6 +34,7 @@ pub(super) fn prepare(
             entry,
             true,
             preemption,
+            Vmcb::DEFAULT_ASID,
         );
         regs[slot].rsi = linux::BOOT_PARAMS as u64;
     }

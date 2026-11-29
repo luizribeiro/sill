@@ -1,3 +1,5 @@
+use core::num::NonZeroU32;
+
 use crate::linux;
 
 use super::{STATE, Vmcb};
@@ -15,6 +17,8 @@ const INTERCEPT_SVM: u32 = 0x7f;
 const INTERCEPT_RDTSCP: u32 = 1 << 7;
 
 impl Vmcb {
+    pub const DEFAULT_ASID: NonZeroU32 = NonZeroU32::MIN;
+
     pub fn initialize(
         &mut self,
         io: u64,
@@ -23,6 +27,7 @@ impl Vmcb {
         entry: u64,
         virtual_legacy: bool,
         preemption: bool,
+        asid: NonZeroU32,
     ) {
         let cooperative_tsc = virtual_legacy && !preemption;
         self.write(
@@ -43,7 +48,7 @@ impl Vmcb {
         );
         self.write(0x40, io);
         self.write(0x48, msrs);
-        self.write(0x58, 1u32);
+        self.write(0x58, asid.get());
         if virtual_legacy {
             self.write(0x60, 1u32 << 24);
         }
@@ -73,7 +78,7 @@ impl Vmcb {
     /// The caller must verify the trampoline and provide this App's tables.
     pub fn initialize_ap(&mut self, io: u64, msrs: u64, nested: u64, vector: u8, preemption: bool) {
         *self = Self::zero();
-        self.initialize(io, msrs, nested, 0, true, preemption);
+        self.initialize(io, msrs, nested, 0, true, preemption, Self::DEFAULT_ASID);
         let vector = u16::from(vector);
         self.segment(0x10, vector << 8, 0x9b, 0xffff, u64::from(vector) << 12);
         for offset in [0x00, 0x20, 0x30, 0x40, 0x50] {
