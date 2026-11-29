@@ -2,7 +2,7 @@ use std::io::Cursor;
 
 use crate::IMAGE_SIZE;
 
-use super::protocol::{self, Status};
+use super::{protocol::{self, Status}, receive};
 
 const TOKEN: [u8; 32] = [0x71; 32];
 
@@ -22,4 +22,14 @@ fn rejects_bad_upload_metadata() {
     assert_eq!(read(TOKEN, 1, 0), Err(Status::Invalid));
     assert_eq!(read(TOKEN, 2, IMAGE_SIZE as u32), Err(Status::Invalid));
     assert_eq!(protocol::reply(Status::Published, 1), [0, 0, 0, 0, 0, 0, 0, 0, 1]);
+}
+
+#[test]
+fn receives_one_exact_image_through_eof() {
+    let mut content = vec![0x71; IMAGE_SIZE as usize];
+    let file = receive::image(&mut Cursor::new(&content)).unwrap();
+    assert_eq!(file.metadata().unwrap().len(), IMAGE_SIZE);
+    content.push(0);
+    assert_eq!(receive::image(&mut Cursor::new(&content)).unwrap_err(), Status::Invalid);
+    assert_eq!(receive::image(&mut Cursor::new([0])).unwrap_err(), Status::Invalid);
 }
