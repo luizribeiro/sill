@@ -52,11 +52,15 @@ def attachment_number(value):
 
 @contextmanager
 def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_bytes, *,
-                         save=None, limit=None, driver_failure=None, state_fd=None):
+                         save=None, limit=None, driver_failure=None, state_fd=None, firmware=False):
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
     profile = ["sill.net", "sill.block", "sill.block.ready", "sill.block.select"]
+    if firmware:
+        if not read_only:
+            raise ValueError("firmware disks require a read-only attachment")
+        profile.append("sill.app.firmware")
     if disk_bytes != IMAGE_SIZE:
         profile.append(f"sill.block.bytes={disk_bytes}")
     if read_only:
@@ -83,6 +87,8 @@ def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_
             ))
         with phase("Driver boot and credentials", limit) as deadline:
             with connect(paths["driver"], process, deadline) as driver:
+                if firmware:
+                    print(f"Application console {paths['application']}", flush=True)
                 resume(qmp, process, deadline)
                 wait_for_console(driver, b"SILL_DRIVER_TOKEN_REQUEST", deadline, reject=driver_failure)
                 driver.settimeout(remaining(deadline))
@@ -93,22 +99,27 @@ def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_
                 )
         with ExitStack() as consoles:
             with phase("Image upload and selection", limit) as deadline:
-                application = consoles.enter_context(connect(paths["application"], process, deadline))
+                if not firmware:
+                    application = consoles.enter_context(connect(paths["application"], process, deadline))
                 if image is not None:
                     image_id = upload_file(port, deadline, token, read_only, image, disk_bytes)
                 attach(port, deadline, token, image_id)
             if save is not None:
                 save(image_id)
-            with phase("Application Linux boot", limit) as deadline:
-                wait_for_console(application, b"application# ", deadline)
+            if not firmware:
+                with phase("Application Linux boot", limit) as deadline:
+                    wait_for_console(application, b"application# ", deadline)
         yield process, image_id, port, paths["application"]
 
 
-def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=None, state_fd=None):
+def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *,
+        save=None, state_fd=None, firmware=False):
     with activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_bytes,
-                              save=save, state_fd=state_fd) as (process, image_id, port, console):
+                              save=save, state_fd=state_fd,
+                              firmware=firmware) as (process, image_id, port, console):
         print(f"Attached image {image_id} via management port {port}", flush=True)
-        print(f"Application console {console}", flush=True)
+        if not firmware:
+            print(f"Application console {console}", flush=True)
         return process.wait()
 
 

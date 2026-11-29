@@ -385,6 +385,16 @@
         vars = "${edk2Firmware}/vars.fd";
         driverStorage = true;
       };
+      firmwareDiskLaunch = pkgs.writeShellApplication {
+        name = "sill-firmware-disk-launch";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          export PYTHONPATH=${./tests}
+          exec python3 ${./nix}/firmware_disk_launch.py \
+            --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            --monitor ${edk2DiskImage}/sill-monitor.bin "$@"
+        '';
+      };
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
       };
@@ -559,6 +569,7 @@
       packages.${system} = {
         firmware-image = edk2Image;
         firmware-disk-image = edk2DiskImage;
+        firmware-disk-launch = firmwareDiskLaunch;
         appliance-bundle = appliance;
         appliance-storage-bundle = storageAppliance;
         appliance-paired-storage-bundle = pairedStorageAppliance;
@@ -614,6 +625,10 @@
       };
 
       apps.${system} = {
+        firmware-disk-launch = {
+          type = "app";
+          program = "${firmwareDiskLaunch}/bin/sill-firmware-disk-launch";
+        };
         appliance-update = {
           type = "app";
           program = "${applianceUpdate}/bin/sill-appliance-update";
