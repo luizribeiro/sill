@@ -23,6 +23,7 @@ mod firmware_fwcfg;
 mod firmware_fwcfg_io;
 mod firmware_pci;
 mod firmware_pm_timer;
+mod firmware_tpm;
 mod gpr;
 mod io;
 mod legacy;
@@ -463,6 +464,11 @@ pub fn run(
                     })
             {
                 vmcb.finish_io(io, value);
+                continue;
+            }
+            if let GuestBoot::Firmware(rom) = &boot
+                && firmware_tpm::handle(vmcb, role_regs, *rom)
+            {
                 continue;
             }
             let configuration = firmware_cfg

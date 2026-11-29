@@ -10,7 +10,11 @@ pub(super) trait Device {
     const BASE: u64;
 
     fn valid_access(&self, offset: u64, access: &mmio_decode::Access) -> bool {
-        !access.write || offset < 0x100
+        if offset < 0x100 {
+            access.width == 4 && offset & 3 == 0
+        } else {
+            !access.write
+        }
     }
 
     fn read(&self, offset: u64) -> u32;
@@ -45,10 +49,6 @@ pub(super) fn handle_in<D: Device>(
     if access.write != (reason & WRITE != 0) || offset + u64::from(access.width) > MMIO_PAGE_SIZE {
         return None;
     }
-    if offset < 0x100 && (access.width != 4 || offset & 3 != 0) {
-        return None;
-    }
-
     if !device.valid_access(offset, &access) {
         return None;
     }

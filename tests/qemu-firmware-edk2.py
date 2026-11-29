@@ -19,6 +19,10 @@ E820_SCANNED = 0x83E84D
 PEI_MEMORY_READY = 0x83CEAD
 # OVMF returns here after polling the PM timer through its elapsed-time check.
 PM_TIMER_WAIT_DONE = 0x0FF50A4C
+# The TCG PEIM branches directly to the absent-interface case for ACCESS=0xff.
+TPM_ACCESS_READ = 0x0FD36925
+TPM_ABSENT = 0x0FD3696A
+TPM_PROBE_INTERFACE = 0x0FD36929
 TARGETS = {
     "pci": (I440FX_ENTRY,),
     "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
@@ -26,11 +30,14 @@ TARGETS = {
     "e820": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE, FW_CFG_READY, E820_SCANNED, PEI_MEMORY_READY),
 }
 TARGETS["pm-timer"] = (*TARGETS["e820"], PM_TIMER_WAIT_DONE)
+TARGETS["tpm-absent"] = (*TARGETS["pm-timer"], TPM_ACCESS_READ, TPM_ABSENT)
+REJECT = {"tpm-absent": (TPM_PROBE_INTERFACE,)}
 
 
 def exercise(qemu, image, check):
     targets = TARGETS[check]
-    filters = ",".join(f"{address:#x}..{address + 1:#x}" for address in targets)
+    forbidden = REJECT.get(check, ())
+    filters = ",".join(f"{address:#x}..{address + 1:#x}" for address in (*targets, *forbidden))
     options = [
         "-machine", "q35", "-append", "sill.firmware",
         "-d", "exec,nochain", "-dfilter", filters,
@@ -38,6 +45,7 @@ def exercise(qemu, image, check):
     command = qemu_command(qemu, image, "512M", options)
     milestones = deque([b"SILL_BOOT_RAM_VERIFIED", b"SILL_MONITOR_READY", b"SILL_GUEST_START"])
     entries = deque(f"/{address:016x}/".encode() for address in targets)
+    rejected = tuple(f"/{address:016x}/".encode() for address in forbidden)
     with subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     ) as process:
@@ -45,10 +53,13 @@ def exercise(qemu, image, check):
             for line in serial_lines(process, time.monotonic() + 120):
                 if milestones and line == milestones[0]:
                     milestones.popleft()
-                elif not milestones and line.startswith(b"Trace ") and entries[0] in line:
-                    entries.popleft()
-                    if not entries:
-                        return
+                elif not milestones and line.startswith(b"Trace "):
+                    if any(address in line for address in rejected):
+                        raise RuntimeError(f"nested EDK II entered an unexpected firmware branch: {line!r}")
+                    if entries[0] in line:
+                        entries.popleft()
+                        if not entries:
+                            return
         finally:
             stop(process)
     raise RuntimeError(f"nested EDK II did not reach execution milestones for {check}: {list(entries)}")
