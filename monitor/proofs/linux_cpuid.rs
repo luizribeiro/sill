@@ -54,8 +54,19 @@ fn hides_unvirtualized_supervisor_and_dynamic_xstate() {
     }
     let features = cpuid::linux_leaf(7, 0, native, cr4);
     assert_eq!(features.ecx, native.ecx & !(1 << 7));
+    assert_eq!((features.eax, features.ebx), (native.eax, native.ebx));
+}
+
+#[kani::proof]
+fn hides_only_the_structured_spec_ctrl_and_ssbd_bits_in_edx() {
+    let native = native_leaf();
+    let cr4: u64 = kani::any();
+    let features = cpuid::linux_leaf(7, 0, native, cr4);
     assert_eq!(
-        (features.eax, features.ebx, features.edx),
-        (native.eax, native.ebx, native.edx)
+        features.edx,
+        native.edx & !((1 << 31) | (1 << 26))
     );
+    let subleaf: u32 = kani::any_where(|index| *index > 0);
+    assert_eq!(cpuid::linux_leaf(7, subleaf, native, cr4), native);
+    assert_eq!(cpuid::linux_leaf(0x8000_0008, 0, native, cr4), native);
 }
