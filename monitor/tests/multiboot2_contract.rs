@@ -84,3 +84,22 @@ fn rejects_missing_or_ambiguous_tags_and_any_modules() {
         assert_eq!(BootInfo::parse(&bytes).err(), Some(error));
     }
 }
+
+#[test]
+fn rejects_invalid_info_and_tag_extents_leftovers_and_commands() {
+    let bytes = boot(&[tag(1, b"command\0"), tag(6, &[])], true);
+    for length in 0..bytes.len() {
+        assert_eq!(BootInfo::parse(&bytes[..length]).err(), Some(Error::Info));
+    }
+    for size in [0u32, 1, 7, u32::MAX] {
+        let mut broken = bytes.clone();
+        broken[12..16].copy_from_slice(&size.to_le_bytes());
+        assert_eq!(BootInfo::parse(&broken).err(), Some(Error::Tag));
+    }
+    let bytes = boot(&[tag(0, &[]), tag(1, b"\0"), tag(6, &[])], true);
+    assert_eq!(BootInfo::parse(&bytes).err(), Some(Error::Tag));
+    for text in [b"broken".as_slice(), b"a\0b\0", b""] {
+        let bytes = boot(&[tag(1, text), tag(6, &[])], true);
+        assert_eq!(BootInfo::parse(&bytes).err(), Some(Error::Command));
+    }
+}

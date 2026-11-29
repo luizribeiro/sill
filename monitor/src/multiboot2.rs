@@ -104,10 +104,3 @@ fn tag(bytes: &[u8]) -> Result<(u32, &[u8], &[u8]), Error> {
 fn read_u32(bytes: &[u8]) -> u32 {
     u32::from_le_bytes(bytes[..4].try_into().unwrap())
 }
-
-#[cfg(test)]
-#[test]
-fn the_complete_boot_handoff_needs_command_and_map_tags() {
-    let bytes = [16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0];
-    assert_eq!(BootInfo::parse(&bytes).err(), Some(Error::MissingTag));
-}

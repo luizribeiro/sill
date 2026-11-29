@@ -25,21 +25,3 @@ pub(super) fn to_multiboot1<'a>(bytes: &[u8], out: &'a mut [u8]) -> Result<&'a [
     }
     Ok(out)
 }
-
-#[cfg(test)]
-#[test]
-fn emits_one_v1_record_without_reserved_bytes() {
-    let mut bytes = [0; 32];
-    bytes[0] = 24;
-    bytes[8] = 1;
-    bytes[16] = 2;
-    bytes[24] = 3;
-    bytes[28] = 255;
-    let mut result = [0; 24];
-    let output = to_multiboot1(&bytes, &mut result).unwrap();
-    assert_eq!(
-        (output[0], output[4], output[12], output[20]),
-        (20, 1, 2, 3)
-    );
-    assert!(to_multiboot1(&bytes, &mut result[..23]).is_err());
-}
