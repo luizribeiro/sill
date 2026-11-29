@@ -351,6 +351,13 @@
           ./monitor/src/svm/legacy/rtc.rs
         ];
       };
+      proofSources.ivrs = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/ivrs.rs
+          ./monitor/src/amdvi
+        ];
+      };
       proofSources.shared_frames = pkgs.lib.fileset.toSource {
         root = ./monitor;
         fileset = pkgs.lib.fileset.unions [
@@ -572,6 +579,12 @@
         block-geometry-proof = rustProof "sill-block-geometry-proof" "block_geometry";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         storage-layout-proof = rustProof "sill-storage-layout-proof" "storage_layout";
+        ivrs-proof = rustProof "sill-ivrs-proof" "ivrs";
+        ivrs-contract = pkgs.runCommandCC "sill-ivrs-contract" { nativeBuildInputs = [ toolchain ]; } ''
+          rustc --edition=2024 --test -D warnings ${./monitor}/tests/ivrs_contract.rs -o contract
+          ./contract
+          touch "$out"
+        '';
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";

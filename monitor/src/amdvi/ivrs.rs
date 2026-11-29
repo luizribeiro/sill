@@ -2,6 +2,10 @@
 mod ivhd;
 pub(crate) use ivhd::{Ivhd, IvhdFeatures};
 
+#[cfg(kani)]
+#[path = "ivrs/proof.rs"]
+mod proof;
+
 const HEADER_BYTES: usize = 48;
 const BLOCK_HEADER_BYTES: usize = 6;
 
