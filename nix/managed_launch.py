@@ -18,6 +18,10 @@ TERMINAL_ROLES = {
     b"SILL_MANAGED_OPERATOR_STOP id=2": "peer",
 }
 GUEST_ROLES = {b"Application": "application", b"ApplicationPeer": "peer"}
+PAIRED_STORAGE_READY = {
+    b"SILL_STORAGE_ATTACHMENT_READY Application",
+    b"SILL_STORAGE_ATTACHMENT_READY ApplicationPeer",
+}
 
 
 class Monitor:
@@ -26,6 +30,8 @@ class Monitor:
         self.consoles = consoles
         self.pending = b""
         self.recent = b""
+        self.storage_ready = set()
+        self.storage_expired = None
 
     def read(self, _events):
         data = os.read(self.pipe.fileno(), 4096)
@@ -39,12 +45,30 @@ class Monitor:
             if len(line) > 4096:
                 raise RuntimeError("The monitor emitted an oversized console line")
             line = line.removesuffix(b"\r")
+            if line in PAIRED_STORAGE_READY:
+                self.storage_ready.add(line)
+            elif line.startswith(b"SILL_STORAGE_STARTUP_EXPIRED "):
+                self.storage_expired = line.decode(errors="replace")
             role = TERMINAL_ROLES.get(line)
             fields = line.split(maxsplit=2)
             if len(fields) == 3 and fields[0] == b"SILL_GUEST_STOPPED":
                 role = GUEST_ROLES.get(fields[1])
             if role is not None:
+                if role not in self.consoles:
+                    raise RuntimeError(f"Guest {role} stopped before its console opened")
                 self.consoles[role].close()
+
+    def wait_paired_storage(self, selector, process, deadline):
+        while True:
+            if self.storage_expired is not None:
+                raise RuntimeError(self.storage_expired)
+            if self.storage_ready == PAIRED_STORAGE_READY:
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or process.poll() is not None:
+                raise RuntimeError("Both paired storage attachments did not become ready")
+            for key, events in selector.select(timeout=remaining):
+                key.data(events)
 
 
 def launch(qemu, image, *, kvm=False):
@@ -54,24 +78,31 @@ def launch(qemu, image, *, kvm=False):
     return relay_guest(guest(qemu, image, ROLES, PROFILE, memory="1G"))
 
 
-def relay_guest(boot):
+def relay_guest(boot, *, require_paired_storage=False, prepare=None):
     with TemporaryDirectory(prefix="sill-managed-") as directory, ExitStack() as stack:
         process, paths, qmp = stack.enter_context(boot)
         selector = stack.enter_context(selectors.DefaultSelector())
         deadline = time.monotonic() + 30
         consoles = {}
-        for role, backend_path in paths.items():
-            backend = connect(backend_path, process, deadline)
-            try:
-                console = Relay(selector, Path(directory) / role, backend)
-            except BaseException:
-                backend.close()
-                raise
-            stack.callback(console.close)
-            consoles[role] = console
+        backends = {role: stack.enter_context(connect(path, process, deadline))
+                    for role, path in paths.items()}
         monitor = Monitor(process.stdout, consoles)
         selector.register(process.stdout, selectors.EVENT_READ, monitor.read)
-        resume(qmp, process, deadline)
+        if require_paired_storage:
+            resume(qmp, process, deadline)
+            try:
+                monitor.wait_paired_storage(selector, process, time.monotonic() + 600)
+            except RuntimeError:
+                sys.stderr.buffer.write(monitor.recent)
+                raise
+            if prepare is not None:
+                prepare()
+        for role, backend in backends.items():
+            console = Relay(selector, Path(directory) / role, backend)
+            stack.callback(console.close)
+            consoles[role] = console
+        if not require_paired_storage:
+            resume(qmp, process, deadline)
         print(f"Consoles in {directory}", flush=True)
         try:
             while process.poll() is None:
