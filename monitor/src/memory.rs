@@ -31,6 +31,10 @@ pub struct BootRamLayout {
 }
 
 impl GuestRole {
+    pub const fn is_application(self) -> bool {
+        matches!(self, Self::Application | Self::ApplicationPeer)
+    }
+
     pub const fn boot_ram_layout(self, storage_mailbox: bool) -> BootRamLayout {
         BootRamLayout {
             low: 0..0x9f000,

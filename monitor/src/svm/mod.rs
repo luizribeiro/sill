@@ -141,12 +141,11 @@ pub fn run(
         }
     }
     let mut registers = core::array::from_fn::<_, MAX_GUESTS, _>(|_| Registers::default());
-    let mut lifecycle = managed.then(lifecycle::Lifecycle::new);
+    let mut lifecycle = managed.then(|| lifecycle::Slots::new(concurrent_applications));
     let mut replacement = managed_reuse.then(replacement::Replacement::new);
     for (&role, entry) in roles.iter().zip(entries) {
-        if role == GuestRole::Application
-            && entry == 0
-            && let Some(device) = &mut lifecycle
+        if entry == 0
+            && let Some(device) = application_lifecycle(&mut lifecycle, role)
         {
             device.prepare_failed();
             continue;
@@ -289,9 +288,7 @@ pub fn run(
                     }
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, role_regs);
                     xstate.save(guest);
-                    if role == GuestRole::Application
-                        && let Some(device) = &mut lifecycle
-                    {
+                    if let Some(device) = application_lifecycle(&mut lifecycle, role) {
                         device.record_entry(vmcb.exit_code() != u64::MAX);
                     }
                     if let Some(quantum) = &quantum
@@ -360,16 +357,14 @@ pub fn run(
                 && let Err(reason) = demand_result.and_then(|_| exits::handle(vmcb, role_regs))
             {
                 stopped[role.slot()] = true;
-                if concurrent_applications
-                    && matches!(role, GuestRole::Application | GuestRole::ApplicationPeer)
-                {
+                if concurrent_applications && role.is_application() {
                     tables::detach_guest(role);
                 }
-                if role == GuestRole::Application
-                    && let Some(device) = &mut lifecycle
-                {
+                if let Some(device) = application_lifecycle(&mut lifecycle, role) {
                     device.record_exit(matches!(reason, exits::GuestExit::Shutdown));
-                    retire_managed_app(&mut managed_retirement, second_app);
+                    if !concurrent_applications {
+                        retire_managed_app(&mut managed_retirement, second_app);
+                    }
                 }
                 let _ = writeln!(Serial, "SILL_GUEST_STOPPED {role:?} {reason:?}");
                 let (code, rip) = (vmcb.exit_code(), vmcb.rip());
@@ -398,7 +393,7 @@ pub fn run(
 fn handle_lifecycle_access(
     vmcb: &mut Vmcb,
     role: GuestRole,
-    device: &mut lifecycle::Lifecycle,
+    device: &mut lifecycle::Slots,
     app_retirement: &mut EagerRetirement,
     mut replacement: Option<&mut replacement::Replacement>,
 ) -> bool {
@@ -410,20 +405,30 @@ fn handle_lifecycle_access(
     };
     let driver = role == GuestRole::Driver;
     let word = vmcb.rax() as u32;
-    if device.wants_replacement(driver, io.port, io.width, io.input, word)
-        && replacement.as_mut().is_some_and(|next| next.select())
+    if let Some(next) = replacement.as_mut()
+        && let Some(first) = device.get_mut(false)
+        && first.wants_replacement(driver, io.port, io.width, io.input, word)
+        && next.select()
     {
-        *device = lifecycle::Lifecycle::replacement();
+        *first = lifecycle::Lifecycle::replacement();
     }
-    let was_runnable = device.runnable();
-    let Some(value) = device.access(driver, io.port, io.width, io.input, word) else {
+    let Some((value, stopped_peer)) = device.access(driver, io.port, io.width, io.input, word)
+    else {
         return false;
     };
-    if was_runnable && !device.runnable() {
-        retire_managed_app(
-            app_retirement,
-            replacement.is_some_and(|next| next.selected()),
-        );
+    if let Some(peer) = stopped_peer {
+        if device.get(true).is_some() {
+            tables::detach_guest(if peer {
+                GuestRole::ApplicationPeer
+            } else {
+                GuestRole::Application
+            });
+        } else {
+            retire_managed_app(
+                app_retirement,
+                replacement.is_some_and(|next| next.selected()),
+            );
+        }
     }
     vmcb.finish_io(io, value);
     true
@@ -442,10 +447,27 @@ fn retire_managed_app(app_retirement: &mut EagerRetirement, second_app: bool) {
 fn runnable(
     role: GuestRole,
     stopped: &[bool; MAX_GUESTS],
-    lifecycle: Option<&lifecycle::Lifecycle>,
+    lifecycle: Option<&lifecycle::Slots>,
 ) -> bool {
     !stopped[role.slot()]
-        && (role != GuestRole::Application || lifecycle.is_none_or(lifecycle::Lifecycle::runnable))
+        && (!role.is_application()
+            || lifecycle.is_none_or(|device| {
+                device
+                    .get(role == GuestRole::ApplicationPeer)
+                    .is_some_and(lifecycle::Lifecycle::runnable)
+            }))
+}
+
+fn application_lifecycle(
+    lifecycle: &mut Option<lifecycle::Slots>,
+    role: GuestRole,
+) -> Option<&mut lifecycle::Lifecycle> {
+    if !role.is_application() {
+        return None;
+    }
+    lifecycle
+        .as_mut()?
+        .get_mut(role == GuestRole::ApplicationPeer)
 }
 
 fn initialize_svm() {

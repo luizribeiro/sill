@@ -73,7 +73,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         );
         match loaded {
             Ok(address) => *entry = address,
-            Err(message) if profile.managed && role == memory::GuestRole::Application => {
+            Err(message) if profile.managed && role.is_application() => {
                 let _ = writeln!(Serial, "SILL_APPLICATION_PREPARE_FAILED {message}");
             }
             Err(message) => panic!("{message}"),
@@ -192,10 +192,6 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
-    assert!(
-        !managed || roles.len() == 2,
-        "sill.manage requires one Application slot"
-    );
     let locked_application_io = boot_options::locked_application_io(
         arguments,
         roles.len() >= 2 && !networking && !storage_mailbox && !demand && !smp,
@@ -208,6 +204,10 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     assert!(
         !managed_reuse || managed,
         "sill.manage.reuse requires sill.manage"
+    );
+    assert!(
+        !managed_reuse || roles.len() == 2,
+        "sill.manage.reuse requires one Application slot"
     );
     if smp
         || locked_application_io
