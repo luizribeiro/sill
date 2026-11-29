@@ -73,9 +73,9 @@ fn listen(
     loop {
         let (mut stream, _) = listener.accept()?;
         let mut input = receive::DeadlineRead(&stream, Instant::now() + REQUEST_TIMEOUT);
-        let (status, id) = match protocol::request(&mut input, &token) {
-            Ok(Request::Upload { read_only }) => {
-                upload(&mut input, &directory, read_only, IMAGE_SIZE, &mut entropy)
+        let (status, id) = match protocol::request(&mut input, &token, IMAGE_SIZE) {
+            Ok(Request::Upload { read_only, bytes }) => {
+                upload(&mut input, &directory, read_only, bytes, &mut entropy)
             }
             Ok(Request::Select(id)) => match selection
                 .ok_or(Status::Unavailable)

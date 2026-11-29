@@ -30,9 +30,9 @@ fn process(
     token: &[u8; 32],
     entropy: &mut impl Read,
 ) -> (Status, u64) {
-    match protocol::request(input, token) {
-        Ok(Request::Upload { read_only }) => {
-            upload(input, directory, read_only, IMAGE_SIZE, entropy)
+    match protocol::request(input, token, IMAGE_SIZE) {
+        Ok(Request::Upload { read_only, bytes }) => {
+            upload(input, directory, read_only, bytes, entropy)
         }
         Ok(Request::Select(_)) => (Status::Unavailable, 0),
         Err(status) => (status, 0),
@@ -50,7 +50,7 @@ fn selection_requires_token_nonzero_id_and_end_of_input() {
     let id = u64::MAX - 8;
     let record = selection(TOKEN, id);
     assert!(matches!(
-        protocol::request(&mut &record[..], &TOKEN),
+        protocol::request(&mut &record[..], &TOKEN, IMAGE_SIZE),
         Ok(Request::Select(found)) if found.get() == id
     ));
     let mut trailing = record.clone();
@@ -62,7 +62,37 @@ fn selection_requires_token_nonzero_id_and_end_of_input() {
         (trailing, Status::Invalid),
     ] {
         assert_eq!(
-            protocol::request(&mut &record[..], &TOKEN).err(),
+            protocol::request(&mut &record[..], &TOKEN, IMAGE_SIZE).err(),
+            Some(expected)
+        );
+    }
+}
+
+fn header_v2(token: [u8; 32], mode: u8, bytes: u64) -> Vec<u8> {
+    let mut header = b"SILLUP02".to_vec();
+    header.extend(token);
+    header.push(mode);
+    header.extend(bytes.to_be_bytes());
+    header
+}
+
+#[test]
+fn sized_upload_header_preserves_bytes_and_requires_matching_capacity() {
+    let large = (1 << 32) + 2 * IMAGE_SIZE;
+    let valid = header_v2(TOKEN, 1, large);
+    assert!(matches!(
+        protocol::request(&mut &valid[..], &TOKEN, large),
+        Ok(Request::Upload { read_only: true, bytes }) if bytes == large
+    ));
+    for (record, expected) in [
+        (header(TOKEN, 1, IMAGE_SIZE as u32), Status::Invalid),
+        (header_v2(TOKEN, 1, 2 * IMAGE_SIZE), Status::Invalid),
+        (header_v2(TOKEN, 2, large), Status::Invalid),
+        (header_v2([0x72; 32], 1, large), Status::Unauthorized),
+        (valid[..valid.len() - 1].to_vec(), Status::Invalid),
+    ] {
+        assert_eq!(
+            protocol::request(&mut &record[..], &TOKEN, large).err(),
             Some(expected)
         );
     }
