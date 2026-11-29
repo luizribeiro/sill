@@ -87,7 +87,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         let ram = GuestRam::for_role(GuestRole::Single);
         // SAFETY: Boot selection verified this exclusive eager RAM window before VMRUN.
         unsafe { write_bytes(ram.base as *mut u8, 0, GUEST_SIZE) };
-        svm::GuestBoot::Firmware(rom)
+        svm::GuestBoot::firmware([0; MAX_GUESTS], GuestRole::Single, rom)
     } else {
         let entries = load_linux(&profile, tsc_khz, shared.as_ref());
         if profile.managed
@@ -104,7 +104,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
                 profile.linux_smp,
             );
         }
-        svm::GuestBoot::Linux(entries)
+        svm::GuestBoot::linux(entries)
     };
     svm::run(
         profile.roles,

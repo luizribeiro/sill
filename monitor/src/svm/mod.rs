@@ -102,9 +102,26 @@ unsafe extern "C" {
 
 use firmware_role::FirmwareRole;
 
-pub(crate) enum GuestBoot {
-    Linux([u64; MAX_GUESTS]),
-    Firmware(FirmwareRom),
+pub(crate) struct GuestBoot {
+    linux: [u64; MAX_GUESTS],
+    firmware: Option<(FirmwareRole, FirmwareRom)>,
+}
+
+impl GuestBoot {
+    pub(crate) fn linux(entries: [u64; MAX_GUESTS]) -> Self {
+        Self {
+            linux: entries,
+            firmware: None,
+        }
+    }
+
+    pub(crate) fn firmware(entries: [u64; MAX_GUESTS], role: GuestRole, rom: FirmwareRom) -> Self {
+        let owner = FirmwareRole::new(role).expect("invalid firmware guest role");
+        Self {
+            linux: entries,
+            firmware: Some((owner, rom)),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -150,25 +167,19 @@ pub fn run(
         );
     }
     let _host_nx = initialize_svm();
-    let owner = FirmwareRole::new(GuestRole::Single).expect("firmware guest role");
-    let mut firmware_apic = match &boot {
-        GuestBoot::Firmware(rom) => Some(firmware_apic::FirmwareApic::new(owner, *rom)),
-        GuestBoot::Linux(_) => None,
-    };
+    let mut firmware_apic = boot
+        .firmware
+        .map(|(owner, rom)| firmware_apic::FirmwareApic::new(owner, rom));
     #[cfg(feature = "firmware-vars")]
-    let mut firmware_flash = match &boot {
-        GuestBoot::Firmware(rom) => {
-            assert!(_host_nx, "firmware variable flash requires host nested NX");
-            // SAFETY: The single firmware vCPU has never started and owns its variable bank.
-            Some(unsafe { firmware_flash_io::VariableFlash::new(owner, *rom) })
-        }
-        GuestBoot::Linux(_) => None,
-    };
-    let mut firmware_cfg = match &boot {
-        GuestBoot::Firmware(rom) => Some(firmware_fwcfg_io::FirmwareConfig::new(owner, *rom)),
-        GuestBoot::Linux(_) => None,
-    };
-    let firmware_rate = matches!(boot, GuestBoot::Firmware(_)).then(|| {
+    let mut firmware_flash = boot.firmware.map(|(owner, rom)| {
+        assert!(_host_nx, "firmware variable flash requires host nested NX");
+        // SAFETY: The sole firmware vCPU has never started and owns its variable bank.
+        unsafe { firmware_flash_io::VariableFlash::new(owner, rom) }
+    });
+    let mut firmware_cfg = boot
+        .firmware
+        .map(|(owner, rom)| firmware_fwcfg_io::FirmwareConfig::new(owner, rom));
+    let firmware_rate = boot.firmware.map(|_| {
         tsc_khz
             .and_then(|khz| khz.checked_mul(1000))
             .and_then(NonZeroU64::new)
@@ -180,7 +191,7 @@ pub fn run(
             firmware_pm_timer::Timer::new(clock::timestamp(), rate),
         )
     });
-    let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
+    let virtual_legacy = roles.len() > 1 || boot.firmware.is_some();
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.map(|mode| match mode {
         Preemption::Tcg => quantum::Quantum::initialize(),
@@ -215,7 +226,10 @@ pub fn run(
     }
     let mut legacy =
         core::array::from_fn::<_, MAX_GUESTS, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
-    if guest_serial && matches!(boot, GuestBoot::Firmware(_)) {
+    let standalone_firmware = boot
+        .firmware
+        .is_some_and(|(owner, _)| owner.owns(GuestRole::Single));
+    if guest_serial && standalone_firmware {
         legacy[GuestRole::Single.slot()].attach_console(ConsolePort::FIRMWARE);
     } else if guest_serial {
         legacy[GuestRole::Driver.slot()].attach_console(ConsolePort::DRIVER);
@@ -230,26 +244,20 @@ pub fn run(
     for (index, &role) in roles.iter().enumerate() {
         // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
         let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
-        let entry = match &boot {
-            GuestBoot::Linux(entries) => entries[index],
-            GuestBoot::Firmware(rom) => {
+        let entry = match boot.firmware {
+            None => boot.linux[index],
+            Some((owner, rom)) => {
                 assert_eq!(roles, &[GuestRole::Single]);
                 legacy[role.slot()].configure_firmware_rtc(
                     crate::memory::GUEST_SIZE,
                     firmware_rate.expect("firmware requires a calibrated TSC"),
                 );
-                let tables = tables::initialize_firmware(*rom);
+                let tables = tables::initialize_firmware(rom);
                 #[cfg(feature = "firmware-vars")]
                 if let Some(flash) = &firmware_flash {
                     flash.publish_array();
                 }
-                vmcb.initialize_reset(
-                    tables.io,
-                    tables.msrs,
-                    tables.nested,
-                    false,
-                    Vmcb::DEFAULT_ASID,
-                );
+                vmcb.initialize_reset(tables.io, tables.msrs, tables.nested, false, owner.asid());
                 registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);
                 continue;
             }
@@ -535,7 +543,7 @@ pub fn run(
             }
             if direct_ram
                 && !second_app
-                && matches!(boot, GuestBoot::Linux(_))
+                && boot.firmware.is_none()
                 && amd_chipset::handle(vmcb, role_regs, || {
                     // SAFETY: Guest physical addresses index this stopped guest's private eager RAM.
                     unsafe { guest_ram(role, storage_mailbox) }
@@ -571,8 +579,8 @@ pub fn run(
             {
                 continue;
             }
-            if let GuestBoot::Firmware(rom) = &boot
-                && firmware_tpm::handle(vmcb, role_regs, owner, *rom)
+            if let Some((owner, rom)) = boot.firmware
+                && firmware_tpm::handle(vmcb, role_regs, owner, rom)
             {
                 continue;
             }
