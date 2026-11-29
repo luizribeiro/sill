@@ -59,6 +59,16 @@
           SILL_GUEST_INITRD = "${managedGuest}/initramfs.cpio.gz";
         };
       };
+      managedLaunch = pkgs.writeShellApplication {
+        name = "sill-managed-launch";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          export PYTHONPATH=${./tests}
+          exec python3 ${./nix}/managed_launch.py \
+            --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            --monitor ${managedImage}/sill-monitor.bin "$@"
+        '';
+      };
       makeAppliance =
         release: customInit:
         let
@@ -380,6 +390,11 @@
         program = "${storageLaunch}/bin/sill-storage-launch";
       };
 
+      apps.${system}.managed-launch = {
+        type = "app";
+        program = "${managedLaunch}/bin/sill-managed-launch";
+      };
+
       devShells.${system}.default = pkgs.mkShell (
         guestPaths
         // {
@@ -602,6 +617,13 @@
           python3 ${./tests}/qemu-concurrent-managed.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        managed-console-closure =
+          pkgs.runCommand "sill-managed-console-closure" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              PYTHONPATH=${./nix} python3 -Werror::ResourceWarning -m unittest discover -s ${./tests} -p test_console_relay.py
+              python3 ${./tests}/qemu-managed-launch.py ${managedLaunch}/bin/sill-managed-launch
+              touch "$out"
+            '';
         concurrent-apps-network =
           pkgs.runCommand "sill-apps-network" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''

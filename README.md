@@ -58,7 +58,9 @@ To run two Application VMs at once, keep the same console launcher and give QEMU
 
 The `application` and `peer` sockets each lead to an independent `application#` shell. Both Applications start at boot with their own RAM. This trusted QEMU profile provides CPU and serial access. Run `nix build -L .#checks.x86_64-linux.concurrent-apps` to verify that one Application can crash while the Driver and the other Application keep responding.
 
-Add `sill.net` and the following QEMU options to give each Application a virtio-net device. The Driver proxies port `8080` to the first Application and `8082` to the peer.
+To launch the two managed Application slots with private consoles, run `nix run .#managed-launch`. Connect to the `driver`, `application`, or `peer` socket in the directory the launcher prints. In the Driver shell, use `sillctl create 1` or `sillctl create 2` to boot each Application. A `sillctl stop ID` closes that guest's console and removes its socket while the other consoles stay available. Run `nix build -L .#checks.x86_64-linux.managed-console-closure` to verify this workflow.
+
+For the manual QEMU launch above, add `sill.net` and the following QEMU options to give each Application a virtio-net device. The Driver proxies port `8080` to the first Application and `8082` to the peer.
 
 ```sh
   -netdev 'user,id=uplink,restrict=on,hostfwd=tcp:127.0.0.1:8080-10.0.2.15:8080,hostfwd=tcp:127.0.0.1:8082-10.0.2.15:8082' \
