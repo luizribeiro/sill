@@ -1,2 +1,2 @@
 #!/bin/busybox sh
-exec /bin/busybox nc -w 5 192.168.76.2 8080
+exec /bin/busybox nc -w 5 "${SILL_PROXY_HOST:-192.168.76.2}" 8080

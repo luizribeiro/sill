@@ -53,7 +53,7 @@ pub fn load(
     initrd: &[u8],
     role: GuestRole,
     tsc_khz: Option<u64>,
-    networking: bool,
+    network_guests: Option<usize>,
     storage_mailbox: bool,
     storage_read_only: bool,
     storage_ready: bool,
@@ -64,7 +64,7 @@ pub fn load(
     sparse_write: Option<BootWrite>,
 ) -> Result<u64, &'static str> {
     let mut command = boot_command(role, guest_serial, tsc_khz, linux_smp)?;
-    if networking {
+    if let Some(network_guests) = network_guests {
         let irq = crate::svm::network::virtual_irq(role);
         let mmio = crate::virtio::NET_MMIO_BASE;
         write!(
@@ -74,6 +74,11 @@ pub fn load(
         .map_err(|_| "Linux command line overflow")?;
         if role == GuestRole::Driver {
             write!(command, " pci=conf1").map_err(|_| "Linux command line overflow")?;
+        }
+        if role == GuestRole::ApplicationPeer
+            || (role == GuestRole::Driver && network_guests == crate::memory::MAX_GUESTS)
+        {
+            write!(command, " sill.net.peer").map_err(|_| "Linux command line overflow")?;
         }
     }
     let layout = role.boot_ram_layout(storage_mailbox);

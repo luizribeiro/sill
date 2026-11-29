@@ -11,6 +11,7 @@ network=
 block=
 block_select=
 serial=
+network_peer=
 virtio_device=4K@0xf0000000:10
 read -r cmdline </proc/cmdline
 for argument in $cmdline; do
@@ -20,6 +21,7 @@ for argument in $cmdline; do
     sill.block=*) block=${argument#*=} ;;
     sill.block.select=*) block_select=${argument#*=} ;;
     sill.serial) serial=1 ;;
+    sill.net.peer) network_peer=1 ;;
     virtio_mmio.device=*) virtio_device=${argument#*=} ;;
   esac
 done
@@ -61,6 +63,9 @@ configure_interface() {
 }
 
 ip link set lo up
+if [ "$serial" = 1 ] && [ "$block_select" != 1 ]; then
+  /console-shell "$role" &
+fi
 case "$role" in
   driver)
     configure_interface eth0 10.0.2.15/24
@@ -73,10 +78,17 @@ case "$role" in
     if [ -x /etc/sill-driver-network-init ]; then
       exec /etc/sill-driver-network-init
     fi
+    if [ "$network_peer" = 1 ]; then
+      SILL_PROXY_HOST=192.168.76.3 nc -lk -s 10.0.2.15 -p 8082 -e /proxy &
+    fi
     exec nc -lk -s 10.0.2.15 -p 8080 -e /proxy
     ;;
   application)
-    configure_interface eth0 192.168.76.2/24
+    address=192.168.76.2/24
+    if [ "$network_peer" = 1 ]; then
+      address=192.168.76.3/24
+    fi
+    configure_interface eth0 "$address"
     printf '\n%s\n' "$marker"
     exec httpd -f -p 8080 -h /www
     ;;
