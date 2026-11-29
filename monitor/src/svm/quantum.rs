@@ -4,10 +4,11 @@ use core::{
     sync::atomic::{AtomicU32, Ordering},
 };
 
-use super::{msr, platform};
+use super::{clock, msr, platform};
 
 const LAPIC_BASE: usize = 0xfee0_0000;
 const LAPIC_BASE_MSR: u32 = 0x1b;
+const PAT_MSR: u32 = 0x277;
 const VECTOR: usize = 0xef;
 const SPURIOUS: usize = 0xff;
 const INITIAL_COUNT: usize = 0x380;
@@ -40,11 +41,28 @@ pub(super) struct Quantum {
 impl Quantum {
     pub(super) fn initialize() -> Self {
         assert!(platform::is_qemu_tcg(), "sill.preempt requires QEMU TCG");
+        Self::configure()
+    }
+
+    pub(super) fn initialize_nested_kvm(tsc_khz: u64) -> Self {
+        // SAFETY: Boot admission checked MSR and PAT support.
+        let pat = unsafe { msr::read_msr(PAT_MSR) };
+        assert_eq!(
+            (pat >> 24) & 0xff,
+            0,
+            "host APIC mapping requires UC PAT entry 3"
+        );
+        let quantum = Self::configure();
+        quantum.verify_local_delivery(tsc_khz);
+        quantum
+    }
+
+    fn configure() -> Self {
         assert!(
             __cpuid_count(1, 0).edx & (1 << 9) != 0,
             "sill.preempt requires a local APIC"
         );
-        // SAFETY: A TCG PC provides xAPIC. Verify its mode and fixed base before mapping it.
+        // SAFETY: The admitted PC supplies an xAPIC MSR. Verify its mode and fixed base before mapping it.
         let apic = unsafe { msr::read_msr(LAPIC_BASE_MSR) };
         assert_eq!(apic & !0x100, LAPIC_BASE as u64 | (1 << 11));
         unsafe { map_quantum_apic() };
@@ -68,6 +86,30 @@ impl Quantum {
         write_apic(0x320, VECTOR as u32);
         write_apic(0x3e0, 0x3);
         Self { before: 0 }
+    }
+
+    fn verify_local_delivery(&self, tsc_khz: u64) {
+        let before = QUANTUM_ACKS.load(Ordering::Relaxed);
+        let start = clock::timestamp();
+        let deadline_ticks = tsc_khz.checked_mul(250).expect("valid preflight TSC");
+        write_apic(INITIAL_COUNT, QUANTUM_COUNT);
+        // SAFETY: The host IDT and timer vector are installed and no guest is running.
+        unsafe { asm!("stgi", "sti", "nop", options(nostack)) };
+        for _ in 0..20_000_000 {
+            if QUANTUM_ACKS.load(Ordering::Relaxed) != before
+                || clock::timestamp().wrapping_sub(start) >= deadline_ticks
+            {
+                break;
+            }
+            core::hint::spin_loop();
+        }
+        unsafe { asm!("cli", options(nostack)) };
+        write_apic(INITIAL_COUNT, 0);
+        assert_ne!(
+            QUANTUM_ACKS.load(Ordering::Relaxed),
+            before,
+            "host APIC timer did not fire"
+        );
     }
 
     pub(super) fn arm(&mut self) {

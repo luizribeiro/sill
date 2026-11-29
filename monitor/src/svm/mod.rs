@@ -104,6 +104,12 @@ pub(crate) enum GuestBoot {
     Firmware(FirmwareRom),
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum Preemption {
+    Tcg,
+    NestedKvm,
+}
+
 pub fn run(
     roles: &[GuestRole],
     boot: GuestBoot,
@@ -113,7 +119,7 @@ pub fn run(
     storage_read_only: [bool; 2],
     storage_geometry: [DiskGeometry; 2],
     driver_pata: bool,
-    preemption: bool,
+    preemption: Option<Preemption>,
     scheduling_stats: bool,
     reserve_driver: bool,
     watchdog_ib700: bool,
@@ -172,7 +178,13 @@ pub fn run(
     });
     let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
     let xstate = virtual_legacy.then(XstatePolicy::detect);
-    let mut quantum = preemption.then(quantum::Quantum::initialize);
+    let mut quantum = preemption.map(|mode| match mode {
+        Preemption::Tcg => quantum::Quantum::initialize(),
+        Preemption::NestedKvm => {
+            quantum::Quantum::initialize_nested_kvm(tsc_khz.expect("preemption requires TSC rate"))
+        }
+    });
+    let mut kvm_driver_timer_seen = false;
     let mut stats = scheduling_stats
         .then(|| stats::Stats::new(tsc_khz.expect("scheduling stats require a calibrated TSC")));
     let mut network = networking.then(|| {
@@ -187,7 +199,7 @@ pub fn run(
             storage_geometry,
         )
     });
-    let pata = driver_pata.then(|| pata::Pata::initialize(preemption));
+    let pata = driver_pata.then(|| pata::Pata::initialize(preemption.is_some()));
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
@@ -272,7 +284,7 @@ pub fn run(
             tables.nested,
             entry,
             virtual_legacy,
-            preemption,
+            preemption.is_some(),
             asid,
         );
         registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
@@ -446,6 +458,13 @@ pub fn run(
                     if let Some(quantum) = &quantum
                         && quantum.finish(vmcb.exit_code())
                     {
+                        if matches!(preemption, Some(Preemption::NestedKvm))
+                            && role == GuestRole::Driver
+                            && !kvm_driver_timer_seen
+                        {
+                            kvm_driver_timer_seen = true;
+                            let _ = writeln!(Serial, "\nSILL_KVM_DRIVER_TIMER_ACK");
+                        }
                         continue;
                     }
                     if let Some(exit) = flush.as_ref().map(|_| vmcb.exit_code())

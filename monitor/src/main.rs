@@ -45,7 +45,7 @@ struct BootProfile<'a> {
     storage_geometry: [DiskGeometry; 2],
     storage_manual: bool,
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
-    preemption: bool,
+    preemption: Option<svm::Preemption>,
     scheduling_stats: bool,
     reserve_driver: bool,
     watchdog_ib700: bool,
@@ -229,6 +229,14 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.block.peer-ro requires sill.block.pair"
     );
     let preemption = boot_options::has_argument(arguments, b"sill.preempt");
+    let kvm_preemption = boot_options::has_argument(arguments, b"sill.preempt.kvm");
+    assert!(
+        !kvm_preemption
+            || (v2.is_none()
+                && boot_options::kvm_preemption_profile(arguments)
+                && svm::platform::is_amd_kvm()),
+        "sill.preempt.kvm requires the AMD KVM eager dual CPU-only profile"
+    );
     let scheduling_stats = boot_options::has_argument(arguments, b"sill.sched.stats");
     assert!(
         !scheduling_stats || preemption,
@@ -378,7 +386,8 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         });
         // SAFETY: The trusted bootloader describes initialized PC firmware RAM.
         unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles, discovery) };
-    } else if firmware.is_some()
+    } else if kvm_preemption
+        || firmware.is_some()
         || smp
         || locked_application_io
         || demand
@@ -386,7 +395,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         || boot_options::has_argument(arguments, b"sill.boot.verify-ram")
     {
         assert!(
-            svm::platform::is_qemu_tcg(),
+            kvm_preemption || svm::platform::is_qemu_tcg(),
             "{}",
             if firmware.is_some() {
                 "sill.firmware requires QEMU TCG"
@@ -421,7 +430,11 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_geometry: custom_geometry.unwrap_or([DiskGeometry::DEFAULT; 2]),
         storage_manual: custom_geometry.is_some() && !storage_pair && !storage_select,
         disk_smoke,
-        preemption,
+        preemption: preemption.then_some(if kvm_preemption {
+            svm::Preemption::NestedKvm
+        } else {
+            svm::Preemption::Tcg
+        }),
         scheduling_stats,
         reserve_driver,
         watchdog_ib700,
