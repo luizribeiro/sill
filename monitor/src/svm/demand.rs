@@ -1,4 +1,5 @@
 mod classifier;
+pub(crate) mod eager_retirement;
 mod frames;
 mod ranges;
 pub(super) mod revocation;

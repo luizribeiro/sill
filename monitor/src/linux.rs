@@ -7,6 +7,8 @@ use crate::{
 
 #[path = "linux_image.rs"]
 mod image;
+#[path = "linux/managed.rs"]
+pub(crate) mod managed;
 
 pub const GDT: usize = 0x5000;
 pub const BOOT_PARAMS: usize = 0x7000;
@@ -19,20 +21,12 @@ const E820_TABLE: usize = 0x2d0;
 
 pub type BootWrite = fn(usize, &[u8]) -> Result<(), &'static str>;
 
-pub fn load(
-    kernel: &[u8],
-    initrd: &[u8],
+fn boot_command(
     role: GuestRole,
-    tsc_khz: Option<u64>,
-    networking: bool,
-    storage_mailbox: bool,
-    storage_read_only: bool,
-    storage_ready: bool,
     guest_serial: bool,
-    disk_smoke: Option<&DiskSmoke<'_>>,
+    tsc_khz: Option<u64>,
     linux_smp: bool,
-    sparse_write: Option<BootWrite>,
-) -> Result<u64, &'static str> {
+) -> Result<CommandLine, &'static str> {
     let role_option = match role {
         GuestRole::Single => "",
         GuestRole::Driver => " sill.role=driver",
@@ -51,6 +45,24 @@ pub fn load(
     if let Some(khz) = tsc_khz {
         write!(command, " tsc_early_khz={khz}").map_err(|_| "Linux command line overflow")?;
     }
+    Ok(command)
+}
+
+pub fn load(
+    kernel: &[u8],
+    initrd: &[u8],
+    role: GuestRole,
+    tsc_khz: Option<u64>,
+    networking: bool,
+    storage_mailbox: bool,
+    storage_read_only: bool,
+    storage_ready: bool,
+    guest_serial: bool,
+    disk_smoke: Option<&DiskSmoke<'_>>,
+    linux_smp: bool,
+    sparse_write: Option<BootWrite>,
+) -> Result<u64, &'static str> {
+    let mut command = boot_command(role, guest_serial, tsc_khz, linux_smp)?;
     if networking {
         let irq = crate::svm::network::virtual_irq(role);
         let mmio = crate::virtio::NET_MMIO_BASE;
