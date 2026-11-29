@@ -17,7 +17,7 @@ LOSS = runpy.run_path(Path(__file__).with_name("qemu-appliance-process-loss.py")
 WORKFLOW, REOPEN = LOSS["WORKFLOW"], LOSS["REOPEN"]
 
 
-def require_leases(state, store):
+def require_leases(state, store, phase="Live orphan after parent SIGKILL"):
     held = []
     for name, claim, path, busy in (
         ("state", lock_state, state, BlockingIOError),
@@ -30,9 +30,9 @@ def require_leases(state, store):
             if "already in use" not in str(error):
                 raise
             held.append(name)
-    print(f"Live orphan after parent SIGKILL holds {held!r}", flush=True)
+    print(f"{phase} holds {held!r}", flush=True)
     if held != ["state", "store"]:
-        raise RuntimeError("the orphaned QEMU did not preserve both launch leases")
+        raise RuntimeError(f"{phase} did not preserve both launch leases")
 
 
 def orphan(qemu, runner, root, state, store, image_id, payload):

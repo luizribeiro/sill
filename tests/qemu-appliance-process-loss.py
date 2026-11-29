@@ -17,11 +17,14 @@ WORKFLOW = runpy.run_path(Path(__file__).with_name("qemu-appliance-storage.py"))
 REOPEN = WORKFLOW["REOPEN"]
 
 
-def with_pidfile(qemu, work):
+def with_pidfile(qemu, work, *, ledger=None):
     path = work / "record-qemu-pid"
     pidfile = work / "qemu.pid"
+    record = (f"with open({str(ledger)!r}, 'a') as starts: print(os.getpid(), file=starts)\n"
+              if ledger is not None else "")
     path.write_text(
         f"#!{sys.executable}\nimport os, sys\n"
+        f"{record}"
         f"os.execv({qemu!r}, [{qemu!r}, '-pidfile', {str(pidfile)!r}, *sys.argv[1:]])\n"
     )
     path.chmod(0o700)
