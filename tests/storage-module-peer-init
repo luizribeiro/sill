@@ -1,0 +1,46 @@
+#!/bin/busybox sh
+set -eu
+
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t devtmpfs devtmpfs /dev
+read -r command_line </proc/cmdline
+
+check_primary() {
+  test -c /dev/sill-storage
+  grep -Eq '^[[:space:]]*0ffef000-0fffffff : sill-storage$' /proc/iomem
+}
+
+check_unloaded() {
+  test ! -e /dev/sill-storage
+  test ! -e /dev/sill-storage-peer
+  if grep -q ' : sill-storage' /proc/iomem; then
+    return 1
+  fi
+}
+
+case " $command_line " in
+  *' sill.storage.test=peer '*)
+    if insmod /sill_storage.ko; then exit 1; fi
+    check_unloaded
+    insmod /sill_storage.ko peer=1
+    check_primary
+    test -c /dev/sill-storage-peer
+    grep -Eq '^[[:space:]]*0ffde000-0ffeefff : sill-storage-peer$' /proc/iomem
+    /storage-module-probe /dev/sill-storage /dev/sill-storage-peer
+    ;;
+  *' sill.storage.test=primary '*)
+    if insmod /sill_storage.ko peer=1; then exit 1; fi
+    check_unloaded
+    insmod /sill_storage.ko
+    check_primary
+    test ! -e /dev/sill-storage-peer
+    /storage-module-probe /dev/sill-storage
+    ;;
+  *) exit 1 ;;
+esac
+
+rmmod sill_storage
+check_unloaded
+printf '\nSILL_STORAGE_MODULE_VERIFIED\n'
+exec halt -f
