@@ -31,6 +31,10 @@ else
   fi
 fi
 install -D -m 0755 "$busybox" "$staging/bin/busybox"
+if [[ -n ${SILL_APPLIANCE_RELEASE:-} ]]; then
+  mkdir -p -- "$staging/etc"
+  printf '%s\n' "$SILL_APPLIANCE_RELEASE" > "$staging/etc/sill-release"
+fi
 mkdir -p -- "$output" "$staging/proc" "$staging/dev"
 install -m 0644 "$kernel" "$output/bzImage"
 

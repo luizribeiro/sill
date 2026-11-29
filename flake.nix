@@ -15,6 +15,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       rust-overlay,
       git-hooks,
@@ -58,6 +59,22 @@
           SILL_GUEST_INITRD = "${managedGuest}/initramfs.cpio.gz";
         };
       };
+      makeAppliance =
+        release: customInit:
+        let
+          bundleGuest = managedGuest.override { inherit release customInit; };
+          monitor = bootImage.override {
+            guestPaths = {
+              SILL_GUEST_KERNEL = "${bundleGuest}/bzImage";
+              SILL_GUEST_INITRD = "${bundleGuest}/initramfs.cpio.gz";
+            };
+          };
+        in
+        pkgs.callPackage ./nix/appliance-bundle.nix {
+          guest = bundleGuest;
+          inherit monitor release;
+        };
+      appliance = makeAppliance (self.rev or (self.dirtyRev or "local")) null;
       backendStopGuest = guest.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           install -m 0755 ${./nix/backend-stop-smoke.sh} storage-smoke
@@ -256,6 +273,7 @@
     in
     {
       packages.${system} = {
+        appliance-bundle = appliance;
         managed-image = managedImage;
         default = bootImage;
         boot-image = bootImage;
