@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from appliance_bundle import Bundle
+from appliance_state import lock_state, selected
 
 
 def fixtures(directory, release):
@@ -26,6 +27,12 @@ class ApplianceSelector(unittest.TestCase):
         self.candidate = fixtures(self.root, "second")
         self.enterContext(redirect_stdout(io.StringIO()))
         self.enterContext(redirect_stderr(io.StringIO()))
+
+    def test_state_lock_excludes_another_updater(self):
+        with lock_state(self.state) as fd:
+            self.assertIsNone(selected(fd))
+            with self.assertRaises(BlockingIOError), lock_state(self.state):
+                pass
 
     def test_rejects_missing_artifacts_and_invalid_manifest(self):
         (self.stable.root / "sill-monitor.bin").unlink()
