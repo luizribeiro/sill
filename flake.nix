@@ -110,6 +110,7 @@
       };
       operatorStorageGuest = guest.override {
         driverNetworkInit = ./guest/selected-driver-network-init;
+        persistentStorage = true;
       };
       operatorStorageImage = bootImage.override {
         guestPaths = {
