@@ -5,6 +5,10 @@ use super::{
     firmware_rom::{ROM_MAX, ROM_TOP},
 };
 
+#[cfg(test)]
+#[path = "firmware_tests.rs"]
+mod tests;
+
 const PAGES_PER_TABLE: usize = 512;
 const TABLE_BYTES: usize = PAGES_PER_TABLE * PAGE_SIZE;
 const READ_WRITE_EXECUTE: u64 = 7;
