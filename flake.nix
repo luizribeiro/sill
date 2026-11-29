@@ -518,6 +518,12 @@
         appliance-run = applianceRun;
         appliance-update = applianceUpdate;
         managed-image = managedImage;
+        kvm-preemption-image = capsuleImage "sill-kvm-preemption-capsule" (
+          pkgs.writeText "sill-kvm-preemption.S" ''
+            .set SIMPLE_PREEMPTION_CAPSULE, 1
+            ${builtins.readFile ./tests/preemption-capsule.S}
+          ''
+        );
         default = bootImage;
         boot-image = bootImage;
         multiboot2-image = multiboot2Image;

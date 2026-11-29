@@ -5,6 +5,7 @@
 _start:
     cli
     cld
+.ifndef SIMPLE_PREEMPTION_CAPSULE
     rdtsc
     mov ebx, eax
     mov ebp, edx
@@ -17,6 +18,7 @@ _start:
     cmp eax, ebx
     jb invalid_tsc
 
+.endif
 find_role:
     mov ebx, [esi + 0x228]
 search:
