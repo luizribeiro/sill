@@ -225,6 +225,8 @@
         };
       lockedAppSpinImage = capsuleImage "sill-locked-app-spin-capsule" ./tests/locked-app-spin.S;
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
+      watchdogSpinImage = capsuleImage "sill-watchdog-spin-capsule" ./tests/watchdog-spin.S;
+      watchdogStopImage = capsuleImage "sill-watchdog-stop-capsule" ./tests/watchdog-stop.S;
       smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
       linuxSmpAcpi = pkgs.runCommand "sill-linux-smp-acpi" { nativeBuildInputs = [ pkgs.python3 ]; } ''
         python3 ${./tests/linux-smp-acpi.py} "$out"
@@ -1020,6 +1022,13 @@
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        watchdog-monitor =
+          pkgs.runCommand "sill-watchdog-monitor" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-watchdog-monitor.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${watchdogSpinImage}/sill-monitor.bin ${watchdogStopImage}/sill-monitor.bin
+              touch "$out"
+            '';
         guest-shutdown = qemuCheck "sill-guest-shutdown" "${shutdownImage}/sill-monitor.bin" [
           "--ordered"
           "--expect"
