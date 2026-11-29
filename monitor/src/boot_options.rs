@@ -29,6 +29,38 @@ pub fn has_argument(arguments: &[u8], name: &[u8]) -> bool {
         .any(|argument| argument == name)
 }
 
+pub(crate) fn kvm_preemption_profile(arguments: &[u8]) -> bool {
+    let names = [
+        b"sill.dual".as_slice(),
+        b"sill.preempt".as_slice(),
+        b"sill.preempt.kvm".as_slice(),
+    ];
+    let options = arguments
+        .split(u8::is_ascii_whitespace)
+        .filter(|argument| argument.starts_with(b"sill."));
+    options.clone().count() == names.len()
+        && names
+            .iter()
+            .all(|name| options.clone().any(|argument| argument == *name))
+}
+
+#[cfg(test)]
+#[test]
+fn kvm_preemption_accepts_only_the_direct_cpu_profile() {
+    let valid = b"/boot/sill-monitor.bin sill.dual sill.preempt sill.preempt.kvm";
+    assert!(kvm_preemption_profile(valid));
+    assert!(kvm_preemption_profile(
+        b"sill.preempt.kvm sill.dual sill.preempt"
+    ));
+    assert!(!kvm_preemption_profile(
+        b"sill.dual sill.preempt.kvm sill.preempt.kvm"
+    ));
+    assert!(!kvm_preemption_profile(b"sill.dual sill.preempt.kvm"));
+    assert!(!kvm_preemption_profile(
+        b"sill.dual sill.preempt sill.preempt.kvm sill.net"
+    ));
+}
+
 pub(crate) fn watchdog_ib700(arguments: &[u8], supported: bool) -> bool {
     let mut values = arguments
         .split(|byte| byte.is_ascii_whitespace())
