@@ -2,6 +2,8 @@
 
 #[path = "../src/svm/console_output.rs"]
 mod console_output;
+#[path = "../src/svm/demand/eager_retirement.rs"]
+mod eager_retirement;
 #[path = "../src/svm/demand/revocation.rs"]
 mod revocation;
 
