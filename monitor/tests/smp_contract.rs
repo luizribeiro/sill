@@ -85,14 +85,48 @@ fn sipi_resets_to_real_mode_with_the_application_tables() {
 }
 
 #[test]
-fn linux_register_state_is_local_to_each_vcpu() {
+fn linux_svr_is_per_vcpu_and_init_resets_only_ap() {
     let addr = LAPIC_BASE + 0xf0;
+    let mut capsule = GuestLapic::new();
+    assert!(!capsule.accepts(addr, 4, false));
+    assert_eq!(capsule.read(AppCpu::Bsp, addr, 4), None);
+    assert_eq!(capsule.write(AppCpu::Bsp, addr, 4, 0x1ff), None);
+
     let mut linux = GuestLapic::linux();
+    assert!(linux.accepts(addr, 4, false));
+    assert!(linux.accepts(addr, 4, true));
+    assert!(!linux.accepts(addr + 1, 4, false));
+    assert!(!linux.accepts(addr, 2, true));
+    assert_eq!(linux.read(AppCpu::Bsp, addr, 4), Some(0xff));
+    assert_eq!(linux.read(AppCpu::Ap, addr, 4), Some(0xff));
     assert_eq!(
-        linux.write(AppCpu::Bsp, addr, 4, u32::MAX),
+        linux.write(AppCpu::Bsp, addr, 4, 0xffff_01fe),
         Some(Effect::Ignored)
     );
-    assert_eq!(linux.read(AppCpu::Bsp, addr, 4), Some(0x1ff));
+    assert_eq!(linux.read(AppCpu::Bsp, addr, 4), Some(0x1fe));
     assert_eq!(linux.read(AppCpu::Ap, addr, 4), Some(0xff));
-    assert_eq!(GuestLapic::new().read(AppCpu::Bsp, addr, 4), None);
+    assert_eq!(
+        linux.write(AppCpu::Ap, addr, 4, 0x1fd),
+        Some(Effect::Ignored)
+    );
+    linux.write(AppCpu::Bsp, LAPIC_BASE + 0x310, 4, 1 << 24);
+    assert_eq!(
+        linux.write(AppCpu::Bsp, LAPIC_BASE + 0x300, 4, 0xc500),
+        Some(Effect::ResetAp)
+    );
+    assert_eq!(linux.read(AppCpu::Ap, addr, 4), Some(0xff));
+    assert_eq!(linux.read(AppCpu::Bsp, addr, 4), Some(0x1fe));
+}
+
+#[test]
+fn linux_sipi_starts_once_in_allowed_low_ram() {
+    let mut lapic = GuestLapic::linux();
+    let mut bsp = |offset, value| lapic.write(AppCpu::Bsp, LAPIC_BASE + offset, 4, value);
+    assert_eq!(bsp(0x310, 1 << 24), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0xc500), Some(Effect::ResetAp));
+    assert_eq!(bsp(0x300, 0x8500), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0x0620), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0x069f), Some(Effect::Ignored));
+    assert_eq!(bsp(0x300, 0x0699), Some(Effect::LaunchAp { vector: 0x99 }));
+    assert_eq!(bsp(0x300, 0x0699), Some(Effect::Ignored));
 }

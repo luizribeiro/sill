@@ -148,13 +148,19 @@ impl GuestLapic {
                 self.ap = ApState::AwaitSipi;
                 Effect::ResetAp
             }
-            (ApState::AwaitSipi, value)
-                if value & !(1 << 14) == (SIPI_EDGE | u32::from(AP_TRAMPOLINE_VECTOR)) =>
-            {
-                self.ap = ApState::Runnable;
-                Effect::LaunchAp {
-                    vector: AP_TRAMPOLINE_VECTOR,
+            (ApState::AwaitSipi, 0x8500) if self.linux.is_some() => Effect::Ignored,
+            (ApState::AwaitSipi, value) if value & !((1 << 14) | 0xff) == SIPI_EDGE => {
+                let vector = value as u8;
+                let allowed = if self.linux.is_some() {
+                    (0x10..0x9f).contains(&vector) && vector != 0x20
+                } else {
+                    vector == AP_TRAMPOLINE_VECTOR
+                };
+                if !allowed {
+                    return Some(Effect::Ignored);
                 }
+                self.ap = ApState::Runnable;
+                Effect::LaunchAp { vector }
             }
             _ => return Some(Effect::Ignored),
         };
