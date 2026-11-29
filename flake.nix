@@ -246,6 +246,12 @@
       lockedAppSpinImage = capsuleImage "sill-locked-app-spin-capsule" ./tests/locked-app-spin.S;
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
       xstateSwitchImage = capsuleImage "sill-xstate-switch-capsule" ./tests/xstate-switch.S;
+      schedulingSpin = capsuleImage "sill-scheduling-spin-capsule" ./tests/scheduling-stats.S;
+      schedulingExitsSource = pkgs.writeText "sill-scheduling-exits.S" ''
+        .set SCHEDULE_EXITS, 1
+        ${builtins.readFile ./tests/scheduling-stats.S}
+      '';
+      schedulingExits = capsuleImage "sill-scheduling-exits-capsule" schedulingExitsSource;
       watchdogSpinImage = capsuleImage "sill-watchdog-spin-capsule" ./tests/watchdog-spin.S;
       watchdogStopImage = capsuleImage "sill-watchdog-stop-capsule" ./tests/watchdog-stop.S;
       smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
