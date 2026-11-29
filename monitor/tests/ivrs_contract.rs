@@ -1,6 +1,9 @@
 #[path = "../src/amdvi/pci.rs"]
 mod amdvi_pci;
 
+#[path = "ivrs/pci.rs"]
+mod pci_contract;
+
 #[path = "../src/amdvi/ivrs.rs"]
 mod ivrs;
 
@@ -101,21 +104,4 @@ fn rejects_ivhd_without_a_whole_device_entry_word() {
             assert_eq!(Ivrs::parse(&table).err(), Some(ParseError::BlockLength));
         }
     }
-}
-
-#[path = "ivrs/pci_fixture.rs"]
-mod pci_fixture;
-
-#[test]
-fn matches_the_exact_firmware_aperture() {
-    let table = Ivrs::parse(&discovery::TABLE).unwrap();
-    let Some(Descriptor::Hardware(ivhd)) = table.descriptors().next() else {
-        panic!()
-    };
-    let function = amdvi_pci::Function {
-        segment: 0,
-        requester: 8,
-    };
-    let result = amdvi_pci::corroborate(&ivhd, function, &pci_fixture::CAPTURED);
-    assert_eq!(result.unwrap().mmio_base, ivhd.mmio_base);
 }
