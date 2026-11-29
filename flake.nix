@@ -359,6 +359,14 @@
           ./monitor/src/svm/demand/shared/pool.rs
         ];
       };
+      proofSources.firmware_fwcfg = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/firmware_fwcfg.rs
+          ./monitor/src/svm/firmware_fwcfg.rs
+          ./monitor/src/svm/firmware_fwcfg_proof.rs
+        ];
+      };
       rustProof =
         name: proof:
         pkgs.runCommandCC name { nativeBuildInputs = [ kani ]; } ''
@@ -544,6 +552,7 @@
         firmware-rom-proof = rustProof "sill-firmware-rom-proof" "firmware_rom";
         firmware-pci-proof = rustProof "sill-firmware-pci-proof" "firmware_pci";
         firmware-apic-base-proof = rustProof "sill-firmware-apic-base-proof" "firmware_apic_base";
+        firmware-fwcfg-proof = rustProof "sill-firmware-fwcfg-proof" "firmware_fwcfg";
         locked-rtc-proof = rustProof "sill-locked-rtc-proof" "locked_rtc";
         revocation-proof = rustProof "sill-revocation-proof" "revocation";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
