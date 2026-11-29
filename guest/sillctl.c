@@ -14,9 +14,9 @@ enum {
     STATUS_PORT = COMMAND_PORT + 4,
     PORT_COUNT = 8,
     ABI_VERSION = 1,
-    APPLICATION_ID = 1,
+    APPLICATION_MAX_ID = 2,
     CREATE = 1,
-    STOP = (APPLICATION_ID << 8) | 2,
+    STOP = 2,
     ACCEPTED = 1,
     INVALID_COMMAND = 2,
     INVALID_STATE = 3,
@@ -45,7 +45,7 @@ static int lock_lifecycle(void)
     return fd;
 }
 
-static void check_reply(uint32_t reply)
+static unsigned check_reply(uint32_t reply)
 {
     if (field(reply, 0) != ABI_VERSION || field(reply, 3) != 0)
         errx(1, "invalid lifecycle reply");
@@ -54,8 +54,10 @@ static void check_reply(uint32_t reply)
         errx(1, "invalid lifecycle command");
     if (result == INVALID_STATE)
         errx(1, "invalid lifecycle state");
-    if (result != ACCEPTED || field(reply, 2) != APPLICATION_ID)
+    unsigned id = field(reply, 2);
+    if (result != ACCEPTED || id == 0 || id > APPLICATION_MAX_ID)
         errx(1, "invalid lifecycle reply");
+    return id;
 }
 
 int main(int argc, char **argv)
@@ -65,10 +67,11 @@ int main(int argc, char **argv)
         command = 0;
     } else if (argc == 2 && strcmp(argv[1], "create") == 0) {
         command = CREATE;
-    } else if (argc == 3 && strcmp(argv[1], "stop") == 0 && strcmp(argv[2], "1") == 0) {
-        command = STOP;
+    } else if (argc == 3 && strcmp(argv[1], "stop") == 0 &&
+               (argv[2][0] == '1' || argv[2][0] == '2') && argv[2][1] == '\0') {
+        command = ((uint32_t)(argv[2][0] - '0') << 8) | STOP;
     } else {
-        errx(2, "usage: sillctl status | create | stop 1");
+        errx(2, "usage: sillctl status | create | stop ID");
     }
     if (geteuid() != 0)
         errx(1, "requires guest root with CAP_SYS_RAWIO");
@@ -81,15 +84,17 @@ int main(int argc, char **argv)
     unsigned state = field(status, 1);
     unsigned id = field(status, 2);
     if (field(status, 0) != ABI_VERSION || state >= sizeof(states) / sizeof(states[0]) ||
-        id > APPLICATION_ID)
+        id > APPLICATION_MAX_ID)
         errx(1, "lifecycle ABI unavailable or incompatible");
 
     if (command == 0) {
         printf("state=%s id=%u reason=%u\n", states[state], id, field(status, 3));
     } else {
         outl(command, COMMAND_PORT);
-        check_reply(inl(COMMAND_PORT));
-        printf("%s accepted id=%u\n", argv[1], (unsigned)APPLICATION_ID);
+        id = check_reply(inl(COMMAND_PORT));
+        if (command != CREATE && id != field(command, 1))
+            errx(1, "mismatched lifecycle reply ID");
+        printf("%s accepted id=%u\n", argv[1], id);
     }
     close(lock);
     return 0;
