@@ -269,6 +269,8 @@ Keep the Nix output link for each retained release. The updater checks the candi
 
 Run `nix build -L .#checks.x86_64-linux.appliance-storage-rollback` to verify a failed update and recovery of a flushed operator disk.
 
+For one automatic replacement after a running QEMU process fails, run `nix run .#appliance-run -- --restart-on-failure ./storage-state`. The launcher waits for the failed process to exit and keeps both leases through the new boot. The replacement uses the same release and attachment with a fresh management credential. A clean exit, operator stop, or failure before the Application becomes ready ends the launch.
+
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. The legacy `storage-persistence` check uses nonpreemptive outer PIC routing. The selected Driver store polls PATA alongside the quantum timer.
