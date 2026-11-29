@@ -64,6 +64,41 @@ pub(super) fn map(owner: Owner, page: usize, flags: u64) -> Result<(*mut u8, boo
     }
 }
 
+pub(super) fn write(owner: Owner, gpa: usize, mut data: &[u8]) -> Result<(), &'static str> {
+    let chunks = Chunks::new(&APP.boot_ram_layout(false), gpa as u64, data.len() as u64)
+        .ok_or("Linux boot write outside shared sparse Application RAM")?;
+    for chunk in chunks {
+        let (frame, _) = map(owner, chunk.page_index, RAM).map_err(|error| match error {
+            MapError::Invalid => "invalid shared Application RAM leaf",
+            MapError::Limit => "shared Application backing limit cannot hold Linux boot data",
+        })?;
+        let (piece, rest) = data.split_at(chunk.len);
+        // SAFETY: The allocated frame belongs to this owner, and the chunk fits the frame.
+        unsafe { copy_nonoverlapping(piece.as_ptr(), frame.add(chunk.page_offset), piece.len()) };
+        data = rest;
+    }
+    Ok(())
+}
+
+pub(super) fn retire(owner: Owner) -> Option<usize> {
+    // SAFETY: The monitor has stopped and detached the only vCPU for this owner.
+    unsafe { (*addr_of_mut!(POOL)).retire(owner) }
+}
+
+pub(super) fn reclaim(owner: Owner, revocation: &Revocation) -> (usize, usize) {
+    // SAFETY: The monitor observed the flush after detachment, with no DMA or device access.
+    unsafe {
+        (*addr_of_mut!(POOL)).reclaim(owner, *revocation == Revocation::Observed, |index| {
+            write_bytes(frame_address(index) as *mut u8, 0, PAGE_SIZE);
+        })
+    }
+}
+
+pub(super) fn resident(owner: Owner) -> usize {
+    // SAFETY: The monitor uses the allocator only on its one CPU.
+    unsafe { (*addr_of!(POOL)).resident(owner) }
+}
+
 fn frame_address(index: usize) -> usize {
     BASE + index * PAGE_SIZE
 }
