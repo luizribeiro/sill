@@ -2,9 +2,10 @@ import argparse
 import math
 import sys
 
-from appliance_bundle import Bundle
+from appliance_bundle import Bundle, STORAGE
 from appliance_probe import BootFailure, probe_driver
 from appliance_state import lock_state, select, selected
+from appliance_storage_probe import probe_storage
 
 
 def update(fd, candidate, previous, probe):
@@ -29,11 +30,11 @@ def update(fd, candidate, previous, probe):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-x86_64")
-    parser.add_argument("--timeout", type=float, default=180)
+    parser.add_argument("--timeout", type=float)
     parser.add_argument("state")
     parser.add_argument("candidate", nargs="?")
     args = parser.parse_args()
-    if not math.isfinite(args.timeout) or args.timeout <= 0:
+    if args.timeout is not None and (not math.isfinite(args.timeout) or args.timeout <= 0):
         parser.error("--timeout must be a finite positive number")
     try:
         with lock_state(args.state) as fd:
@@ -44,8 +45,11 @@ def main():
                 print(previous.root)
                 return 0
             candidate = Bundle.load(args.candidate)
+            storage = candidate.profile == STORAGE
+            probe = probe_storage if storage else probe_driver
+            timeout = args.timeout if args.timeout is not None else (600 if storage else 180)
             return update(fd, candidate, previous,
-                          lambda bundle: probe_driver(args.qemu, bundle, args.timeout))
+                          lambda bundle: probe(args.qemu, bundle, timeout))
     except (BootFailure, OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
 
