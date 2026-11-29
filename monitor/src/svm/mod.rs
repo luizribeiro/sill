@@ -43,7 +43,7 @@ mod uart;
 mod upstream;
 pub(crate) mod vmcb;
 mod xstate;
-use demand::eager_retirement::EagerRetirement;
+use demand::{eager_retirement::EagerRetirement, shared::Shared};
 use vmcb::Vmcb;
 use xstate::{GuestXstate, XstatePolicy};
 
@@ -96,6 +96,7 @@ pub fn run(
     managed: bool,
     locked_application_io: bool,
     managed_reuse: bool,
+    mut shared: Option<Shared>,
 ) -> ! {
     assert!(
         !demand_application
@@ -154,8 +155,12 @@ pub fn run(
             device.prepare_failed();
             continue;
         }
-        let leaf_tables =
-            (demand_application && role == GuestRole::Application).then(demand::leaf_tables);
+        let leaf_tables = shared
+            .as_ref()
+            .and_then(|sparse| sparse.leaf_tables(role))
+            .or_else(|| {
+                (demand_application && role == GuestRole::Application).then(demand::leaf_tables)
+            });
         let tables = tables::initialize_guest(role, leaf_tables);
         let asid = if concurrent_applications {
             NonZeroU32::new(role.slot() as u32 + 1).expect("nonzero guest ASID")
@@ -193,6 +198,9 @@ pub fn run(
     }
     if demand_application {
         demand::report();
+    }
+    if let Some(sparse) = &shared {
+        sparse.report();
     }
     let mut startup = [GuestRole::Application, GuestRole::ApplicationPeer].map(|role| {
         let layout = storage_mailbox.filter(|_| storage_ready)?;
@@ -254,6 +262,11 @@ pub fn run(
             if demand_application && role == GuestRole::Driver {
                 demand::scrub(&revocation);
             }
+            if role == GuestRole::Driver
+                && let Some(sparse) = &mut shared
+            {
+                sparse.scrub();
+            }
             if managed
                 && role == GuestRole::Driver
                 && let Some(pages) = managed_retirement.scrub(|address| {
@@ -287,7 +300,8 @@ pub fn run(
                 if let Some(xstate) = xstate {
                     let flush = revocation.request(role);
                     let managed_flush = managed_retirement.request(role);
-                    if flush.is_some() || managed_flush.is_some() {
+                    let shared_flush = shared.as_ref().and_then(|sparse| sparse.request(role));
+                    if flush.is_some() || managed_flush.is_some() || shared_flush.is_some() {
                         vmcb.request_revocation_flush();
                     } else {
                         vmcb.flush_tlb();
@@ -339,6 +353,9 @@ pub fn run(
                     if managed_retirement.observe(managed_flush, vmcb.exit_code()) {
                         let _ = writeln!(Serial, "\nSILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED");
                     }
+                    if let (Some(sparse), Some(request)) = (&mut shared, shared_flush) {
+                        sparse.observe(request, vmcb.exit_code());
+                    }
                 } else {
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, role_regs);
                 }
@@ -368,7 +385,9 @@ pub fn run(
                 }
                 continue;
             }
-            let demand_result = if demand_application {
+            let demand_result = if let Some(sparse) = &shared {
+                sparse.fault(role, vmcb)
+            } else if demand_application {
                 demand::handle(role, vmcb)
             } else {
                 Ok(false)
@@ -390,7 +409,11 @@ pub fn run(
             {
                 stopped[role.slot()] = true;
                 if concurrent_applications && role.is_application() {
-                    tables::detach_guest(role);
+                    if let Some(sparse) = &mut shared {
+                        sparse.retire(role);
+                    } else {
+                        tables::detach_guest(role);
+                    }
                 }
                 if let Some(device) = application_lifecycle(&mut lifecycle, role) {
                     device.record_exit(matches!(reason, exits::GuestExit::Shutdown));

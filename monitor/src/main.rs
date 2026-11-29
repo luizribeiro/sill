@@ -33,6 +33,7 @@ struct BootProfile<'a> {
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
     demand: bool,
+    shared_demand: bool,
     max_app_pages: usize,
     storage_ready: bool,
     storage_select: bool,
@@ -56,6 +57,10 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         // SAFETY: Boot selection verified the exclusive App window before any guest runs.
         unsafe { svm::demand::prepare(profile.max_app_pages) };
     }
+    let shared = profile.shared_demand.then(|| {
+        // SAFETY: Boot verified the arena and excluded DMA, devices, and other sparse ownership.
+        unsafe { svm::demand::shared::Shared::prepare(profile.max_app_pages) }
+    });
     let mut entries = [0; memory::MAX_GUESTS];
     for (&role, entry) in profile.roles.iter().zip(&mut entries) {
         let loaded = linux::load(
@@ -76,8 +81,13 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
             profile.linux_smp && role == memory::GuestRole::Application,
-            (profile.demand && role == memory::GuestRole::Application)
-                .then_some(svm::demand::write as linux::BootWrite),
+            shared
+                .as_ref()
+                .and_then(|sparse| sparse.writer(role))
+                .or_else(|| {
+                    (profile.demand && role == memory::GuestRole::Application)
+                        .then_some(svm::demand::write as linux::BootWrite)
+                }),
         );
         match loaded {
             Ok(address) => *entry = address,
@@ -110,6 +120,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.managed,
         profile.locked_application_io,
         profile.managed_reuse,
+        shared,
     )
 }
 
@@ -138,8 +149,14 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     };
     let arguments = &command[..length];
     let roles = boot_options::roles(arguments);
+    let shared_demand = boot_options::has_argument(arguments, b"sill.demand.shared");
     assert!(
-        physical_end >= boot_options::guest_ram_end(roles) as u64,
+        !shared_demand || roles.len() == memory::MAX_GUESTS,
+        "sill.demand.shared requires sill.apps=2"
+    );
+    let backing_roles = if shared_demand { &roles[..2] } else { roles };
+    assert!(
+        physical_end >= boot_options::guest_ram_end(backing_roles) as u64,
         "insufficient guest RAM"
     );
     let networking = boot_options::has_argument(arguments, b"sill.net");
@@ -181,9 +198,9 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let max_app_pages = boot_options::demand_budget::app_backing_limit(
         arguments,
-        demand,
+        demand || shared_demand,
         memory::GUEST_SIZE / svm::PAGE_SIZE,
-        1,
+        if shared_demand { 2 } else { 1 },
     );
     let storage_ready = boot_options::block_ready(
         arguments,
@@ -225,6 +242,18 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         roles.len() != memory::MAX_GUESTS || (guest_serial && locked_application_io),
         "sill.apps=2 requires independent serial consoles and locked Application I/O"
     );
+    assert!(
+        !shared_demand
+            || (locked_application_io
+                && preemption
+                && guest_serial
+                && !demand
+                && !networking
+                && !storage_mailbox
+                && !smp
+                && !managed),
+        "sill.demand.shared requires locked CPU-only concurrent guests with serial consoles"
+    );
     let managed_reuse = boot_options::has_argument(arguments, b"sill.manage.reuse");
     assert!(
         !storage_pair
@@ -261,7 +290,12 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         );
         // SAFETY: The direct QEMU Multiboot loader supplies the bounded boot objects.
         unsafe {
-            boot_verification::verify(boot_info, length, physical_end.min(1 << 30) as usize, roles)
+            boot_verification::verify(
+                boot_info,
+                length,
+                physical_end.min(1 << 30) as usize,
+                backing_roles,
+            )
         };
         let _ = writeln!(Serial, "SILL_BOOT_RAM_VERIFIED");
     }
@@ -278,6 +312,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         disk_smoke,
         preemption,
         demand,
+        shared_demand,
         max_app_pages,
         storage_ready,
         storage_select,

@@ -3,6 +3,7 @@ pub(crate) mod eager_retirement;
 mod frames;
 mod ranges;
 pub(super) mod revocation;
+pub(crate) mod shared;
 
 use core::{
     fmt::Write,

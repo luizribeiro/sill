@@ -134,7 +134,10 @@ fn initialize_tables(
         write_volatile(tables.pdpt.as_mut_ptr(), tables.pd.as_ptr() as u64 | 7);
     }
     if let Some(base) = leaf_tables {
-        assert_eq!(role, GuestRole::Application);
+        assert!(matches!(
+            role,
+            GuestRole::Application | GuestRole::ApplicationPeer
+        ));
         assert!(base.is_multiple_of(PAGE_SIZE));
         tables.pd.fill(0);
         for (index, entry) in tables.pd[..GUEST_SIZE / HUGE_PAGE_SIZE]

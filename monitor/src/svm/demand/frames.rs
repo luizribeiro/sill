@@ -7,7 +7,7 @@ use core::{
 
 use super::super::{Aligned, PAGE_SIZE};
 use super::revocation::Revocation;
-pub(super) use pool::{FIRMWARE, MapError, RAM};
+pub(super) use pool::{FIRMWARE, MapError, RAM, mapped_frame};
 use pool::{PAGE_COUNT, Pool};
 
 static mut LEAVES: Aligned<[u64; PAGE_COUNT]> = Aligned([0; PAGE_COUNT]);
