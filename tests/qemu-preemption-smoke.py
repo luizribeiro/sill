@@ -20,14 +20,17 @@ def smoke(image, qemu, arguments, timeout, **options):
     )
 
 
-def main(image, qemu):
-    smoke(image, qemu, "sill.dual sill.preempt", 15, check=True)
-    cooperative = smoke(image, qemu, "sill.dual", 3, text=True, capture_output=True)
+def main(image, qemu, locked_profile=""):
+    arguments = f"sill.dual {locked_profile}".rstrip()
+    smoke(image, qemu, f"{arguments} sill.preempt", 15, check=True)
+    cooperative = smoke(image, qemu, arguments, 3, text=True, capture_output=True)
     print(cooperative.stdout, end="")
     lines = cooperative.stdout.splitlines()
     if cooperative.returncode != 1 or "serial check timed out" not in cooperative.stderr:
         raise RuntimeError(f"cooperative spin should hit the deadline: {cooperative.stderr}")
-    if SPIN not in lines or HEARTBEAT in lines[lines.index(SPIN) + 1:]:
+    # The locked App’s final UART byte can yield one Driver turn before the loop.
+    in_flight = 1 if locked_profile else 0
+    if SPIN not in lines or lines[lines.index(SPIN) + 1:].count(HEARTBEAT) > in_flight:
         raise RuntimeError("cooperative spin did not stall its peer after entering the loop")
 
 
