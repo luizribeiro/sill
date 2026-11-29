@@ -164,6 +164,44 @@ fn walks_all_conventional_capability_slots_before_reporting_absence() {
     assert_eq!(corroborate(&unit, FUNCTION, &config), Err(Error::Chain));
 }
 
+#[path = "../../src/boot_verification/amdvi_pci_policy.rs"]
+mod policy;
+
+#[test]
+fn emulated_policy_qualifies_the_bridge_and_function_before_extra_reads() {
+    let mut unit = units().into_iter().next().unwrap();
+    let bridge = 0x8000_0000;
+    let identity = 0x8000_0800;
+    let mut reads = Vec::new();
+    assert_eq!(
+        policy::corroborate(&unit, |key| {
+            reads.push(key);
+            u32::MAX
+        }),
+        Err(policy::Error::Bridge)
+    );
+    assert_eq!(reads, [bridge]);
+    reads.clear();
+    assert_eq!(
+        policy::corroborate(&unit, |key| {
+            reads.push(key);
+            if key == bridge {
+                0x29c0_8086
+            } else {
+                0x1237_8086
+            }
+        }),
+        Err(policy::Error::Device)
+    );
+    assert_eq!(reads, [bridge, identity]);
+
+    unit.segment = 1;
+    assert_eq!(
+        policy::corroborate(&unit, |_| panic!("segment mismatch accessed PCI")),
+        Err(policy::Error::Segment)
+    );
+}
+
 #[test]
 fn selects_only_aligned_conventional_registers_in_segment_zero() {
     use crate::amdvi_pci::selector;
