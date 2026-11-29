@@ -2,13 +2,14 @@ use core::{
     arch::{asm, global_asm, x86_64::__cpuid_count},
     fmt::Write,
     mem::{offset_of, size_of},
+    num::NonZeroU32,
     ptr::{addr_of, addr_of_mut, write_bytes},
     slice,
 };
 
 use crate::{
     linux,
-    memory::{GuestRam, GuestRole},
+    memory::{GuestRam, GuestRole, MAX_GUESTS},
     serial::{ConsolePort, Serial},
 };
 
@@ -69,10 +70,10 @@ struct Registers {
 
 const _: () = assert!(offset_of!(Registers, extended) == 48 && size_of::<Registers>() == 112);
 
-static mut VMCBS: [Aligned<Vmcb>; 2] = [Aligned(Vmcb::zero()), Aligned(Vmcb::zero())];
+static mut VMCBS: [Aligned<Vmcb>; MAX_GUESTS] = [const { Aligned(Vmcb::zero()) }; MAX_GUESTS];
 static mut HOST_AUX: Aligned<[u8; PAGE_SIZE]> = Aligned([0; PAGE_SIZE]);
 static mut HOST_SAVE: Aligned<[u8; PAGE_SIZE]> = Aligned([0; PAGE_SIZE]);
-static mut GUEST_XSTATE: [GuestXstate; 2] = [GuestXstate::reset(), GuestXstate::reset()];
+static mut GUEST_XSTATE: [GuestXstate; MAX_GUESTS] = [const { GuestXstate::reset() }; MAX_GUESTS];
 
 unsafe extern "C" {
     fn enter_vm(vmcb: u64, host_aux: u64, registers: *mut Registers);
@@ -80,7 +81,7 @@ unsafe extern "C" {
 
 pub fn run(
     roles: &[GuestRole],
-    entries: [u64; 2],
+    entries: [u64; MAX_GUESTS],
     tsc_khz: Option<u64>,
     networking: bool,
     storage_mailbox: bool,
@@ -98,6 +99,14 @@ pub fn run(
         !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
         "sparse Application RAM requires the CPU-only dual profile"
     );
+    let concurrent_applications = roles.contains(&GuestRole::ApplicationPeer);
+    if concurrent_applications {
+        assert!(locked_application_io);
+        assert!(
+            __cpuid_count(0x8000_000a, 0).ebx > MAX_GUESTS as u32,
+            "concurrent Applications require a distinct ASID for every guest"
+        );
+    }
     initialize_svm();
     let virtual_legacy = roles.len() > 1;
     let xstate = virtual_legacy.then(XstatePolicy::detect);
@@ -121,12 +130,16 @@ pub fn run(
         tables::lock_application_io();
         let _ = writeln!(Serial, "SILL_APPLICATION_IO_LOCKED");
     }
-    let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
+    let mut legacy =
+        core::array::from_fn::<_, MAX_GUESTS, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
     if guest_serial {
         legacy[GuestRole::Driver.slot()].attach_console(ConsolePort::DRIVER);
         legacy[GuestRole::Application.slot()].attach_console(ConsolePort::APPLICATION);
+        if concurrent_applications {
+            legacy[GuestRole::ApplicationPeer.slot()].attach_console(ConsolePort::APPLICATION_PEER);
+        }
     }
-    let mut registers = [Registers::default(), Registers::default()];
+    let mut registers = core::array::from_fn::<_, MAX_GUESTS, _>(|_| Registers::default());
     let mut lifecycle = managed.then(lifecycle::Lifecycle::new);
     let mut replacement = managed_reuse.then(replacement::Replacement::new);
     for (&role, entry) in roles.iter().zip(entries) {
@@ -140,6 +153,19 @@ pub fn run(
         let leaf_tables =
             (demand_application && role == GuestRole::Application).then(demand::leaf_tables);
         let tables = tables::initialize_guest(role, leaf_tables);
+        let asid = if concurrent_applications {
+            NonZeroU32::new(role.slot() as u32 + 1).expect("nonzero guest ASID")
+        } else {
+            Vmcb::DEFAULT_ASID
+        };
+        if concurrent_applications {
+            let _ = writeln!(
+                Serial,
+                "SILL_CONCURRENT_GUEST {role:?} asid={} root={:#x}",
+                asid.get(),
+                tables.nested
+            );
+        }
         if managed_reuse && role == GuestRole::Application {
             let _ = writeln!(
                 Serial,
@@ -157,7 +183,7 @@ pub fn run(
             entry,
             virtual_legacy,
             preemption,
-            Vmcb::DEFAULT_ASID,
+            asid,
         );
         registers[role.slot()].rsi = linux::BOOT_PARAMS as u64;
     }
@@ -171,7 +197,7 @@ pub fn run(
         )
     });
     let _ = writeln!(Serial, "SILL_GUEST_START");
-    let mut stopped = [false; 2];
+    let mut stopped = [false; MAX_GUESTS];
     let mut revocation = demand::revocation::Revocation::Dormant;
     let mut managed_retirement = EagerRetirement::new();
     loop {
@@ -332,6 +358,11 @@ pub fn run(
                 && let Err(reason) = demand_result.and_then(|_| exits::handle(vmcb, role_regs))
             {
                 stopped[role.slot()] = true;
+                if concurrent_applications
+                    && matches!(role, GuestRole::Application | GuestRole::ApplicationPeer)
+                {
+                    tables::detach_guest(role);
+                }
                 if role == GuestRole::Application
                     && let Some(device) = &mut lifecycle
                 {
@@ -408,7 +439,7 @@ fn retire_managed_app(app_retirement: &mut EagerRetirement, second_app: bool) {
 
 fn runnable(
     role: GuestRole,
-    stopped: &[bool; 2],
+    stopped: &[bool; MAX_GUESTS],
     lifecycle: Option<&lifecycle::Lifecycle>,
 ) -> bool {
     !stopped[role.slot()]

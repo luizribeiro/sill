@@ -1,6 +1,6 @@
 use core::ptr::{addr_of, addr_of_mut, write_volatile};
 
-use crate::memory::{self, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE};
+use crate::memory::{self, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE, MAX_GUESTS};
 
 use super::{Aligned, PAGE_SIZE};
 
@@ -43,8 +43,8 @@ impl NestedTables {
     }
 }
 
-static mut NPT: [Aligned<NestedTables>; 2] =
-    [Aligned(NestedTables::zero()), Aligned(NestedTables::zero())];
+static mut NPT: [Aligned<NestedTables>; MAX_GUESTS] =
+    [const { Aligned(NestedTables::zero()) }; MAX_GUESTS];
 static mut REPLACEMENT_NPT: Aligned<NestedTables> = Aligned(NestedTables::zero());
 
 pub struct TableAddresses {
@@ -146,8 +146,13 @@ fn initialize_tables(
     } else {
         tables.pd = memory::guest_page_directory(GuestRam::for_role(role));
     }
+    let io_role = if role == GuestRole::ApplicationPeer {
+        GuestRole::Application
+    } else {
+        role
+    };
     TableAddresses {
-        io: unsafe { addr_of!(IOPM[role.slot()]) as u64 },
+        io: unsafe { addr_of!(IOPM[io_role.slot()]) as u64 },
         msrs: addr_of!(MSRPM) as u64,
         nested: tables.root.as_ptr() as u64,
     }
@@ -165,8 +170,12 @@ pub(super) fn detach_replacement() {
 }
 
 pub(super) fn detach_application() {
-    // SAFETY: The stopped Application owns a distinct, monitor-only NPT slot.
-    unsafe { (*addr_of_mut!(NPT[GuestRole::Application.slot()].0)).detach() };
+    detach_guest(GuestRole::Application);
+}
+
+pub(super) fn detach_guest(role: GuestRole) {
+    // SAFETY: The caller has stopped the vCPUs using this monitor-only NPT slot.
+    unsafe { (*addr_of_mut!(NPT[role.slot()].0)).detach() };
 }
 
 #[cfg(test)]
@@ -191,9 +200,13 @@ fn locks_only_application_io_for_both_generations() {
     lock_application_io();
     let original = initialize_guest(GuestRole::Application, None);
     let replacement = initialize_replacement();
+    let peer = initialize_guest(GuestRole::ApplicationPeer, None);
     assert_eq!(original.io, replacement.io);
+    assert_eq!(original.io, peer.io);
     assert_eq!(original.io, addr_of!(IOPM) as u64 + (3 * PAGE_SIZE) as u64);
     assert_ne!(original.nested, replacement.nested);
+    assert_ne!(original.nested, peer.nested);
+    assert_ne!(replacement.nested, peer.nested);
     // SAFETY: The lock has completed and no test mutates these statics concurrently.
     let iopm = unsafe { &*addr_of!(IOPM) };
     assert_eq!(iopm[GuestRole::Driver.slot()].0, driver_before);

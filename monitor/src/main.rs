@@ -52,7 +52,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         // SAFETY: Boot selection verified the exclusive App window before any guest runs.
         unsafe { svm::demand::prepare(profile.max_app_pages) };
     }
-    let mut entries = [0; 2];
+    let mut entries = [0; memory::MAX_GUESTS];
     for (&role, entry) in profile.roles.iter().zip(&mut entries) {
         let loaded = linux::load(
             KERNEL,
@@ -79,7 +79,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     }
     if profile.smp {
         svm::smp_run::run(
-            entries,
+            [entries[0], entries[1]],
             tsc_khz.expect("sill.smp requires dual guests"),
             profile.linux_smp,
         );
