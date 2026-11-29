@@ -1,3 +1,4 @@
+#[cfg(any(kani, test, feature = "firmware-image"))]
 use super::PAGE_SIZE;
 
 #[cfg(kani)]

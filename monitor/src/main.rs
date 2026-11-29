@@ -130,12 +130,10 @@ fn load_linux(
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
             profile.linux_smp && role == GuestRole::Application,
-            shared
-                .and_then(|sparse| sparse.writer(role))
-                .or_else(|| {
-                    (profile.demand && role == GuestRole::Application)
-                        .then_some(svm::demand::write as linux::BootWrite)
-                }),
+            shared.and_then(|sparse| sparse.writer(role)).or_else(|| {
+                (profile.demand && role == GuestRole::Application)
+                    .then_some(svm::demand::write as linux::BootWrite)
+            }),
         );
         match loaded {
             Ok(address) => *entry = address,
