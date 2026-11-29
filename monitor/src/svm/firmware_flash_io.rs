@@ -50,18 +50,26 @@ impl VariableFlash {
         {
             return None;
         }
-        let offset = self.window.offset(vmcb.exit_info2() as usize)?;
-        let array_visible = self.state.array_visible();
+        let guest = vmcb.exit_info2() as usize;
+        let present = reason & PRESENT != 0;
         let writing = reason & WRITE != 0;
-        if (reason & PRESENT != 0) != array_visible || (array_visible && !writing) {
+        let Some(offset) = self.window.offset(guest) else {
+            if !(present && writing && self.rom.contains_high_code_byte(guest)) {
+                return None;
+            }
+            let access = self.decode_access(vmcb)?;
+            if !access.write || access.width != 1 {
+                return None;
+            }
+            vmcb.advance(u64::from(access.length));
+            return Some(());
+        };
+        let array_visible = self.state.array_visible();
+        if present != array_visible || (array_visible && !writing) {
             return None;
         }
 
-        // SAFETY: The scheduler owns this firmware guest's RAM while its sole vCPU is stopped.
-        let ram = unsafe { guest_ram(GuestRole::Single, None) };
-        let mut instruction = [0; 15];
-        let length = mmio::fetch(vmcb, ram, Some(self.rom), &mut instruction);
-        let access = mmio_decode::decode(&instruction[..length])?;
+        let access = self.decode_access(vmcb)?;
         if access.width != 1 || access.write != writing {
             return None;
         }
@@ -80,5 +88,13 @@ impl VariableFlash {
         }
         vmcb.advance(u64::from(access.length));
         Some(())
+    }
+
+    fn decode_access(&self, vmcb: &Vmcb) -> Option<mmio_decode::Access> {
+        // SAFETY: The scheduler owns this firmware guest's RAM while its sole vCPU is stopped.
+        let ram = unsafe { guest_ram(GuestRole::Single, None) };
+        let mut instruction = [0; 15];
+        let length = mmio::fetch(vmcb, ram, Some(self.rom), &mut instruction);
+        mmio_decode::decode(&instruction[..length])
     }
 }

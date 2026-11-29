@@ -87,13 +87,27 @@ long_entry:
     cmp byte ptr [rbx + 4096], 0x5a
     jne invalid
 
+    lea rax, [rip + print]
+    mov r8b, byte ptr [rax]
+    mov byte ptr [rax], 0x90
+    cmp byte ptr [rax], r8b
+    jne invalid
+    mov dl, 0xcc
+    mov byte ptr [rax], dl
+    cmp byte ptr [rax], r8b
+    jne invalid
+
     lea rsi, [rip + ready_marker]
     call print
 .ifdef EXECUTE_VARS
     lea rax, [rbx + 4096]
     jmp rax
 .else
-    mov eax, ROM_BASE
+.ifdef WRITE_ALIAS
+    mov eax, 0xf0000
+.else
+    mov eax, VARS - 4096
+.endif
     mov byte ptr [rax], 0x12
 .endif
 

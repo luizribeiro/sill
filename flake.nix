@@ -304,13 +304,13 @@
         '';
       };
       firmwareVarsFixture =
-        execute:
+        terminal:
         let
           vars = pkgs.runCommand "sill-firmware-vars-template" { } ''
             head -c 8192 /dev/zero | tr '\000' '\132' > "$out"
           '';
           rom = pkgs.runCommand "sill-firmware-vars-rom" { nativeBuildInputs = [ pkgs.binutils ]; } ''
-            as --64 ${pkgs.lib.optionalString execute "--defsym EXECUTE_VARS=1"} ${./tests/firmware-vars.S} -o firmware.o
+            as --64 --defsym ${terminal}=1 ${./tests/firmware-vars.S} -o firmware.o
             objcopy -O binary -j .text firmware.o "$out"
           '';
         in
@@ -601,7 +601,9 @@
         '';
         firmware-vars = pkgs.runCommand "sill-firmware-vars" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-firmware-vars.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
-            ${firmwareVarsFixture false}/sill-monitor.bin ${firmwareVarsFixture true}/sill-monitor.bin
+            ${firmwareVarsFixture "WRITE_OUTSIDE"}/sill-monitor.bin \
+            ${firmwareVarsFixture "EXECUTE_VARS"}/sill-monitor.bin \
+            ${firmwareVarsFixture "WRITE_ALIAS"}/sill-monitor.bin
           touch "$out"
         '';
         firmware-edk2-pci =

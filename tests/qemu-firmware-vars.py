@@ -47,7 +47,8 @@ def rejects_cpu_without_nested_nx(qemu, image):
 
 
 if __name__ == "__main__":
-    qemu, write_image, execute_image = sys.argv[1:]
-    exercise(qemu, write_image, "0x100000007", "0xfffe0000")
+    qemu, outside_image, execute_image, alias_image = sys.argv[1:]
+    exercise(qemu, outside_image, "0x100000006", "0xfffdd000")
     exercise(qemu, execute_image, "0x100000015", "0xfffdf000")
-    rejects_cpu_without_nested_nx(qemu, write_image)
+    exercise(qemu, alias_image, "0x100000007", "0xf0000")
+    rejects_cpu_without_nested_nx(qemu, outside_image)
