@@ -586,6 +586,18 @@
               mkdir "$out"
               cp "$TMPDIR"/frame-model/*.log "$out/"
             '';
+        shared-cpu-traces =
+          pkgs.runCommandCC "sill-shared-cpu-traces"
+            {
+              nativeBuildInputs = [
+                toolchain
+                pkgs.python3
+                pkgs.tlaplus
+              ];
+            }
+            ''
+              sh ${./tests/frame-retirement-model}/check-shared-traces.sh ${./monitor} "$out"
+            '';
         storage-readiness-model =
           pkgs.runCommand "sill-storage-readiness-model" { nativeBuildInputs = [ pkgs.tlaplus ]; }
             ''
