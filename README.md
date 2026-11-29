@@ -99,6 +99,8 @@ Run `nix build .#checks.x86_64-linux.demand-touch` to exercise eight distinct pa
 
 Run `nix build .#checks.x86_64-linux.smp` to exercise two Application vCPUs with the bundled QEMU capsule. The BSP starts the AP through guest-local xAPIC and reads a word written by the AP into shared Application RAM. The Driver runs alongside both. The `sill.smp` test profile requires dual eager CPU-only guests on QEMU TCG.
 
+Run `nix build -L .#checks.x86_64-linux.linux-smp` to boot the pinned Linux kernel on two Application vCPUs. The check pins work to each CPU and waits for a later Driver heartbeat. This trusted QEMU profile uses guest-local xAPIC and samples each timer on its vCPU’s scheduling turn.
+
 ## Project status
 
 The prototype assumes trusted guests and defaults to cooperative scheduling. IOMMU-backed physical device assignment is planned. See [PLAN.md](PLAN.md) for the project roadmap.
