@@ -5,6 +5,7 @@ fn firmware_rom_admission_and_leaf_permissions() {
     let base: usize = kani::any();
     let size: usize = kani::any();
     let guest: usize = kani::any();
+    let byte_address: usize = kani::any();
     kani::assume(guest & 4095 == 0);
 
     let rom = FirmwareRom::new(base, size);
@@ -28,6 +29,10 @@ fn firmware_rom_admission_and_leaf_permissions() {
         };
         let entry = rom.page(guest);
         assert_eq!(entry.is_some(), distance.is_some());
+        assert_eq!(
+            rom.contains_high_code_byte(byte_address),
+            (high_end - size..high_end).contains(&byte_address)
+        );
         if let Some(distance) = distance {
             let entry = entry.unwrap();
             assert_eq!(entry & 4095, 5);

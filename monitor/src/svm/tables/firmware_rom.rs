@@ -91,8 +91,17 @@ impl FirmwareRom {
         self.offset(guest).is_some()
     }
 
+    #[cfg(any(test, kani, feature = "firmware-vars"))]
+    pub(crate) fn contains_high_code_byte(self, guest: usize) -> bool {
+        self.high_range().contains(&guest)
+    }
+
+    fn high_range(self) -> core::ops::Range<usize> {
+        ROM_TOP - self.size..ROM_TOP
+    }
+
     fn offset(self, guest: usize) -> Option<usize> {
-        let high = ROM_TOP - self.size..ROM_TOP;
+        let high = self.high_range();
         let low = LEGACY_TOP - self.size.min(LEGACY_MAX)..LEGACY_TOP;
         if high.contains(&guest) {
             Some(guest - high.start)
@@ -144,6 +153,11 @@ fn resolves_firmware_aliases_before_eager_ram() {
     assert!(!rom.contains(legacy_alias - 1));
     assert!(rom.contains(legacy_alias));
     assert!(rom.contains(ROM_TOP - 1));
+    assert!(rom.contains_high_code_byte(ROM_TOP - PAGE_SIZE));
+    assert!(rom.contains_high_code_byte(ROM_TOP - 1));
+    assert!(!rom.contains_high_code_byte(ROM_TOP));
+    assert!(!rom.contains_high_code_byte(legacy_alias));
+    assert!(!rom.contains_high_code_byte(ROM_TOP - PAGE_SIZE - 1));
     assert_eq!(rom.read(&ram, legacy_alias - 1), Some(0x34));
     assert_eq!(rom.read(&ram, legacy_alias), Some(0x87));
     assert_eq!(rom.read(&ram, ROM_TOP - PAGE_SIZE), Some(0x87));
