@@ -9,6 +9,10 @@ from qemu_serial_transport import connect, drain_pending, guest, read_output, re
 
 DRIVER, FIRST, PEER = "driver", "application", "peer"
 PROFILE = ("sill.app.lock-io", "sill.apps=2", "sill.manage")
+INITIAL_TIMEOUT = 420
+NETWORK_SHELL_TIMEOUT = 600
+NETWORK_COMMAND_TIMEOUT = 60
+NETWORK_HTTP_TIMEOUT = 60
 
 
 def exercise(process, paths, qmp, deadline, request=None):
@@ -26,22 +30,32 @@ def exercise(process, paths, qmp, deadline, request=None):
             if any(output[name] for name in idle):
                 raise RuntimeError("An Application console emitted bytes before its Create")
 
-        def wait(name, marker, start=0, exact=True):
+        def phase_deadline(timeout):
+            return time.monotonic() + timeout if request is not None else deadline
+
+        def wait(name, marker, start=0, exact=True, until=deadline):
             while True:
                 data = output[name][start:].replace(b"\r", b"")
                 if marker in (data.split(b"\n")[:-1] if exact else data):
                     return data.split(b"\n")[:-1]
-                remaining = deadline - time.monotonic()
+                remaining = until - time.monotonic()
                 if remaining <= 0:
                     raise RuntimeError(f"Timed out waiting for {marker!r} on {name}")
                 pump(remaining)
 
+        def shell(name, prompt):
+            started = time.monotonic()
+            wait(name, prompt, exact=False, until=phase_deadline(NETWORK_SHELL_TIMEOUT))
+            if request is not None:
+                print(f"{name} shell ready after {time.monotonic() - started:.3f}s", flush=True)
+
         def command(name, text, response, status=0):
+            until = phase_deadline(NETWORK_COMMAND_TIMEOUT)
             start = len(output[name])
             check = b"; printf '\\nSILL_CTL_EXIT=%s\\nSILL_COMMAND_DONE\\n' \"$?\"\n"
-            write_console(ports[name], text + check, deadline)
+            write_console(ports[name], text + check, until)
             marker = b"SILL_CTL_EXIT=" + str(status).encode()
-            lines = wait(name, b"SILL_COMMAND_DONE", start)
+            lines = wait(name, b"SILL_COMMAND_DONE", start, until=until)
             if response not in lines or marker not in lines:
                 raise RuntimeError(f"Unexpected {name} reply to {text!r}: {lines!r}")
 
@@ -60,22 +74,22 @@ def exercise(process, paths, qmp, deadline, request=None):
         try:
             resume(qmp, process, deadline)
             wait("monitor", b"SILL_APPLICATION_IO_LOCKED")
-            wait(DRIVER, b"driver# ", exact=False)
+            shell(DRIVER, b"driver# ")
             ctl(b"status 1", empty)
             ctl(b"status 2", empty)
             idle.remove(PEER)
             ctl(b"create 2", b"create accepted id=2")
-            wait(PEER, b"application# ", exact=False)
+            shell(PEER, b"application# ")
             ctl(b"status 2", b"state=running id=2 reason=0")
             ctl(b"status 1", empty)
             if request is not None:
                 publish(PEER, b"peer-only")
                 request(PEER, b"peer-only")
-            drain_pending(pump, deadline)
+            drain_pending(pump, phase_deadline(NETWORK_COMMAND_TIMEOUT))
 
             idle.remove(FIRST)
             ctl(b"create 1", b"create accepted id=1")
-            wait(FIRST, b"application# ", exact=False)
+            shell(FIRST, b"application# ")
             ctl(b"status 1", b"state=running id=1 reason=0")
             for name, value in ((FIRST, b"first"), (PEER, b"peer")):
                 command(name, b"sillctl status 2", b"sillctl: lifecycle ABI unavailable or incompatible", 1)
@@ -87,20 +101,24 @@ def exercise(process, paths, qmp, deadline, request=None):
             ctl(b"stop 2", b"stop accepted id=2")
             ctl(b"status 2", b"state=stopped id=2 reason=1")
             ctl(b"status 1", b"state=running id=1 reason=0")
-            write_console(ports[PEER], b"printf '\\n%s%s\\n' SILL_STOPPED_ execution\n", deadline)
+            write_console(
+                ports[PEER], b"printf '\\n%s%s\\n' SILL_STOPPED_ execution\n",
+                phase_deadline(NETWORK_COMMAND_TIMEOUT),
+            )
             command(FIRST, readback, b"SILL_GUEST_VALUE_first")
             if request is not None:
                 publish(FIRST, b"first-after-stop")
                 request(FIRST, b"first-after-stop")
                 print("Verified managed HTTP on both Applications and a fresh response after Stop.", flush=True)
-            drain_pending(pump, deadline)
+            drain_pending(pump, phase_deadline(NETWORK_COMMAND_TIMEOUT))
             if b"SILL_STOPPED_execution" in output[PEER].splitlines():
                 raise RuntimeError("The stopped Application executed a shell command")
             ctl(b"stop 1", b"stop accepted id=1")
             ctl(b"status 1", b"state=stopped id=1 reason=1")
         except (OSError, RuntimeError, ValueError):
             for name, data in output.items():
-                print(f"--- {name} ---\n{data[-8192:].decode(errors='replace')}", flush=True)
+                captured = bytes(data[-8192:]).replace(b"\r", b"").decode(errors="replace")
+                print(f"--- {name} ---\n{captured}", flush=True)
             raise
 
 
@@ -122,12 +140,14 @@ def main():
                                     "-device", "ne2k_pci,netdev=uplink,addr=0x05"]
         profile += ("sill.net",)
     with guest(args.qemu, args.image, (DRIVER, FIRST, PEER), profile, memory="1G", **options) as (process, paths, qmp):
-        deadline = time.monotonic() + 420
+        deadline = time.monotonic() + INITIAL_TIMEOUT
         request = None
         if args.network:
             def request(name, value):
-                http["wait_for_http"](process, ports[name], deadline,
+                started = time.monotonic()
+                http["wait_for_http"](process, ports[name], started + NETWORK_HTTP_TIMEOUT,
                                       path="/lifecycle-owner", expected_body=value)
+                print(f"{name} HTTP response after {time.monotonic() - started:.3f}s", flush=True)
         exercise(process, paths, qmp, deadline, request)
     print("Verified independent Driver-managed Create, Status, and Stop for two live Linux Applications.")
 
