@@ -48,7 +48,7 @@ pub(crate) fn locked_application_io(arguments: &[u8], supported_profile: bool) -
     let locked = has_argument(arguments, b"sill.app.lock-io");
     assert!(
         !locked || supported_profile,
-        "sill.app.lock-io requires eager CPU-only dual guests"
+        "sill.app.lock-io requires eager guests without block devices or SMP"
     );
     locked
 }
@@ -121,7 +121,9 @@ mod disk_tests {
     }
 
     #[test]
-    #[should_panic(expected = "sill.app.lock-io requires eager CPU-only dual guests")]
+    #[should_panic(
+        expected = "sill.app.lock-io requires eager guests without block devices or SMP"
+    )]
     fn locked_io_rejects_unsupported_profiles() {
         locked_application_io(b"sill.app.lock-io", false);
     }

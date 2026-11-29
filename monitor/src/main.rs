@@ -60,7 +60,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             INITRD,
             role,
             tsc_khz,
-            profile.networking,
+            profile.networking.then_some(profile.roles.len()),
             profile.storage_mailbox,
             profile.storage_read_only,
             profile.storage_ready,
@@ -136,7 +136,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let networking = boot_options::has_argument(arguments, b"sill.net");
     assert!(
-        !networking || roles.len() == 2,
+        !networking || roles.len() >= 2,
         "sill.net requires sill.dual"
     );
     let storage_mailbox = boot_options::has_argument(arguments, b"sill.block");
@@ -187,9 +187,8 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
     assert!(
-        !guest_serial
-            || (preemption && !demand && ((!networking && !storage_mailbox) || storage_select)),
-        "sill.serial requires preemptive eager CPU-only guests or selected storage"
+        !guest_serial || (preemption && !demand && (!storage_mailbox || storage_select)),
+        "sill.serial requires preemptive eager guests and only supports selected storage"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
@@ -199,7 +198,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let locked_application_io = boot_options::locked_application_io(
         arguments,
-        roles.len() >= 2 && !networking && !storage_mailbox && !demand && !smp,
+        roles.len() >= 2 && !storage_mailbox && !demand && !smp,
     );
     assert!(
         roles.len() != memory::MAX_GUESTS || (guest_serial && locked_application_io),
@@ -211,8 +210,8 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.manage.reuse requires sill.manage"
     );
     assert!(
-        !managed_reuse || roles.len() == 2,
-        "sill.manage.reuse requires one Application slot"
+        !managed_reuse || (roles.len() == 2 && !networking),
+        "sill.manage.reuse requires one CPU-only Application slot"
     );
     if smp
         || locked_application_io
