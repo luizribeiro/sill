@@ -31,6 +31,9 @@ else
   fi
 fi
 install -D -m 0755 "$busybox" "$staging/bin/busybox"
+if [[ -n ${SILL_DRIVER_NETWORK_INIT:-} ]]; then
+  install -D -m 0755 "$SILL_DRIVER_NETWORK_INIT" "$staging/etc/sill-driver-network-init"
+fi
 if [[ -n ${SILL_APPLIANCE_RELEASE:-} ]]; then
   mkdir -p -- "$staging/etc"
   printf '%s\n' "$SILL_APPLIANCE_RELEASE" > "$staging/etc/sill-release"

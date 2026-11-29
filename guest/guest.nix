@@ -13,6 +13,7 @@
   guestKernel ? linuxPackages.kernel,
   staticBusybox ? pkgsStatic.busybox,
   customInit ? null,
+  driverNetworkInit ? null,
   controlTool ? null,
   persistentStorage ? false,
   release ? null,
@@ -48,6 +49,7 @@ let
     ${if controlTool == null then "" else "export SILL_CONTROL_TOOL=${controlTool}/bin/sillctl"}
     ${if persistentStorage then "export SILL_PATA_MODULES=${pataModules}" else ""}
     ${if release == null then "" else "export SILL_APPLIANCE_RELEASE=${lib.escapeShellArg release}"}
+    ${if driverNetworkInit == null then "" else "export SILL_DRIVER_NETWORK_INIT=${driverNetworkInit}"}
     bash ./build-payload.sh \
       ${guestKernel}/bzImage \
       ${staticBusybox}/bin/busybox \

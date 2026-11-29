@@ -1,0 +1,28 @@
+#!/bin/busybox sh
+set -eu
+umask 077
+
+# This token is public and confined to the pinned QEMU check.
+printf '%032d' 0 > /upload-token
+mkdir -m 0700 /uploaded
+/bin/sill-storage --upload-server 10.0.2.15:8081 /uploaded /upload-token &
+uploader=$!
+
+observe_upload() {
+  printf '\001' > /readonly-bit
+  while kill -0 "$uploader"; do
+    for metadata in /uploaded/attachment-*/attachment.meta; do
+      [ -f "$metadata" ] || continue
+      dd if="$metadata" bs=1 skip=24 count=1 status=none | cmp -s /readonly-bit -
+      directory=${metadata%/*}
+      id=${directory##*-}
+      digest=$(sha256sum "$directory/disk.raw")
+      printf '\nSILL_DRIVER_UPLOAD_IMAGE %s %s\n' "$id" "${digest%% *}"
+      return
+    done
+    sleep 1
+  done
+}
+
+observe_upload &
+exec nc -lk -s 10.0.2.15 -p 8080 -e /proxy

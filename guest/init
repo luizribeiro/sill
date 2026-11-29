@@ -66,6 +66,9 @@ case "$role" in
     configure_interface eth0 10.0.2.15/24
     configure_interface eth1 192.168.76.1/24
     printf '\n%s\n' "$marker"
+    if [ -x /etc/sill-driver-network-init ]; then
+      exec /etc/sill-driver-network-init
+    fi
     exec nc -lk -s 10.0.2.15 -p 8080 -e /proxy
     ;;
   application)
