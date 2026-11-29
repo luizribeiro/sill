@@ -46,6 +46,7 @@ struct BootProfile<'a> {
     storage_manual: bool,
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
+    scheduling_stats: bool,
     watchdog_ib700: bool,
     demand: bool,
     shared_demand: bool,
@@ -103,6 +104,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.storage_geometry,
         profile.disk_smoke.is_some() || profile.persistent_store,
         profile.preemption,
+        profile.scheduling_stats,
         profile.watchdog_ib700,
         profile.demand,
         profile.storage_ready,
@@ -225,6 +227,11 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.block.peer-ro requires sill.block.pair"
     );
     let preemption = boot_options::has_argument(arguments, b"sill.preempt");
+    let scheduling_stats = boot_options::has_argument(arguments, b"sill.sched.stats");
+    assert!(
+        !scheduling_stats || preemption,
+        "sill.sched.stats requires sill.preempt"
+    );
     assert!(
         !preemption || roles.len() >= 2,
         "sill.preempt requires sill.dual"
@@ -396,6 +403,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_manual: custom_geometry.is_some() && !storage_pair && !storage_select,
         disk_smoke,
         preemption,
+        scheduling_stats,
         watchdog_ib700,
         demand,
         shared_demand,

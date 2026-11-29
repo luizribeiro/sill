@@ -49,6 +49,7 @@ mod replacement;
 mod smp;
 mod smp_mmio;
 pub(crate) mod smp_run;
+mod stats;
 pub(crate) mod storage;
 mod storage_admission;
 mod tables;
@@ -112,6 +113,7 @@ pub fn run(
     storage_geometry: [DiskGeometry; 2],
     driver_pata: bool,
     preemption: bool,
+    scheduling_stats: bool,
     watchdog_ib700: bool,
     demand_application: bool,
     storage_ready: bool,
@@ -169,6 +171,8 @@ pub fn run(
     let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
+    let mut stats = scheduling_stats
+        .then(|| stats::Stats::new(tsc_khz.expect("scheduling stats require a calibrated TSC")));
     let mut network = networking.then(|| {
         network::Network::discover(storage_mailbox, concurrent_applications)
             .expect("missing QEMU upstream NIC at 00:05.0")
@@ -406,6 +410,13 @@ pub fn run(
                         apic.poll(vmcb);
                     }
                     role_legacy.poll(vmcb);
+                    if role == GuestRole::Driver
+                        && let Some(stats) = &mut stats
+                        && let Some(report) = stats.driver_boundary(stats::timestamp())
+                    {
+                        let _ = writeln!(Serial, "\n{report}");
+                        stats.start(stats::timestamp());
+                    }
                     let guest = if second_app {
                         &mut *addr_of_mut!(replacement::XSTATE)
                     } else {
@@ -415,8 +426,15 @@ pub fn run(
                     if let Some(quantum) = &mut quantum {
                         quantum.arm();
                     }
+                    let started = stats.as_ref().map(|_| stats::timestamp());
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, role_regs);
+                    let finished = started.map(|_| stats::timestamp());
                     xstate.save(guest);
+                    if let (Some(stats), Some(started), Some(finished)) =
+                        (&mut stats, started, finished)
+                    {
+                        stats.entered(role, started, finished);
+                    }
                     if let Some(device) = application_lifecycle(&mut lifecycle, role) {
                         device.record_entry(vmcb.exit_code() != u64::MAX);
                     }
