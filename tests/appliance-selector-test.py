@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from appliance_bundle import Bundle, MANAGED, STORAGE
+from appliance_bundle import Bundle, MANAGED, PAIRED_STORAGE, STORAGE
 from appliance_probe import BootFailure
 from appliance_state import SelectionSyncError, lock_state, select, selected
 from appliance_update import update
@@ -129,6 +129,16 @@ class ApplianceSelector(unittest.TestCase):
             (storage.root / "manifest.json").write_text(json.dumps(metadata))
             with self.assertRaisesRegex(ValueError, "identity changed"):
                 selected(fd)
+
+    def test_paired_profile_selection_round_trip(self):
+        paired = fixtures(self.root, "pair-v1", PAIRED_STORAGE)
+        single = fixtures(self.root, "disk-v1", STORAGE)
+        with lock_state(self.state) as fd:
+            select(fd, paired)
+            self.assertEqual(selected(fd), paired)
+            with self.assertRaisesRegex(ValueError, "different profile"):
+                update(fd, single, selected(fd), lambda _: self.fail("unexpected probe"))
+            self.assertEqual(selected(fd), paired)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import stat
 
 MANAGED = "managed-v1"
 STORAGE = "selected-storage-v1"
+PAIRED_STORAGE = "paired-storage-v1"
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,7 @@ class Bundle:
         profile = MANAGED if schema == 1 else metadata.get("profile")
         if (type(schema) is not int or schema not in (1, 2)
                 or (schema == 1 and "profile" in metadata)
-                or profile not in (MANAGED, STORAGE)
+                or profile not in (MANAGED, STORAGE, PAIRED_STORAGE)
                 or metadata.get("persistentRoot", False) is not None
                 or not isinstance(release, str)
                 or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", release) is None):
