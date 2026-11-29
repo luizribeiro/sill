@@ -1,3 +1,4 @@
+mod publish;
 mod rename;
 mod stage;
 
@@ -10,6 +11,7 @@ use std::{
 };
 
 use crate::import::valid_name;
+pub use publish::{AttachmentPublication, import_attachment};
 
 pub const MANIFEST_NAME: &str = "attachment.meta";
 const MAGIC: &[u8; 8] = b"SILLAT01";
@@ -65,5 +67,15 @@ impl AttachmentManifest {
             return Err(Self::invalid());
         }
         Ok(())
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(HEADER + self.basename.as_bytes().len());
+        bytes.extend_from_slice(MAGIC);
+        bytes.extend_from_slice(&self.id.get().to_le_bytes());
+        bytes.extend_from_slice(&self.length.to_le_bytes());
+        bytes.push(u8::from(self.read_only));
+        bytes.extend_from_slice(self.basename.as_bytes());
+        bytes
     }
 }
