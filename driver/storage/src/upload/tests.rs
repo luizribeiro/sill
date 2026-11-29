@@ -1,6 +1,6 @@
 use std::{
     fs::{self, OpenOptions},
-    io::Cursor,
+    io::{Cursor, Read},
     num::NonZeroU64,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::PathBuf,
@@ -9,9 +9,9 @@ use std::{
 use crate::IMAGE_SIZE;
 
 use super::{
-    auth, process,
+    auth,
     protocol::{self, Request, Status},
-    select,
+    select, upload,
 };
 
 const TOKEN: [u8; 32] = [0x71; 32];
@@ -22,6 +22,19 @@ fn header(token: [u8; 32], mode: u8, size: u32) -> Vec<u8> {
     header.push(mode);
     header.extend(size.to_be_bytes());
     header
+}
+
+fn process(
+    input: &mut impl Read,
+    directory: &std::fs::File,
+    token: &[u8; 32],
+    entropy: &mut impl Read,
+) -> (Status, u64) {
+    match protocol::request(input, token) {
+        Ok(Request::Upload { read_only }) => upload(input, directory, read_only, entropy),
+        Ok(Request::Select(_)) => (Status::Unavailable, 0),
+        Err(status) => (status, 0),
+    }
 }
 
 #[test]

@@ -16,7 +16,7 @@ use std::{
 
 use crate::{image, import::owned_directory};
 
-use protocol::{Request, Status, TOKEN_SIZE};
+use protocol::{Request, Status};
 
 const DRIVER_MANAGEMENT_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 2, 15));
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -47,7 +47,13 @@ fn listen(
     loop {
         let (mut stream, _) = listener.accept()?;
         let mut input = receive::DeadlineRead(&stream, Instant::now() + REQUEST_TIMEOUT);
-        let (status, id) = process(&mut input, &directory, &token, &mut entropy);
+        let (status, id) = match protocol::request(&mut input, &token) {
+            Ok(Request::Upload { read_only }) => {
+                upload(&mut input, &directory, read_only, &mut entropy)
+            }
+            Ok(Request::Select(_)) => (Status::Unavailable, 0),
+            Err(status) => (status, 0),
+        };
         respond(&mut stream, status, id);
     }
 }
@@ -59,17 +65,12 @@ fn respond(stream: &mut TcpStream, status: Status, id: u64) {
     let _ = stream.shutdown(Shutdown::Write);
 }
 
-fn process(
+fn upload(
     input: &mut impl Read,
     directory: &File,
-    token: &[u8; TOKEN_SIZE],
+    read_only: bool,
     entropy: &mut impl Read,
 ) -> (Status, u64) {
-    let read_only = match protocol::request(input, token) {
-        Ok(Request::Upload { read_only }) => read_only,
-        Ok(Request::Select(_)) => return (Status::Unavailable, 0),
-        Err(error) => return (error, 0),
-    };
     let image = match receive::image(input) {
         Ok(image) => image,
         Err(error) => return (error, 0),
