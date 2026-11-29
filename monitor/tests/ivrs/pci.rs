@@ -203,19 +203,23 @@ fn emulated_policy_qualifies_the_bridge_and_function_before_extra_reads() {
 }
 
 #[test]
-fn selects_only_aligned_conventional_registers_in_segment_zero() {
-    use crate::amdvi_pci::selector;
-
-    assert_eq!(selector(FUNCTION, 0x40), Some(0x8000_0840));
-    assert_eq!(selector(FUNCTION, 0x42), None);
+fn qualified_read_path_only_fetches_headers_and_the_matching_aperture() {
+    let unit = units().into_iter().next().unwrap();
+    let bridge = 0x8000_0000;
+    let mut reads = Vec::new();
+    let matched = policy::corroborate(&unit, |key| {
+        reads.push(key);
+        if key == bridge {
+            return 0x29c0_8086;
+        }
+        assert_eq!(key & !0xff, 0x8000_0800);
+        let offset = usize::from(key as u8);
+        u32::from_le_bytes(CAPTURED[offset..offset + 4].try_into().unwrap())
+    });
+    assert_eq!(matched.unwrap().mmio_base, 0xfed8_0000);
+    assert_eq!(reads[0], bridge);
     assert_eq!(
-        selector(
-            Function {
-                segment: 1,
-                ..FUNCTION
-            },
-            0x40
-        ),
-        None
+        reads[1..].iter().map(|key| *key as u8).collect::<Vec<_>>(),
+        [0, 4, 0x0c, 0x34, 0x60, 0x5c, 0x58, 0x40, 0x44, 0x48],
     );
 }
