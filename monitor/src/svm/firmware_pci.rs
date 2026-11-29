@@ -6,10 +6,15 @@ const CONFIG_ADDRESS: u16 = 0xcf8;
 const CONFIG_DATA: u16 = 0xcfc;
 const ENABLE: u32 = 1 << 31;
 const REGISTER: u32 = 0xfc;
+const PIIX4_PM: u32 = ENABLE | 0xb00;
+const PM_BASE_MASK: u32 = 0xffc0;
+const PM_BASE: u32 = 0xb000;
+const PM_TIMER_OFFSET: u16 = 8;
 
 #[derive(Default)]
 pub(super) struct PciConfig {
     address: u32,
+    pm: PowerManagement,
 }
 
 impl PciConfig {
@@ -28,22 +33,55 @@ impl PciConfig {
             (4, 0) => u32::MAX,
             _ => return None,
         };
-        let value = if self.address & !REGISTER == ENABLE {
-            match self.address & REGISTER {
+        let shift = lane * 8;
+        let register = self.address & REGISTER;
+        let value = match self.address & !REGISTER {
+            ENABLE => match register {
                 0 => 0x1237_8086,
                 8 => 0x0600_0002,
                 _ => 0,
-            }
-        } else {
-            u32::MAX
+            },
+            PIIX4_PM => self
+                .pm
+                .access(register, mask << shift, write.map(|value| value << shift)),
+            _ => u32::MAX,
         };
-        Some((value >> (lane * 8)) & mask)
+        Some((value >> shift) & mask)
+    }
+
+    pub(super) fn pm_timer_port(&self) -> Option<u16> {
+        (self.pm.base == PM_BASE && self.pm.decode != 0).then_some(PM_BASE as u16 + PM_TIMER_OFFSET)
+    }
+}
+
+#[derive(Default)]
+struct PowerManagement {
+    command: u32,
+    base: u32,
+    decode: u32,
+}
+
+impl PowerManagement {
+    fn access(&mut self, register: u32, lanes: u32, write: Option<u32>) -> u32 {
+        let (field, writable, fixed) = match register {
+            0 => return 0x7113_8086,
+            4 => (&mut self.command, 1, 0),
+            8 => return 0x0680_0003,
+            0x40 => (&mut self.base, PM_BASE_MASK, 1),
+            0x80 => (&mut self.decode, 1, 0),
+            _ => return 0,
+        };
+        if let Some(value) = write {
+            let mask = writable & lanes;
+            *field = (*field & !mask) | (value & mask);
+        }
+        *field | fixed
     }
 }
 
 #[cfg(test)]
 #[test]
-fn exposes_only_the_read_only_440fx_host_bridge() {
+fn exposes_the_read_only_440fx_host_bridge_without_aliases() {
     let mut pci = PciConfig::default();
     assert_eq!(pci.access(0xcfc, 4, None), Some(u32::MAX));
     pci.access(0xcf8, 4, Some(0x8000_0000));
@@ -67,4 +105,31 @@ fn exposes_only_the_read_only_440fx_host_bridge() {
         assert_eq!(pci.access(0xcf8, 4, None), Some(absent));
         assert_eq!(pci.access(0xcfc, 4, None), Some(u32::MAX));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn configures_only_the_admitted_pm_timer_aperture() {
+    let mut pci = PciConfig::default();
+    assert_eq!(pci.pm_timer_port(), None);
+    pci.access(0xcf8, 4, Some(0x8000_0b00));
+    assert_eq!(pci.access(0xcfc, 4, None), Some(0x7113_8086));
+    pci.access(0xcf8, 4, Some(0x8000_0b04));
+    pci.access(0xcfc, 1, Some(0xff));
+    assert_eq!(pci.access(0xcfc, 4, None), Some(1));
+    pci.access(0xcf8, 4, Some(0x8000_0b40));
+    assert_eq!(pci.access(0xcfc, 4, None), Some(1));
+    pci.access(0xcfc, 4, Some(0xffff_b03f));
+    assert_eq!(pci.access(0xcfc, 4, None), Some(0xb001));
+    assert_eq!(pci.pm_timer_port(), None);
+    pci.access(0xcf8, 4, Some(0x8000_0b80));
+    pci.access(0xcfd, 1, Some(1));
+    assert_eq!(pci.pm_timer_port(), None);
+    pci.access(0xcfc, 1, Some(0xff));
+    assert_eq!(pci.access(0xcfc, 4, None), Some(1));
+    assert_eq!(pci.pm_timer_port(), Some(0xb008));
+    pci.access(0xcf8, 4, Some(0x8000_0b40));
+    pci.access(0xcfd, 1, Some(0x0c));
+    assert_eq!(pci.access(0xcfc, 4, None), Some(0xc01));
+    assert_eq!(pci.pm_timer_port(), None);
 }

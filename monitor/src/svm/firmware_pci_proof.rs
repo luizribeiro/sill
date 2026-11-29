@@ -4,7 +4,9 @@ use super::PciConfig;
 fn unsupported_selections_return_absent_device_at_every_data_width() {
     let address: u32 = kani::any();
     let [register, device_function, bus, control] = address.to_le_bytes();
-    kani::assume(register % 4 != 0 || device_function != 0 || bus != 0 || control != 0x80);
+    kani::assume(
+        register % 4 != 0 || !matches!(device_function, 0 | 0xb) || bus != 0 || control != 0x80,
+    );
     let (port, width, absent) = kani::any_where(|(port, width, absent)| {
         matches!(
             (*port, *width, *absent),
