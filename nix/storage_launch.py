@@ -1,4 +1,5 @@
 import argparse
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import secrets
 import signal
@@ -11,6 +12,15 @@ from storage_client import HOST, attach, read_image, remaining, upload
 
 GUEST_MANAGEMENT = "10.0.2.15:8081"
 MAX_CONSOLE_OUTPUT = 128 * 1024
+PHASE_TIMEOUT_SECONDS = 240
+
+
+@contextmanager
+def phase(name):
+    try:
+        yield time.monotonic() + PHASE_TIMEOUT_SECONDS
+    except (OSError, RuntimeError) as error:
+        raise RuntimeError(f"{name} failed ({error})") from error
 
 
 def wait_for_console(console, marker, deadline):
@@ -19,10 +29,10 @@ def wait_for_console(console, marker, deadline):
         console.settimeout(remaining(deadline))
         block = console.recv(4096)
         if not block:
-            raise RuntimeError("Driver console closed before sending its marker")
+            raise RuntimeError("Console closed before sending its marker")
         observed.extend(block)
         if len(observed) > MAX_CONSOLE_OUTPUT:
-            raise RuntimeError("Driver exceeded the startup console output limit")
+            raise RuntimeError("Console exceeded the startup output limit")
 
 
 def store_options(path):
@@ -67,20 +77,23 @@ def run(qemu, monitor, image, read_only, store, image_id):
         qemu, monitor, ("driver", "application"), profile,
         extra_options=network, output=sys.stderr,
     ) as (process, paths, qmp):
-        deadline = time.monotonic() + 240
-        with connect(paths["driver"], process, deadline) as driver:
-            resume(qmp, process, deadline)
-            wait_for_console(driver, b"SILL_DRIVER_TOKEN_REQUEST", deadline)
-            driver.settimeout(remaining(deadline))
-            driver.sendall(token)
-            wait_for_console(
-                driver, f"SILL_DRIVER_UPLOAD_LISTENING {GUEST_MANAGEMENT}".encode(), deadline,
-            )
-        with connect(paths["application"], process, deadline) as application:
-            if image is not None:
-                image_id = upload(port, deadline, token, read_only, image)
-            attach(port, deadline, token, image_id)
-            wait_for_console(application, b"application# ", deadline)
+        with phase("Driver boot and credentials") as deadline:
+            with connect(paths["driver"], process, deadline) as driver:
+                resume(qmp, process, deadline)
+                wait_for_console(driver, b"SILL_DRIVER_TOKEN_REQUEST", deadline)
+                driver.settimeout(remaining(deadline))
+                driver.sendall(token)
+                wait_for_console(
+                    driver, f"SILL_DRIVER_UPLOAD_LISTENING {GUEST_MANAGEMENT}".encode(), deadline,
+                )
+        with ExitStack() as consoles:
+            with phase("Image upload and selection") as deadline:
+                application = consoles.enter_context(connect(paths["application"], process, deadline))
+                if image is not None:
+                    image_id = upload(port, deadline, token, read_only, image)
+                attach(port, deadline, token, image_id)
+            with phase("Application Linux boot") as deadline:
+                wait_for_console(application, b"application# ", deadline)
         print(f"Attached image {image_id} via management port {port}", flush=True)
         print(f"Application console {paths['application']}", flush=True)
         return process.wait()

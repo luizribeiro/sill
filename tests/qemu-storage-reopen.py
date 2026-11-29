@@ -16,9 +16,9 @@ STORE_SIZE = 32 * 1024 * 1024
 def boot(launcher, store, options, data, *, write):
     args = [launcher, "--writable", "--driver-store", store, *options]
     with subprocess.Popen(args, stdout=subprocess.PIPE) as process:
-        deadline = time.monotonic() + 240
         try:
-            image_id, _, console = LAUNCH["launcher_output"](process, deadline)
+            image_id, _, console = LAUNCH["launcher_output"](process)
+            deadline = time.monotonic() + LAUNCH["DISK_CHECK_TIMEOUT_SECONDS"]
             with connect(console, process, deadline) as shell:
                 LAUNCH["verify_disk"](shell, data, True, deadline, write=write)
             return image_id

@@ -11,11 +11,14 @@ import time
 from qemu_common import stop
 from qemu_serial_transport import connect
 from storage_client import exchange, remaining
+from storage_launch import PHASE_TIMEOUT_SECONDS
 
 MAX_OUTPUT = 128 * 1024
+DISK_CHECK_TIMEOUT_SECONDS = 240
 
 
-def launcher_output(process, deadline):
+def launcher_output(process):
+    deadline = time.monotonic() + 3 * PHASE_TIMEOUT_SECONDS + 10
     output = bytearray()
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
@@ -70,9 +73,9 @@ def verify_disk(shell, payload, writable, deadline, *, write=False):
 def verify_launcher(launcher, source, payload, *, writable):
     arguments = [launcher] + (["--writable"] if writable else []) + [source]
     with subprocess.Popen(arguments, stdout=subprocess.PIPE) as process:
-        deadline = time.monotonic() + 240
         try:
-            image, port, path = launcher_output(process, deadline)
+            image, port, path = launcher_output(process)
+            deadline = time.monotonic() + DISK_CHECK_TIMEOUT_SECONDS
             if path.parent.stat().st_mode & 0o777 != 0o700:
                 raise RuntimeError("launcher console directory has broader permissions than 0700")
             request = b"SILLSEL1" + b"0" * 32 + struct.pack("!Q", image)
