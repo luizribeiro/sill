@@ -5,6 +5,7 @@ pub struct Access {
     pub register: u8,
     pub high_byte: bool,
     pub length: u8,
+    pub immediate: Option<u8>,
 }
 
 pub fn decode(instruction: &[u8]) -> Option<Access> {
@@ -21,13 +22,16 @@ pub fn decode(instruction: &[u8]) -> Option<Access> {
     }
     let opcode = *instruction.get(length)?;
     let (write, width) = match opcode {
-        0x88 => (true, 1),
+        0x88 | 0xc6 => (true, 1),
         0x8a => (false, 1),
         0x89 if rex.unwrap_or(0) & 8 == 0 => (true, operand_size),
         0x8b if rex.unwrap_or(0) & 8 == 0 => (false, operand_size),
         _ => return None,
     };
     let modrm = *instruction.get(length + 1)?;
+    if opcode == 0xc6 && modrm & 0x38 != 0 {
+        return None;
+    }
     length += 2;
     let mode = modrm >> 6;
     let base = modrm & 7;
@@ -48,6 +52,13 @@ pub fn decode(instruction: &[u8]) -> Option<Access> {
         _ => 0,
     };
     instruction.get(length - 1)?;
+    let immediate = if opcode == 0xc6 {
+        let immediate = *instruction.get(length)?;
+        length += 1;
+        Some(immediate)
+    } else {
+        None
+    };
 
     let encoded_register = (modrm >> 3) & 7;
     let high_byte = width == 1 && rex.is_none() && encoded_register >= 4;
@@ -62,6 +73,7 @@ pub fn decode(instruction: &[u8]) -> Option<Access> {
         register,
         high_byte,
         length: length as u8,
+        immediate,
     })
 }
 
@@ -95,5 +107,23 @@ mod tests {
         assert_eq!(decode(&[0x48, 0x8b, 0x00]), None);
         assert_eq!(decode(&[0x89, 0x04]), None);
         assert_eq!(decode(&[0x8b, 0x05, 0, 0]), None);
+    }
+
+    #[test]
+    fn decodes_cfi_immediate_byte_stores_without_reusing_a_register() {
+        let clear = decode(&[0xc6, 0x03, 0x50]).unwrap();
+        assert!(clear.write);
+        assert_eq!(
+            (clear.width, clear.length, clear.immediate),
+            (1, 3, Some(0x50))
+        );
+        let erase = decode(&[0x41, 0xc6, 0x84, 0x24, 0x10, 0, 0, 0, 0xd0]).unwrap();
+        assert_eq!(
+            (erase.width, erase.length, erase.immediate),
+            (1, 9, Some(0xd0))
+        );
+        assert_eq!(decode(&[0xc6, 0x03]), None);
+        assert_eq!(decode(&[0xc6, 0x0b, 0x50]), None);
+        assert_eq!(decode(&[0xc6, 0xc3, 0x50]), None);
     }
 }

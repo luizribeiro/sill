@@ -53,26 +53,59 @@ pub(super) fn handle_in<D: Device>(
         return None;
     }
 
-    let value = registers.read(vmcb, access.register);
-    let bits = u32::from(access.width) * 8;
-    let mask = (1u64 << bits) - 1;
-    let shift = if access.high_byte { 8 } else { 0 };
     if access.write {
-        device.write(offset, ((value >> shift) & mask) as u32);
+        device.write(offset, store_value(vmcb, registers, &access));
     } else {
-        let read = u64::from(device.read(offset)) & mask;
-        let result = if access.width == 4 {
-            read
-        } else {
-            (value & !(mask << shift)) | (read << shift)
-        };
-        registers.write(vmcb, access.register, result);
+        load_value(vmcb, registers, &access, device.read(offset));
     }
     vmcb.advance(u64::from(access.length));
     Some(())
 }
 
-fn fetch(vmcb: &Vmcb, ram: &[u8], firmware: Option<FirmwareRom>, bytes: &mut [u8]) -> usize {
+fn byte_shift(access: &mmio_decode::Access) -> u32 {
+    if access.high_byte { 8 } else { 0 }
+}
+
+fn value_mask(access: &mmio_decode::Access) -> u64 {
+    (1u64 << (u32::from(access.width) * 8)) - 1
+}
+
+pub(super) fn store_value(
+    vmcb: &Vmcb,
+    registers: &mut Registers,
+    access: &mmio_decode::Access,
+) -> u32 {
+    if let Some(immediate) = access.immediate {
+        return u32::from(immediate);
+    }
+    let value = registers.read(vmcb, access.register);
+    ((value >> byte_shift(access)) & value_mask(access)) as u32
+}
+
+pub(super) fn load_value(
+    vmcb: &mut Vmcb,
+    registers: &mut Registers,
+    access: &mmio_decode::Access,
+    read: u32,
+) {
+    let mask = value_mask(access);
+    let shift = byte_shift(access);
+    let read = u64::from(read) & mask;
+    let result = if access.width == 4 {
+        read
+    } else {
+        let value = registers.read(vmcb, access.register);
+        (value & !(mask << shift)) | (read << shift)
+    };
+    registers.write(vmcb, access.register, result);
+}
+
+pub(super) fn fetch(
+    vmcb: &Vmcb,
+    ram: &[u8],
+    firmware: Option<FirmwareRom>,
+    bytes: &mut [u8],
+) -> usize {
     for (index, target) in bytes.iter_mut().enumerate() {
         let address = vmcb.rip().wrapping_add(index as u64);
         let Some(value) = instruction_byte(vmcb, ram, firmware, address) else {
