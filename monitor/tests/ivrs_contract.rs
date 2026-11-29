@@ -4,6 +4,9 @@ mod ivrs;
 #[path = "../src/amdvi/acpi.rs"]
 mod acpi;
 
+#[path = "ivrs/acpi.rs"]
+mod acpi_contract;
+
 #[path = "ivrs/discovery.rs"]
 mod discovery;
 
