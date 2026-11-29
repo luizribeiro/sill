@@ -86,7 +86,7 @@ pub fn run(
     networking: bool,
     storage_mailbox: bool,
     storage_read_only: bool,
-    disk_smoke: bool,
+    driver_pata: bool,
     preemption: bool,
     demand_application: bool,
     storage_ready: bool,
@@ -97,7 +97,8 @@ pub fn run(
     managed_reuse: bool,
 ) -> ! {
     assert!(
-        !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
+        !demand_application
+            || (roles.len() == 2 && !networking && !storage_mailbox && !driver_pata),
         "sparse Application RAM requires the CPU-only dual profile"
     );
     let concurrent_applications = roles.contains(&GuestRole::ApplicationPeer);
@@ -122,7 +123,7 @@ pub fn run(
             storage_read_only,
         )
     });
-    let pata = disk_smoke.then(pata::Pata::initialize);
+    let pata = driver_pata.then(|| pata::Pata::initialize(preemption));
     tables::initialize_permissions(
         virtual_legacy,
         network.as_ref().map(network::Network::upstream_ports),
