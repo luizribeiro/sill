@@ -87,3 +87,42 @@ fn a_sample_and_create_leave_the_other_slot_unchanged() {
     assert_eq!((gates[other], status(&mut slots, !peer)), other_before);
     kani::cover!(now.wrapping_sub(start) == LIMIT && acknowledged[slot] == startup::EPOCH);
 }
+
+#[kani::proof]
+fn an_operator_stop_stays_terminal_after_delayed_storage_and_create() {
+    let peer = kani::any::<bool>();
+    let ready_first = kani::any::<bool>();
+    let mut slots = Slots::new(true);
+    let mut gates = [Some(()), Some(())];
+    let mut stopped = false;
+    command(&mut slots, peer, 1);
+    if ready_first {
+        advance(peer, &mut gates, &mut stopped, Some(&mut slots), |()| {
+            storage::StartupState::Ready
+        });
+        if kani::any::<bool>() {
+            slots.get_mut(peer).unwrap().record_entry(true);
+        }
+    }
+    let other = (gates[usize::from(!peer)], status(&mut slots, !peer));
+    command(&mut slots, peer, 2);
+    let terminal = status(&mut slots, peer);
+    let update = advance(peer, &mut gates, &mut stopped, Some(&mut slots), |()| {
+        panic!("a stopped slot must never sample its mailbox")
+    });
+    assert_eq!(
+        update,
+        if ready_first {
+            Update::NoGate
+        } else {
+            Update::Cancelled
+        }
+    );
+    command(&mut slots, peer, 1);
+    assert!(!entry_allowed(peer, stopped, Some(&slots), &gates));
+    assert_eq!(status(&mut slots, peer), terminal);
+    assert_eq!(
+        (gates[usize::from(!peer)], status(&mut slots, !peer)),
+        other
+    );
+}
