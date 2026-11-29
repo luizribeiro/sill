@@ -29,3 +29,5 @@ counterexample() {
 
 counterexample ties-admit AdmitBeforeDeadline
 counterexample replacement-claim OneClaim
+counterexample early-reply ReplyAfterAdmission
+counterexample late-offer OfferBeforeDeadline
