@@ -2,7 +2,7 @@ use core::{
     arch::{asm, global_asm, x86_64::__cpuid_count},
     fmt::Write,
     mem::{offset_of, size_of},
-    ptr::{addr_of, addr_of_mut},
+    ptr::{addr_of, addr_of_mut, write_bytes},
     slice,
 };
 
@@ -40,6 +40,7 @@ mod uart;
 mod upstream;
 pub(crate) mod vmcb;
 mod xstate;
+use demand::eager_retirement::EagerRetirement;
 use vmcb::Vmcb;
 use xstate::{GuestXstate, XstatePolicy};
 
@@ -161,6 +162,7 @@ pub fn run(
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; 2];
     let mut revocation = demand::revocation::Revocation::Dormant;
+    let mut managed_retirement = EagerRetirement::new();
     loop {
         for &role in roles {
             if !runnable(role, &stopped, lifecycle.as_ref()) {
@@ -168,6 +170,15 @@ pub fn run(
             }
             if demand_application && role == GuestRole::Driver {
                 demand::scrub(&revocation);
+            }
+            if managed
+                && role == GuestRole::Driver
+                && let Some(pages) = managed_retirement.scrub(|address| {
+                    // SAFETY: The managed CPU-only App window has been detached and flushed.
+                    unsafe { write_bytes(address as *mut u8, 0, PAGE_SIZE) };
+                })
+            {
+                let _ = writeln!(Serial, "\nSILL_MANAGED_APPLICATION_SCRUBBED pages={pages}");
             }
             if role == GuestRole::Application
                 && let Some(gate) = &startup
@@ -193,7 +204,8 @@ pub fn run(
             unsafe {
                 if let Some(xstate) = xstate {
                     let flush = revocation.request(role);
-                    if flush.is_some() {
+                    let managed_flush = managed_retirement.request(role);
+                    if flush.is_some() || managed_flush.is_some() {
                         vmcb.request_revocation_flush();
                     } else {
                         vmcb.flush_tlb();
@@ -237,22 +249,16 @@ pub fn run(
                             "\nSILL_DEMAND_QEMU_TLB_FLUSH_CONFIRMED exit={exit:#x}"
                         );
                     }
+                    if managed_retirement.observe(managed_flush, vmcb.exit_code()) {
+                        let _ = writeln!(Serial, "\nSILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED");
+                    }
                 } else {
                     enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
                 }
             }
-            if vmcb.exit_code() == 0x7b
-                && let Some(device) = &mut lifecycle
-                && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
-                && let Some(value) = device.access(
-                    role == GuestRole::Driver,
-                    io.port,
-                    io.width,
-                    io.input,
-                    vmcb.rax() as u32,
-                )
+            if let Some(device) = &mut lifecycle
+                && handle_lifecycle_access(vmcb, role, device, &mut managed_retirement)
             {
-                vmcb.finish_io(io, value);
                 continue;
             }
             if demand_application && demand::handle(role, vmcb) {
@@ -275,6 +281,7 @@ pub fn run(
                     && let Some(device) = &mut lifecycle
                 {
                     device.record_exit(matches!(reason, exits::GuestExit::Shutdown));
+                    retire_managed_app(&mut managed_retirement);
                 }
                 let _ = writeln!(Serial, "SILL_GUEST_STOPPED {role:?} {reason:?}");
                 let (code, rip) = (vmcb.exit_code(), vmcb.rip());
@@ -298,6 +305,41 @@ pub fn run(
             unsafe { asm!("hlt", options(nomem, nostack)) };
         }
     }
+}
+
+fn handle_lifecycle_access(
+    vmcb: &mut Vmcb,
+    role: GuestRole,
+    device: &mut lifecycle::Lifecycle,
+    app_retirement: &mut EagerRetirement,
+) -> bool {
+    let Some(io) = (vmcb.exit_code() == 0x7b)
+        .then(|| io::IoExit::decode(vmcb.exit_info1()))
+        .flatten()
+    else {
+        return false;
+    };
+    let was_runnable = device.runnable();
+    let Some(value) = device.access(
+        role == GuestRole::Driver,
+        io.port,
+        io.width,
+        io.input,
+        vmcb.rax() as u32,
+    ) else {
+        return false;
+    };
+    if was_runnable && !device.runnable() {
+        retire_managed_app(app_retirement);
+    }
+    vmcb.finish_io(io, value);
+    true
+}
+
+fn retire_managed_app(app_retirement: &mut EagerRetirement) {
+    tables::detach_application();
+    app_retirement.detached();
+    let _ = writeln!(Serial, "\nSILL_MANAGED_APPLICATION_DETACHED");
 }
 
 fn runnable(
