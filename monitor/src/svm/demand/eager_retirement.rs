@@ -13,9 +13,11 @@ enum Phase {
     Pending(Revocation),
     Scrubbing(usize),
     Scrubbed,
+    Taken,
 }
 
 pub(crate) struct EagerRetirement(Phase);
+pub(crate) struct ScrubbedAppRam(());
 
 impl EagerRetirement {
     pub(crate) const fn new() -> Self {
@@ -55,6 +57,14 @@ impl EagerRetirement {
         }
         completed
     }
+
+    pub(crate) fn take(&mut self) -> Option<ScrubbedAppRam> {
+        if !matches!(self.0, Phase::Scrubbed) {
+            return None;
+        }
+        self.0 = Phase::Taken;
+        Some(ScrubbedAppRam(()))
+    }
 }
 
 #[cfg(test)]
@@ -74,6 +84,7 @@ fn requires_driver_execution_and_a_full_scrub_before_the_single_handoff() {
 
     let mut index = 0;
     while index < PAGES {
+        assert!(state.take().is_none());
         let end = (index + FRAME_SCRUB_BATCH).min(PAGES);
         let complete = state.scrub(|address| {
             assert_eq!(address, BASE + index * PAGE_SIZE);
@@ -83,4 +94,8 @@ fn requires_driver_execution_and_a_full_scrub_before_the_single_handoff() {
         assert_eq!(index, end);
         assert_eq!(complete, (end == PAGES).then_some(PAGES));
     }
+    assert!(state.take().is_some());
+    state.detached();
+    assert!(state.take().is_none());
+    assert_eq!(state.scrub(|_| panic!("released App memory")), None);
 }
