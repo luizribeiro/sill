@@ -1,4 +1,5 @@
 import argparse
+from pathlib import Path
 import secrets
 import signal
 import socket
@@ -24,7 +25,30 @@ def wait_for_console(console, marker, deadline):
             raise RuntimeError("Driver exceeded the startup console output limit")
 
 
-def run(qemu, monitor, image, read_only):
+def store_options(path):
+    resolved = Path(path).resolve(strict=True)
+    if not resolved.is_file() or resolved.stat().st_size == 0:
+        raise ValueError("the Driver store must be a preformatted ext4 disk image")
+    option = str(resolved).replace(",", ",,")
+    return [
+        "-machine", "q35", "-nodefaults",
+        "-device", "isa-ide,id=pio,irq=5",
+        "-device", "ide-hd,bus=pio.0,drive=store",
+        "-drive", f"file={option},if=none,format=raw,id=store,cache=writeback",
+    ]
+
+
+def attachment_number(value):
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if not 0 < number < 2**64:
+        raise argparse.ArgumentTypeError("attachment ID must be a nonzero 64-bit number")
+    return number
+
+
+def run(qemu, monitor, image, read_only, store, image_id):
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
@@ -35,6 +59,9 @@ def run(qemu, monitor, image, read_only):
         "-netdev", f"user,id=uplink,restrict=on,hostfwd=tcp:{HOST}:{port}-{GUEST_MANAGEMENT}",
         "-device", "ne2k_pci,netdev=uplink,addr=0x05",
     ]
+    if store is not None:
+        profile.append("sill.block.store")
+        network.extend(store_options(store))
     token = secrets.token_bytes(32)
     with guest(
         qemu, monitor, ("driver", "application"), profile,
@@ -50,7 +77,8 @@ def run(qemu, monitor, image, read_only):
                 driver, f"SILL_DRIVER_UPLOAD_LISTENING {GUEST_MANAGEMENT}".encode(), deadline,
             )
         with connect(paths["application"], process, deadline) as application:
-            image_id = upload(port, deadline, token, read_only, image)
+            if image is not None:
+                image_id = upload(port, deadline, token, read_only, image)
             attach(port, deadline, token, image_id)
             wait_for_console(application, b"application# ", deadline)
         print(f"Attached image {image_id} via management port {port}", flush=True)
@@ -67,11 +95,18 @@ def main():
     parser.add_argument("--qemu", required=True)
     parser.add_argument("--monitor", required=True)
     parser.add_argument("--writable", action="store_true", help="allow writes to the guest copy")
-    parser.add_argument("image")
+    parser.add_argument("--driver-store", help="use an existing ext4 disk image for Driver attachments")
+    parser.add_argument("--attachment-id", type=attachment_number, help="reopen a stored attachment")
+    parser.add_argument("image", nargs="?")
     args = parser.parse_args()
+    if (args.image is None) == (args.attachment_id is None):
+        parser.error("provide either a raw image or --attachment-id")
+    if args.attachment_id is not None and args.driver_store is None:
+        parser.error("--attachment-id requires --driver-store")
     signal.signal(signal.SIGTERM, terminate)
     try:
-        return run(args.qemu, args.monitor, read_image(args.image), not args.writable)
+        image = read_image(args.image) if args.image is not None else None
+        return run(args.qemu, args.monitor, image, not args.writable, args.driver_store, args.attachment_id)
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RuntimeError) as error:
