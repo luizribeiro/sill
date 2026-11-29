@@ -11,6 +11,10 @@ monitor-borrow reference may start after unmapping. References may persist
 indefinitely. Freeing requires them all to drain or be revoked. Publishing a new
 reservation requires zeroed contents.
 
+The model permits scrubbing a retired frame after its references are gone.
+The [shared CPU trace restriction](shared-cpu-traces.md) requires that scrub
+before release and replays this policy through the shared runtime.
+
 The model abstracts CPU revocation, DMA completion, and monitor borrow release
 as separate events. DMA combines device ownership and outstanding access.
 Multi-vCPU shootdown, IOMMU command ordering, page-table encodings, liveness,
