@@ -370,6 +370,12 @@
               python3 ${./tests}/qemu-management-upload.py ${uploadImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
               touch "$out"
             '';
+        management-attach =
+          pkgs.runCommand "sill-management-attach" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-management-attach.py ${uploadSelectImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              touch "$out"
+            '';
         appliance-selector =
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''

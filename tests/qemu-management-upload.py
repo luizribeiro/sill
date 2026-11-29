@@ -16,11 +16,16 @@ TOKEN = b"0" * 32
 
 
 def upload(port, deadline, token=TOKEN, size=SIZE, body=b""):
+    header = b"SILLUP01" + token + struct.pack("!BI", 1, size)
+    return exchange(port, deadline, header, body)
+
+
+def exchange(port, deadline, header, body=b""):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise RuntimeError("management upload deadline elapsed")
     with socket.create_connection((HOST, port), timeout=remaining) as connection:
-        connection.sendall(b"SILLUP01" + token + struct.pack("!BI", 1, size))
+        connection.sendall(header)
         connection.sendall(body)
         connection.shutdown(socket.SHUT_WR)
         with connection.makefile("rb") as reader:
