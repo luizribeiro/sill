@@ -528,6 +528,16 @@
               python3 ${./tests}/qemu-lifecycle.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --locked-io
               touch "$out"
             '';
+        managed-reuse = pkgs.runCommand "sill-managed-reuse" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-lifecycle.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --reuse
+          touch "$out"
+        '';
+        locked-managed-reuse =
+          pkgs.runCommand "sill-locked-managed-reuse" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-lifecycle.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --locked-io --reuse
+              touch "$out"
+            '';
         boot-ram = qemuCheck "sill-boot-ram" "${bootImage}/sill-monitor.bin" [
           "--expect"
           "SILL_BOOT_RAM_VERIFIED"
