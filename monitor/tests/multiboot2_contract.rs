@@ -119,7 +119,7 @@ fn map(entries: &[(u64, u64, u32)]) -> Vec<u8> {
 
 #[test]
 fn only_admits_bounded_disjoint_acpi_reclaim_memory() {
-    use acpi_reclaim::{Error::*, admitted};
+    use acpi_reclaim::{Error::*, MAX_RANGES, admitted};
 
     let mut ranges = core::array::from_fn(|_| 0..0);
     let valid = [
@@ -138,9 +138,16 @@ fn only_admits_bounded_disjoint_acpi_reclaim_memory() {
         (vec![(0, 1, 3)], Span),
         (vec![(1 << 30, 1, 3)], Span),
         (vec![(u64::MAX, 2, 3)], Map),
+        (vec![(1, 257 * 1024, 3)], Size),
         (vec![(0x1000, 0x2000, 3), (0x2000, 0x2000, 3)], Overlap),
         (vec![(0x1000, 0x2000, 3), (0x2000, 0x2000, 1)], Overlap),
         (vec![(0x1000, 0x2000, 3), (0x2000, 0x2000, 4)], Overlap),
+        (
+            (1..=MAX_RANGES as u64 + 1)
+                .map(|address| (address, 1, 3))
+                .collect(),
+            Count,
+        ),
     ] {
         assert_eq!(admitted(&map(&entries), &mut ranges), Err(error));
     }
