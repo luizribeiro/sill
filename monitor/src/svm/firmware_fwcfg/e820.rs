@@ -60,3 +60,30 @@ fn advertises_the_guest_ram_extent_as_a_read_only_e820_file() {
     assert_eq!(u32::from_le_bytes(entry[16..].try_into().unwrap()), 1);
     assert_eq!(device.read_byte(), 0);
 }
+
+#[cfg(kani)]
+#[kani::proof]
+#[kani::unwind(70)]
+fn selector_serves_only_the_configured_e820_directory_and_extent() {
+    let bytes: u64 = kani::any();
+    let write_flag: bool = kani::any();
+    let mut device = super::FwCfg::with_guest_ram(bytes);
+    let write_flag = if write_flag { 0x4000 } else { 0 };
+    let mut directory = [0; 68];
+    directory[..21].copy_from_slice(b"\0\0\0\x01\0\0\0\x14\0\x20\0\0etc/e820\0");
+    assert_eq!(device.access(0x510, 2, Some(0x19 | write_flag)), Some(0));
+    for byte in directory {
+        assert_eq!(device.read_byte(), byte);
+    }
+    assert_eq!(device.read_byte(), 0);
+
+    let mut record = [0; 20];
+    record[8..16].copy_from_slice(&bytes.to_le_bytes());
+    record[16] = 1;
+    assert_eq!(device.access(0x510, 2, Some(0x20 | write_flag)), Some(0));
+    for byte in record {
+        assert_eq!(device.access(0x511, 1, Some(kani::any())), Some(0));
+        assert_eq!(device.read_byte(), byte);
+    }
+    assert_eq!(device.read_byte(), 0);
+}
