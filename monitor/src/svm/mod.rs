@@ -61,6 +61,7 @@ global_asm!(include_str!("entry.S"));
 pub(crate) const PAGE_SIZE: usize = 4096;
 const EFER: u32 = 0xc0000080;
 const VM_HSAVE_PA: u32 = 0xc0010117;
+const NXE: u64 = 1 << 11;
 const SVME: u64 = 1 << 12;
 
 #[repr(C, align(4096))]
@@ -624,23 +625,24 @@ fn application_lifecycle(
         .get_mut(role == GuestRole::ApplicationPeer)
 }
 
-fn initialize_svm() {
+fn initialize_svm() -> bool {
     let extended = __cpuid_count(0x80000000, 0).eax;
     assert!(extended >= 0x8000000a, "CPU does not provide SVM");
-    assert!(
-        __cpuid_count(0x80000001, 0).ecx & (1 << 2) != 0,
-        "CPU does not provide SVM"
-    );
+    let features = __cpuid_count(0x80000001, 0);
+    assert!(features.ecx & (1 << 2) != 0, "CPU does not provide SVM");
     assert!(
         __cpuid_count(0x8000000a, 0).edx & 1 != 0,
         "CPU does not provide nested paging"
     );
 
+    let host_nx = features.edx & (1 << 20) != 0;
+    let enable = SVME | if host_nx { NXE } else { 0 };
     // SAFETY: The monitor owns these MSRs and runs on one CPU.
     unsafe {
-        msr::write_msr(EFER, msr::read_msr(EFER) | SVME);
+        msr::write_msr(EFER, msr::read_msr(EFER) | enable);
         msr::write_msr(VM_HSAVE_PA, addr_of!(HOST_SAVE) as u64);
     }
+    host_nx
 }
 
 unsafe fn guest_ram(role: GuestRole, storage_mailbox: Option<MailboxLayout>) -> &'static mut [u8] {
