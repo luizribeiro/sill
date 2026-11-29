@@ -78,6 +78,18 @@ impl Vmcb {
     pub(super) fn is_long64(&self) -> bool {
         self.read(EFER) & (1 << 10) != 0 && self.read(CS) & (1 << (16 + 9)) != 0
     }
+
+    pub(super) fn nx_enabled(&self) -> bool {
+        self.read(EFER) & (1 << 11) != 0
+    }
+
+    pub(super) fn cpl(&self) -> u8 {
+        (self.read(STATE + 0xc8) >> 24) as u8
+    }
+
+    pub(super) fn direction_flag(&self) -> bool {
+        self.read(RFLAGS) & (1 << 10) != 0
+    }
     pub fn rsp(&self) -> u64 {
         self.read(RSP)
     }
@@ -138,4 +150,23 @@ fn requires_lma_and_the_saved_cs_long_bit_for_64_bit_code() {
     assert!(vmcb.is_long64());
     vmcb.write(EFER, 1u64 << 8);
     assert!(!vmcb.is_long64());
+}
+
+#[cfg(test)]
+#[test]
+fn reads_saved_privilege_direction_and_execute_disable_fields() {
+    #[repr(C, align(4096))]
+    struct AlignedVmcb(Vmcb);
+
+    let mut storage = AlignedVmcb(Vmcb::zero());
+    let vmcb = &mut storage.0;
+    assert_eq!(vmcb.cpl(), 0);
+    assert!(!vmcb.direction_flag());
+    assert!(!vmcb.nx_enabled());
+    vmcb.write(STATE + 0xcb, 3u8);
+    vmcb.write(RFLAGS, 1u64 << 10);
+    vmcb.write(EFER, 1u64 << 11);
+    assert_eq!(vmcb.cpl(), 3);
+    assert!(vmcb.direction_flag());
+    assert!(vmcb.nx_enabled());
 }
