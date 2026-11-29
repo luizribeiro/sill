@@ -83,7 +83,7 @@ fn fetch(vmcb: &Vmcb, ram: &[u8], firmware: Option<FirmwareRom>, bytes: &mut [u8
     bytes.len()
 }
 
-fn instruction_byte(
+pub(super) fn instruction_byte(
     vmcb: &Vmcb,
     ram: &[u8],
     firmware: Option<FirmwareRom>,
@@ -92,11 +92,7 @@ fn instruction_byte(
     let five_levels = vmcb.cr4() & (1 << 12) != 0;
     if let Some(rom) = firmware {
         let physical = paging::translate_physical(vmcb.cr3(), five_levels, address, |offset| {
-            let mut word = [0; 8];
-            for (index, byte) in word.iter_mut().enumerate() {
-                *byte = rom.read(ram, offset + index)?;
-            }
-            Some(u64::from_le_bytes(word))
+            rom.read_u64(ram, offset)
         })?;
         rom.read(ram, physical)
     } else {

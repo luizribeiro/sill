@@ -64,6 +64,18 @@ impl FirmwareRom {
         }
     }
 
+    pub(crate) fn read_u64(self, ram: &[u8], guest: usize) -> Option<u64> {
+        let mut bytes = [0; 8];
+        for (index, byte) in bytes.iter_mut().enumerate() {
+            *byte = self.read(ram, guest.checked_add(index)?)?;
+        }
+        Some(u64::from_le_bytes(bytes))
+    }
+
+    pub(crate) fn contains(self, guest: usize) -> bool {
+        self.offset(guest).is_some()
+    }
+
     fn offset(self, guest: usize) -> Option<usize> {
         let high = ROM_TOP - self.size..ROM_TOP;
         let low = LEGACY_TOP - self.size.min(LEGACY_MAX)..LEGACY_TOP;
@@ -85,10 +97,20 @@ fn resolves_firmware_aliases_before_eager_ram() {
     rom.backing = Some(&IMAGE);
     let ram = std::vec![0x34; LEGACY_TOP];
     let legacy_alias = LEGACY_TOP - PAGE_SIZE;
+    assert!(!rom.contains(legacy_alias - 1));
+    assert!(rom.contains(legacy_alias));
+    assert!(rom.contains(ROM_TOP - 1));
     assert_eq!(rom.read(&ram, legacy_alias - 1), Some(0x34));
     assert_eq!(rom.read(&ram, legacy_alias), Some(0x87));
     assert_eq!(rom.read(&ram, ROM_TOP - PAGE_SIZE), Some(0x87));
     assert_eq!(rom.read(&ram, ROM_TOP - PAGE_SIZE - 1), None);
     assert_eq!(rom.read(&ram, ROM_TOP), None);
     assert_eq!(rom.read(&ram, LEGACY_TOP), None);
+    assert_eq!(
+        rom.read_u64(&ram, legacy_alias - 4),
+        Some(u64::from_le_bytes([
+            0x34, 0x34, 0x34, 0x34, 0x87, 0x87, 0x87, 0x87
+        ]))
+    );
+    assert_eq!(rom.read_u64(&ram, ROM_TOP - 4), None);
 }
