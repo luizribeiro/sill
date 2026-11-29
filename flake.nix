@@ -801,6 +801,22 @@
                 ${makeStorageAppliance "test-v1" ./guest/selected-driver-network-init}
               touch "$out"
             '';
+        appliance-storage-supervisor =
+          pkgs.runCommand "sill-appliance-storage-supervisor"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-appliance-supervisor.py \
+                ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${applianceUpdate}/bin/sill-appliance-update ${applianceRun}/bin/sill-appliance-run \
+                ${storageLaunch}/bin/sill-storage-launch \
+                ${makeStorageAppliance "test-v1" ./guest/selected-driver-network-init}
+              touch "$out"
+            '';
         boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         net-route-proof = rustProof "sill-net-route-proof" "net_route";
