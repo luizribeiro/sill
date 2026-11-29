@@ -8,7 +8,7 @@ import selectors
 import subprocess
 import time
 
-from qemu_serial_transport import connect, drain_pending, guest, read_output, resume, write_console
+from qemu_serial_transport import PANIC_COMMAND, connect, drain_pending, guest, read_output, resume, write_console
 
 DRIVER, APP, REPLACEMENT = "driver", "application", "replacement"
 RESULT = re.compile(rb"(?:^|\n)SILL_CTL_EXIT=(\d+)\n")
@@ -22,7 +22,7 @@ BOOT_MARKERS = (
 )
 
 
-def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing):
+def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing, kvm, panic):
     boot_times = {} if report_timing is not None else None
     output = {name: bytearray() for name in (*paths, "monitor")}
     app_may_run = False
@@ -94,18 +94,33 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing):
             command(DRIVER, b"sillctl status", b"state=running id=1 reason=0")
             if reuse:
                 command(APP, b"touch /sill-old-generation && printf 'OLD_OWNED\\n'", b"OLD_OWNED")
-            command(DRIVER, b"sillctl stop 1", b"stop accepted id=1")
+            detached = b"\nSILL_MANAGED_APPLICATION_DETACHED\n"
+            if panic:
+                write_console(ports[APP], PANIC_COMMAND, deadline)
+                wait(lambda data: b"Kernel panic - not syncing: sysrq triggered crash" in data,
+                     "Application kernel panic", APP)
+                stopped = detached + b"SILL_GUEST_STOPPED Application Shutdown\nexit 0x7f "
+                terminal = b"state=stopped id=1 reason=2"
+                wait(lambda data: stopped in data, "Application detach and shutdown", "monitor")
+                command(DRIVER, b"sillctl stop 1", b"sillctl: invalid lifecycle state", 1)
+            else:
+                command(DRIVER, b"sillctl stop 1", b"stop accepted id=1")
+                stopped = detached + b"\nSILL_MANAGED_OPERATOR_STOP id=1\n"
+                terminal = b"state=stopped id=1 reason=1"
             write_console(ports[APP], b"printf '%s%s\\n' SILL_APP_ after_stop\n", deadline)
-            command(DRIVER, b"sillctl status", b"state=stopped id=1 reason=1")
+            command(DRIVER, b"sillctl status", terminal)
             if not reuse:
                 command(DRIVER, b"sillctl create", b"sillctl: invalid lifecycle state", 1)
-            command(DRIVER, b"sillctl status", b"state=stopped id=1 reason=1")
+            command(DRIVER, b"sillctl status", terminal)
             command(DRIVER, b"printf '%s%s\\n' SILL_DRIVER_ alive", b"SILL_DRIVER_alive")
-            wait(lambda data: b"\nSILL_MANAGED_APPLICATION_DETACHED\n"
-                 b"\nSILL_MANAGED_OPERATOR_STOP id=1\n"
-                 b"\nSILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED\n"
-                 b"\nSILL_MANAGED_APPLICATION_SCRUBBED pages=65536\n" in data,
-                 "ordered Application detach, flush and full scrub", "monitor")
+            if kvm:
+                wait(lambda data: stopped in data, "Application detach and terminal exit", "monitor")
+                wait(lambda data: b"SILL_KVM_DRIVER_TIMER_ACK" in data.splitlines(),
+                     "AMD KVM Driver timer", "monitor")
+            else:
+                retired = (stopped + b"\nSILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED\n"
+                           b"\nSILL_MANAGED_APPLICATION_SCRUBBED pages=65536\n")
+                wait(lambda data: retired in data, "ordered Application detach, flush and full scrub", "monitor")
             if reuse:
                 wait(lambda data: b"SILL_MANAGED_REPLACEMENT_READY" in data,
                      "complete replacement preparation", "monitor")
@@ -123,6 +138,10 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing):
                 command(DRIVER, b"sillctl status", b"state=stopped id=2 reason=1")
                 command(DRIVER, b"sillctl create", b"sillctl: invalid lifecycle state", 1)
             drain_pending(pump, deadline)
+            forbidden = (b"SILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED", b"SILL_MANAGED_APPLICATION_SCRUBBED",
+                         b"SILL_MANAGED_REPLACEMENT_READY")
+            if kvm and any(marker in output["monitor"] for marker in forbidden):
+                raise RuntimeError("AMD KVM retired reserved Application RAM")
             if reuse and b"SILL_APP_after_stop" in output[REPLACEMENT].splitlines():
                 raise RuntimeError("First-generation console traffic reached the replacement")
             if b"SILL_APP_after_stop" in output[APP].splitlines():
@@ -132,13 +151,13 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing):
                 print(f"--- {role} ---\n{data[-8192:].decode(errors='replace')}", flush=True)
             raise
 
-def print_timings(boot_times, driver_ready, create_to_response, *, launched, qemu_version, load):
+def print_timings(boot_times, driver_ready, create_to_response, *, launched, qemu_version, load, accelerator):
     if tuple(boot_times) != BOOT_MARKERS:
         raise RuntimeError(f"Missing or out-of-order boot markers: {tuple(boot_times)!r}")
     monitor, prepare, payload, guest_start = boot_times.values()
     if driver_ready < guest_start:
         raise RuntimeError("Driver shell arrived before the monitor guest-start marker.")
-    print(f"{qemu_version} | TCG | host_load_1m={load:.2f}", flush=True)
+    print(f"{qemu_version} | {accelerator} | host_load_1m={load:.2f}", flush=True)
     phases = {
         "launch_to_monitor_ready": monitor - launched,
         "payload_prepare": payload - prepare,
@@ -155,15 +174,23 @@ def main():
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--timings", action="store_true", help="report observed launch, payload preparation, and shell timings")
+    parser.add_argument("--kvm", action="store_true", help="run the locked managed AMD KVM profile")
     parser.add_argument("--locked-io", action="store_true", help="trap all Application port I/O")
+    parser.add_argument("--panic", action="store_true", help="verify an Application panic in the AMD KVM profile")
     parser.add_argument("--reuse", action="store_true", help="verify one fresh Application generation")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a finite positive number")
 
+    if args.panic and not args.kvm:
+        parser.error("--panic requires --kvm")
+    if args.kvm and args.reuse:
+        parser.error("AMD KVM keeps the stopped Application RAM reserved")
     roles = (DRIVER, APP, REPLACEMENT) if args.reuse else (DRIVER, APP)
     profile = ["sill.manage"]
-    if args.locked_io:
+    if args.kvm:
+        profile.append("sill.preempt.kvm")
+    if args.locked_io or args.kvm:
         profile.append("sill.app.lock-io")
     if args.reuse:
         profile.append("sill.manage.reuse")
@@ -174,11 +201,12 @@ def main():
         launched = time.monotonic()
         report_timing = None
         if args.timings:
-            report_timing = partial(print_timings, launched=launched, qemu_version=qemu_version, load=load)
-        with guest(args.qemu, args.boot_image, roles, profile) as (process, paths, qmp):
+            report_timing = partial(print_timings, launched=launched, qemu_version=qemu_version, load=load,
+                                    accelerator="KVM" if args.kvm else "TCG")
+        with guest(args.qemu, args.boot_image, roles, profile, kvm=args.kvm) as (process, paths, qmp):
             exercise(
-                process, paths, qmp, time.monotonic() + args.timeout, locked_io=args.locked_io,
-                reuse=args.reuse, report_timing=report_timing,
+                process, paths, qmp, time.monotonic() + args.timeout, locked_io=args.locked_io or args.kvm,
+                reuse=args.reuse, report_timing=report_timing, kvm=args.kvm, panic=args.panic,
             )
     except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

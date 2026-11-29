@@ -10,6 +10,12 @@ import time
 from qemu_common import qemu_command, stop
 
 
+PANIC_COMMAND = (
+    b"mkdir -p /sys && mount -t sysfs sysfs /sys && printf 'triple\\n' >/sys/kernel/reboot/type && "
+    b"printf '1\\n' >/proc/sys/kernel/panic && printf 'c\\n' >/proc/sysrq-trigger\n"
+)
+
+
 def connect(path, qemu, deadline):
     while time.monotonic() < deadline and qemu.poll() is None:
         port = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -91,7 +97,7 @@ def drain_pending(read_console, deadline):
 @contextmanager
 def guest(
     qemu, boot_image, roles, extra_arguments=(), *, memory="768M",
-    extra_options=(), output=subprocess.PIPE, pass_fds=(),
+    extra_options=(), output=subprocess.PIPE, pass_fds=(), kvm=False,
 ):
     with tempfile.TemporaryDirectory(prefix="sill-ser-") as directory:
         root = Path(directory)
@@ -100,15 +106,18 @@ def guest(
         options = [
             "-S", "-qmp", f"unix:{qmp},server=on,wait=off",
             "-append", " ".join(("sill.dual", "sill.preempt", "sill.serial", *extra_arguments)),
-            "-icount", "shift=3,align=off,sleep=off", "-seed", "3",
-            "-rtc", "base=2026-01-01T00:00:00,clock=vm",
         ]
+        if kvm:
+            options += ["-machine", "pc,kernel-irqchip=on"]
+        else:
+            options += ["-icount", "shift=3,align=off,sleep=off", "-seed", "3",
+                        "-rtc", "base=2026-01-01T00:00:00,clock=vm"]
         for name, path in paths.items():
             options += [
                 "-chardev", f"socket,id={name},path={path},server=on,wait=off",
                 "-serial", f"chardev:{name}",
             ]
-        command = qemu_command(qemu, boot_image, memory, options + list(extra_options))
+        command = qemu_command(qemu, boot_image, memory, options + list(extra_options), kvm=kvm)
         with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output,
                               pass_fds=pass_fds) as process:
             try:

@@ -7,14 +7,12 @@ import selectors
 import socket
 import time
 
-from qemu_serial_transport import connect, drain_pending, guest, read_output, resume, write_console
+from qemu_serial_transport import PANIC_COMMAND, connect, drain_pending, guest, read_output, resume, write_console
 
 DRIVER, APP, PEER = "driver", "application", "peer"
 VALUES = {DRIVER: b"681204", APP: b"192473", PEER: b"748215"}
 HTTP = runpy.run_path(Path(__file__).with_name("qemu-http-smoke.py"))
 ADMISSION = re.compile(rb"SILL_CONCURRENT_GUEST (\w+) asid=(\d+) root=0x([0-9a-f]+)")
-PANIC = (b"mkdir -p /sys && mount -t sysfs sysfs /sys && printf 'triple\\n' >/sys/kernel/reboot/type && "
-         b"printf '1\\n' >/proc/sys/kernel/panic && printf 'c\\n' >/proc/sysrq-trigger\n")
 
 
 def exercise(process, paths, qmp, deadline, *, http_ports, shared):
@@ -80,7 +78,7 @@ def exercise(process, paths, qmp, deadline, *, http_ports, shared):
                 probe(name, b"DISTINCT")
             for name, port in http_ports.items():
                 HTTP["wait_for_http"](process, port, deadline, path="/guest-id", expected_body=VALUES[name])
-            write_console(ports[APP], PANIC, deadline)
+            write_console(ports[APP], PANIC_COMMAND, deadline)
             wait("monitor", b"SILL_GUEST_STOPPED Application Shutdown")
             stopped = probe(APP, b"STOPPED", respond=False)
             probe(PEER, b"AFTER")
