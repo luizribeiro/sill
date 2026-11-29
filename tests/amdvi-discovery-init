@@ -1,0 +1,20 @@
+#!/bin/busybox sh
+set -eu
+
+/bin/busybox mount -t sysfs sysfs /sys
+table=/sys/firmware/acpi/tables/IVRS
+if [ -e "$table" ]; then
+  test "$(/bin/busybox wc -c < "$table")" -le 4096
+  printf '\nSILL_AMDVI_IVRS %s\n' "$(/bin/busybox base64 -w0 "$table")"
+fi
+
+for pci in /sys/bus/pci/devices/*; do
+  read -r vendor < "$pci/vendor"
+  read -r device < "$pci/device"
+  if [ "$vendor:$device" = 0x1022:0x1419 ]; then
+    config=$(/bin/busybox head -c 256 "$pci/config" | /bin/busybox base64 -w0)
+    printf '\nSILL_AMDVI_PCI %s %s\n' "${pci##*/}" "$config"
+  fi
+done
+printf '\nSILL_AMDVI_DISCOVERY_DONE\n'
+exec /bin/busybox sleep infinity

@@ -1020,6 +1020,14 @@
           "-append"
           "sill.dual sill.net"
         ];
+        amdvi-discovery =
+          let
+            discoveryGuest = guest.override { customInit = ./tests/amdvi-discovery-init; };
+          in
+          pkgs.runCommand "sill-amdvi-discovery" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+            python3 ${./tests}/qemu-amdvi-discovery.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${discoveryGuest}/bzImage ${discoveryGuest}/initramfs.cpio.gz
+            touch "$out"
+          '';
         guest-boot = qemuCheck "sill-guest-smoke" guestPaths.SILL_GUEST_KERNEL [
           "--"
           "-initrd"
