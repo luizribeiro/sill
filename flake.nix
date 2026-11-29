@@ -1277,6 +1277,13 @@
           done
           touch "$out"
         '';
+        scheduling-stats =
+          pkgs.runCommand "sill-scheduling-stats" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-scheduling-stats.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${schedulingSpin}/sill-monitor.bin ${schedulingExits}/sill-monitor.bin
+              touch "$out"
+            '';
         watchdog-monitor =
           pkgs.runCommand "sill-watchdog-monitor" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
