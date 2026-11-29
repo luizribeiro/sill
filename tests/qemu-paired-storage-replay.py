@@ -22,44 +22,53 @@ def command(console, text, expected, deadline):
     wait_for_console(console, expected, deadline)
 
 
-def boot(launcher, options, state, store, *, write, release=None):
+def forwards():
     ports = NET["forwarded_ports"]()
-    network = ["--http-port", str(ports["application"]), "--peer-http-port", str(ports["peer"])]
+    return ports, ["--http-port", str(ports["application"]), "--peer-http-port", str(ports["peer"])]
+
+
+def verify_boot(process, state, store, ports, *, write, release=None):
+    line = read_announcement(process)
+    sockets = Path(line.removeprefix(b"Consoles in ").decode())
+    assert sockets.stat().st_mode & 0o777 == 0o700
+    LOCKS(state, store, "Ready paired launch")
+    deadline = time.monotonic() + 600
+    with ExitStack() as session:
+        consoles = {name: session.enter_context(connect(sockets / name, process, deadline))
+                    for name in ("driver", *DATA)}
+        driver = consoles["driver"]
+        write_console(driver, b"\n", deadline)
+        wait_prompt(driver, b"driver# ", deadline)
+        for image_id in (1, 2):
+            command(driver, f"sillctl status {image_id}".encode(),
+                    b"state=empty id=0 reason=0", deadline)
+            command(driver, f"sillctl create {image_id}".encode(),
+                    f"create accepted id={image_id}".encode(), deadline)
+        for role, payload in DATA.items():
+            wait_prompt(consoles[role], b"application# ", deadline)
+            if release is not None:
+                command(consoles[role],
+                        b'IFS= read -r release </etc/sill-release && '
+                        b'printf "\\nSILL_ACTIVE_RELEASE %s\\n" "$release"',
+                        f"SILL_ACTIVE_RELEASE {release}".encode(), deadline)
+            if role == "application" and not write:
+                payload = bytes(512) + payload[512:]
+            VERIFY(consoles[role], payload, role == "application", deadline,
+                   write=write and role == "application")
+            marker = role.encode()
+            command(consoles[role], b"printf %s " + marker +
+                    b" >/www/volume-owner && printf '\\nSILL_HTTP_READY\\n'", b"SILL_HTTP_READY", deadline)
+            NET["HTTP"]["wait_for_http"](process, ports[role], deadline,
+                                        path="/volume-owner", expected_body=marker)
+            print(f"{role} verified disk contents and HTTP.", flush=True)
+    return sockets
+
+
+def boot(launcher, options, state, store, *, write, release=None):
+    ports, network = forwards()
     with subprocess.Popen([launcher, *network, *options], stdout=subprocess.PIPE) as process:
         try:
-            line = read_announcement(process)
-            sockets = Path(line.removeprefix(b"Consoles in ").decode())
-            assert sockets.stat().st_mode & 0o777 == 0o700
-            LOCKS(state, store, "Ready paired launch")
-            deadline = time.monotonic() + 600
-            with ExitStack() as session:
-                consoles = {name: session.enter_context(connect(sockets / name, process, deadline))
-                            for name in ("driver", *DATA)}
-                driver = consoles["driver"]
-                write_console(driver, b"\n", deadline)
-                wait_prompt(driver, b"driver# ", deadline)
-                for image_id in (1, 2):
-                    command(driver, f"sillctl status {image_id}".encode(),
-                            b"state=empty id=0 reason=0", deadline)
-                    command(driver, f"sillctl create {image_id}".encode(),
-                            f"create accepted id={image_id}".encode(), deadline)
-                for role, payload in DATA.items():
-                    wait_prompt(consoles[role], b"application# ", deadline)
-                    if release is not None:
-                        command(consoles[role],
-                                b'IFS= read -r release </etc/sill-release && '
-                                b'printf "\\nSILL_ACTIVE_RELEASE %s\\n" "$release"',
-                                f"SILL_ACTIVE_RELEASE {release}".encode(), deadline)
-                    if role == "application" and not write:
-                        payload = bytes(512) + payload[512:]
-                    VERIFY(consoles[role], payload, role == "application", deadline,
-                           write=write and role == "application")
-                    marker = role.encode()
-                    command(consoles[role], b"printf %s " + marker +
-                            b" >/www/volume-owner && printf '\\nSILL_HTTP_READY\\n'", b"SILL_HTTP_READY", deadline)
-                    NET["HTTP"]["wait_for_http"](process, ports[role], deadline,
-                                                path="/volume-owner", expected_body=marker)
-                    print(f"{role} verified disk contents and HTTP.", flush=True)
+            verify_boot(process, state, store, ports, write=write, release=release)
         finally:
             stop(process)
 
