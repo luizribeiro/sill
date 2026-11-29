@@ -20,6 +20,10 @@ mod console_output;
 pub(crate) mod demand;
 mod exits;
 mod firmware_apic;
+#[cfg(feature = "firmware-vars")]
+mod firmware_flash;
+#[cfg(feature = "firmware-vars")]
+mod firmware_flash_io;
 mod firmware_fwcfg;
 mod firmware_fwcfg_io;
 mod firmware_pci;
