@@ -178,6 +178,7 @@ pub fn run(
             GuestBoot::Linux(entries) => entries[index],
             GuestBoot::Firmware(rom) => {
                 assert_eq!(roles, &[GuestRole::Single]);
+                legacy[role.slot()].describe_firmware_ram(crate::memory::GUEST_SIZE);
                 let tables = tables::initialize_firmware(*rom);
                 vmcb.initialize_reset(tables.io, tables.msrs, tables.nested);
                 registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);

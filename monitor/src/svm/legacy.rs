@@ -36,6 +36,10 @@ impl Legacy {
         }
     }
 
+    pub(super) fn describe_firmware_ram(&mut self, bytes: usize) {
+        self.rtc = rtc::Rtc::firmware(bytes as u64);
+    }
+
     pub fn attach_console(&mut self, port: ConsolePort) {
         port.initialize();
         self.console = Some((port, ConsoleOutput::new()));
