@@ -124,3 +124,32 @@ fn firmware_reset_and_timeout_drain_without_writing_the_next_chain() {
         assert!(!driver.poll());
     }
 }
+
+#[test]
+fn firmware_ceiling_does_not_expand_the_legacy_or_write_paths() {
+    let memory = MailboxMemory::new();
+    let mut staging = vec![0xff; BYTES];
+    let staging: &mut [u8; BYTES] = staging.as_mut_slice().try_into().unwrap();
+    let mut legacy = Guest::new(&memory);
+    assert_eq!(legacy.block.read(0x108), 4096);
+    assert_eq!(legacy.block.read(0x10c), 1);
+    assert_eq!(
+        legacy.block.poll_firmware(&mut legacy.ram, 0, staging),
+        Err(Error::Storage)
+    );
+    for (command, bytes, expected) in [(1, BYTES, Ok(())), (0, BYTES + 512, Err(Error::Descriptor))]
+    {
+        let mut guest = Guest::firmware(&memory, 2 * SECTORS);
+        guest.request(command, 0, bytes);
+        assert_eq!(
+            guest.block.poll_firmware(&mut guest.ram, 0, staging),
+            expected
+        );
+        assert_eq!(guest.used(), u16::from(command == 1));
+        assert_eq!(
+            guest.ram[FIRMWARE_STATUS],
+            if command == 1 { 1 } else { 0xff }
+        );
+        assert!(staging.iter().all(|&byte| byte == 0xff));
+    }
+}
