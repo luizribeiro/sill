@@ -1,4 +1,5 @@
 import os
+from contextlib import contextmanager
 from pathlib import Path
 import runpy
 import selectors
@@ -27,7 +28,8 @@ def with_pidfile(qemu, work):
     return path, pidfile
 
 
-def kill_child(launcher, qemu, pidfile):
+@contextmanager
+def checked_child(launcher, qemu, pidfile):
     pid = int(pidfile.read_text())
     if pid <= 1:
         raise RuntimeError("QEMU did not provide a valid child PID")
@@ -40,13 +42,22 @@ def kill_child(launcher, qemu, pidfile):
         pinned = {exe, exe.with_name(f".{exe.name}-wrapped")}
         if int(parent.split()[1]) != launcher.pid or (child / "exe").resolve() not in pinned:
             raise RuntimeError("the recorded PID does not identify this fixture's QEMU child")
-        with selectors.DefaultSelector() as selector:
-            selector.register(fd, selectors.EVENT_READ)
-            signal.pidfd_send_signal(fd, signal.SIGKILL)
-            if not selector.select(10):
-                raise RuntimeError("the QEMU child survived SIGKILL")
+        yield pid, fd
     finally:
         os.close(fd)
+
+
+def kill_qemu(fd):
+    with selectors.DefaultSelector() as selector:
+        selector.register(fd, selectors.EVENT_READ)
+        signal.pidfd_send_signal(fd, signal.SIGKILL)
+        if not selector.select(10):
+            raise RuntimeError("the QEMU child survived SIGKILL")
+
+
+def kill_child(launcher, qemu, pidfile):
+    with checked_child(launcher, qemu, pidfile) as (pid, fd):
+        kill_qemu(fd)
     if launcher.wait(timeout=10) == 0:
         raise RuntimeError("the launcher reported success after QEMU was killed")
     print(f"Stopped QEMU child {pid} with SIGKILL after the guest acknowledged its flush.", flush=True)
