@@ -2,18 +2,18 @@ use super::FwCfg;
 
 const MAX_BYTES_PER_EXIT: u64 = 32;
 
-pub(super) struct RepInput {
-    pub(super) address: u64,
-    pub(super) remaining: u64,
+pub(crate) struct RepInput {
+    pub(crate) address: u64,
+    pub(crate) remaining: u64,
 }
 
 impl RepInput {
-    pub(super) fn write_chunk(
+    pub(crate) fn write_chunk(
         &mut self,
         device: &mut FwCfg,
         ram: &mut [u8],
         backwards: bool,
-        destination: impl Fn(&[u8], u64) -> Option<usize>,
+        mut destination: impl FnMut(&mut [u8], u64) -> Option<usize>,
     ) -> Option<bool> {
         let stride = if backwards { -1 } else { 1 };
         for _ in 0..self.remaining.min(MAX_BYTES_PER_EXIT) {
@@ -40,7 +40,7 @@ mod tests {
                 remaining: 4,
             };
             let mut ram = [0x55; 4];
-            let resolve = |_: &[u8], address: u64| match address {
+            let resolve = |_: &mut [u8], address: u64| match address {
                 2 => rejected,
                 address => Some(address as usize),
             };
@@ -59,7 +59,7 @@ mod tests {
             remaining: 33,
         };
         let mut ram = [0x55; 33];
-        let resolve = |_: &[u8], address: u64| Some(address as usize);
+        let resolve = |_: &mut [u8], address: u64| Some(address as usize);
         assert_eq!(
             rep.write_chunk(&mut device, &mut ram, true, resolve),
             Some(false)

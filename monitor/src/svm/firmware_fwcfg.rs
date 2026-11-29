@@ -4,8 +4,10 @@ mod proof;
 #[path = "firmware_fwcfg/rep.rs"]
 mod rep;
 
+pub(super) use rep::RepInput;
+
 const SELECTOR: u16 = 0x510;
-const DATA: u16 = SELECTOR + 1;
+pub(super) const DATA: u16 = SELECTOR + 1;
 const WRITE_CHANNEL: u16 = 1 << 14;
 const PIO_REVISION: [u8; 4] = 1u32.to_le_bytes();
 
