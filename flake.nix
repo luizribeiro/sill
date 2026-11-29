@@ -289,6 +289,10 @@
           "-append"
           "sill.dual sill.app.lock-io ${profile}"
         ];
+      monitorMemorySources = pkgs.lib.fileset.unions [
+        ./monitor/src/memory.rs
+        ./monitor/src/memory
+      ];
       proofSources.boot_ram = pkgs.lib.fileset.toSource {
         root = ./monitor;
         fileset = pkgs.lib.fileset.unions [
@@ -296,8 +300,7 @@
           ./monitor/src/boot_options.rs
           ./monitor/src/boot_options/demand_budget.rs
           ./monitor/src/boot_ram.rs
-          ./monitor/src/memory.rs
-          ./monitor/src/memory/storage_layout.rs
+          monitorMemorySources
           ./monitor/src/multiboot_mmap.rs
         ];
       };
@@ -312,7 +315,7 @@
         root = ./monitor;
         fileset = pkgs.lib.fileset.unions [
           ./monitor/proofs/shared_frames.rs
-          ./monitor/src/memory.rs
+          monitorMemorySources
           ./monitor/src/svm/demand/shared/pool.rs
         ];
       };
