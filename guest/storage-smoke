@@ -1,6 +1,9 @@
 #!/bin/busybox sh
 set -efu
 
+# shellcheck source=/dev/null
+. /storage-functions
+
 disk=
 read_only=
 readiness=
@@ -47,41 +50,14 @@ fi
 dd if=/dev/zero of="$expected" bs=512 count=1 status=none
 printf '%s\n' "$nonce" | dd of="$expected" bs=512 count=1 conv=notrunc status=none
 
-wait_for_block() {
-  for _ in $(seq 60); do
-    if [ -b "$1" ]; then
-      return 0
-    fi
-    sleep 1
-  done
-  printf 'Storage device did not appear: %s\n' "$1" >&2
-  return 1
-}
-
-mount_persistent_volume() {
-  mkdir -p /sys /volumes
-  mount -t sysfs sysfs /sys
-  while read -r module; do
-    case "$module" in
-      libata.ko) insmod "/pata-modules/$module" dma=0 ;;
-      pata_legacy.ko) insmod "/pata-modules/$module" all=1 probe_mask=1 ;;
-      *) insmod "/pata-modules/$module" ;;
-    esac
-  done </pata-modules/load
-  wait_for_block /dev/sda
-  test "$(cat /sys/class/ata_device/dev1.0/xfer_mode)" = XFER_PIO_0
-  mount -t ext4 /dev/sda /volumes
-  grep -E '^[[:space:]]*14:[[:space:]]+[1-9][0-9]*.*platform\[pata_legacy\.0\]' /proc/interrupts
-  test -f /volumes/volume.raw
-  test "$(stat -c %s /volumes/volume.raw)" -eq 1048576
-}
-
 case "$1" in
   driver)
     insmod /modules/sill_storage.ko
     if [ "$disk" = 1 ]; then
-      mount_persistent_volume
+      mount_persistent_store /volumes
       volume=/volumes/volume.raw
+      test -f "$volume"
+      test "$(stat -c %s "$volume")" -eq 1048576
     else
       volume=/storage-smoke.raw
       truncate -s 1048576 "$volume"

@@ -28,6 +28,7 @@ else
     install -D -m 0644 "$SILL_STORAGE_MODULE" "$staging/modules/sill_storage.ko"
     install -D -m 0755 "$SILL_STORAGE_SERVICE" "$staging/bin/sill-storage"
     install -D -m 0755 "$source_dir/storage-smoke" "$staging/storage-smoke"
+    install -D -m 0644 "$source_dir/storage-functions" "$staging/storage-functions"
   fi
 fi
 install -D -m 0755 "$busybox" "$staging/bin/busybox"

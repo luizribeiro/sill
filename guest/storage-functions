@@ -1,0 +1,26 @@
+wait_for_block() {
+  for _ in $(seq 60); do
+    if [ -b "$1" ]; then
+      return 0
+    fi
+    sleep 1
+  done
+  printf 'Storage device did not appear: %s\n' "$1" >&2
+  return 1
+}
+
+mount_persistent_store() {
+  mkdir -p /sys "$1"
+  mount -t sysfs sysfs /sys
+  while read -r module; do
+    case "$module" in
+      libata.ko) insmod "/pata-modules/$module" dma=0 ;;
+      pata_legacy.ko) insmod "/pata-modules/$module" all=1 probe_mask=1 ;;
+      *) insmod "/pata-modules/$module" ;;
+    esac
+  done </pata-modules/load
+  wait_for_block /dev/sda
+  test "$(cat /sys/class/ata_device/dev1.0/xfer_mode)" = XFER_PIO_0
+  mount -t ext4 /dev/sda "$1"
+  grep -E '^[[:space:]]*14:[[:space:]]+[1-9][0-9]*.*platform\[pata_legacy\.0\]' /proc/interrupts
+}
