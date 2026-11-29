@@ -4,6 +4,13 @@ use crate::memory::{self, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE, MAX_G
 
 use super::{Aligned, PAGE_SIZE};
 
+#[path = "tables/firmware.rs"]
+mod firmware;
+#[path = "tables/firmware_rom.rs"]
+mod firmware_rom;
+use firmware::FirmwareTables;
+pub(crate) use firmware_rom::FirmwareRom;
+
 const DEVICE_PORTS: &[(u16, u16)] = &[
     (0x20, 0x21),
     (0x40, 0x43),
@@ -46,6 +53,7 @@ impl NestedTables {
 static mut NPT: [Aligned<NestedTables>; MAX_GUESTS] =
     [const { Aligned(NestedTables::zero()) }; MAX_GUESTS];
 static mut REPLACEMENT_NPT: Aligned<NestedTables> = Aligned(NestedTables::zero());
+static mut FIRMWARE_NPT: Aligned<FirmwareTables> = Aligned(FirmwareTables::zero());
 
 pub struct TableAddresses {
     pub io: u64,
@@ -121,6 +129,22 @@ pub fn initialize_guest(role: GuestRole, leaf_tables: Option<usize>) -> TableAdd
     // SAFETY: Each role uses a fixed monitor-owned slot with distinct NPT pages.
     let tables = unsafe { &mut *addr_of_mut!(NPT[role.slot()].0) };
     initialize_tables(tables, role, leaf_tables)
+}
+
+pub(super) fn initialize_firmware(rom: FirmwareRom) -> TableAddresses {
+    let role = GuestRole::Single;
+    // SAFETY: The single firmware vCPU owns these unpublished tables and port bitmap.
+    let (tables, firmware, io) = unsafe {
+        (
+            &mut *addr_of_mut!(NPT[role.slot()].0),
+            &mut *addr_of_mut!(FIRMWARE_NPT.0),
+            &mut *addr_of_mut!(IOPM[role.slot()].0),
+        )
+    };
+    super::locked_iopm::lock_application_iopm(io);
+    let addresses = initialize_tables(tables, role, None);
+    firmware.install(tables, GuestRam::for_role(role), rom);
+    addresses
 }
 
 fn initialize_tables(
