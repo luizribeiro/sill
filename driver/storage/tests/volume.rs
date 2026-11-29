@@ -1,4 +1,4 @@
-use sill_storage::{Mailbox, Volume};
+use sill_storage::{Mailbox, Volume, image};
 use std::{
     fs::{File, OpenOptions, remove_file},
     io::{self, ErrorKind},
@@ -6,8 +6,6 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-#[path = "../src/image.rs"]
-mod image;
 #[path = "volume/import.rs"]
 mod import;
 #[path = "../src/mailbox/operation.rs"]

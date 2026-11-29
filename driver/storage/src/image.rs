@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use sill_storage::Volume;
+use crate::Volume;
 
 const O_PATH: c_int = 0o10000000;
 const O_CLOEXEC: c_int = 0o2000000;
@@ -18,7 +18,7 @@ unsafe extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
 }
 
-pub(super) fn open_volume(path: &OsStr, read_only: bool) -> io::Result<Volume> {
+pub fn open_volume(path: &OsStr, read_only: bool) -> io::Result<Volume> {
     let (backing, length) = open_regular(path, read_only)?;
     if read_only {
         Volume::new_read_only(backing, 0, length)
@@ -27,7 +27,7 @@ pub(super) fn open_volume(path: &OsStr, read_only: bool) -> io::Result<Volume> {
     }
 }
 
-pub(super) fn pin(path: &OsStr) -> io::Result<File> {
+pub fn pin(path: &OsStr) -> io::Result<File> {
     let path = CString::new(path.as_bytes())?;
     loop {
         // OpenOptions masks O_PATH on musl. SAFETY: The path is NUL-terminated
@@ -44,8 +44,11 @@ pub(super) fn pin(path: &OsStr) -> io::Result<File> {
     }
 }
 
-pub(super) fn open_regular(path: &OsStr, read_only: bool) -> io::Result<(File, u64)> {
-    let image = pin(path)?;
+pub fn open_regular(path: &OsStr, read_only: bool) -> io::Result<(File, u64)> {
+    reopen_regular(&pin(path)?, read_only)
+}
+
+pub(crate) fn reopen_regular(image: &File, read_only: bool) -> io::Result<(File, u64)> {
     let metadata = image.metadata()?;
     if !metadata.is_file() {
         return Err(io::Error::new(

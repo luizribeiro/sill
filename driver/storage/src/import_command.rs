@@ -1,7 +1,6 @@
 use std::{ffi::OsString, io};
 
-use crate::image;
-use sill_storage::import_raw;
+use sill_storage::{image, import_raw};
 
 const IMAGE_SIZE: u64 = 1024 * 1024;
 

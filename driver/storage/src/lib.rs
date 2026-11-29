@@ -4,6 +4,7 @@ use std::{
     os::{fd::AsRawFd, unix::fs::FileExt},
 };
 
+pub mod image;
 mod import;
 mod mailbox;
 

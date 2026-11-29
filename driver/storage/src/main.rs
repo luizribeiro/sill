@@ -1,4 +1,3 @@
-mod image;
 mod import_command;
 
 use std::{
@@ -12,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use sill_storage::{MAILBOX_SIZE, Mailbox};
+use sill_storage::{MAILBOX_SIZE, Mailbox, image};
 
 const O_NOFOLLOW: i32 = 0o400000;
 const PROT_READ_WRITE: c_int = 3;
