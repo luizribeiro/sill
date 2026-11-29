@@ -14,6 +14,7 @@ use crate::{
     serial::{ConsolePort, Serial},
 };
 
+mod amd_chipset;
 pub(crate) mod clock;
 mod console_output;
 pub(crate) mod demand;
@@ -450,6 +451,12 @@ pub fn run(
                 Ok(false)
             };
             if matches!(demand_result, Ok(true)) {
+                continue;
+            }
+            if role == GuestRole::Single
+                && matches!(boot, GuestBoot::Linux(_))
+                && amd_chipset::handle(vmcb, role_regs)
+            {
                 continue;
             }
             if network

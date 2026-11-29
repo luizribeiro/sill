@@ -802,6 +802,11 @@
               ++ readinessQemuOptions 4
             );
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
+        boot-epyc = qemuCheck "sill-qemu-epyc-smoke" "${bootImage}/sill-monitor.bin" [
+          "--"
+          "-cpu"
+          "EPYC,+svm"
+        ];
         guest-serial = pkgs.runCommand "sill-guest-serial" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-serial.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
