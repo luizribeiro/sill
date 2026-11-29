@@ -66,7 +66,7 @@ fn sipi_resets_to_real_mode_with_the_application_tables() {
     ap.initialize(0x1000, 0x2000, 0x3000, 0x100000, true, true);
     ap.set_rax(93);
     ap.inject_irq(42);
-    ap.initialize_ap(0x4000, 0x5000, 0x6000, AP_TRAMPOLINE_VECTOR);
+    ap.initialize_ap(0x4000, 0x5000, 0x6000, AP_TRAMPOLINE_VECTOR, false);
     let bytes = unsafe { std::slice::from_raw_parts(ap.address() as *const u8, 4096) };
     let word = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     assert_eq!(word(0x40), 0x4000);

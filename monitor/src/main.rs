@@ -73,7 +73,11 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         }
     }
     if profile.smp {
-        svm::smp_run::run(entries, tsc_khz.expect("sill.smp requires dual guests"));
+        svm::smp_run::run(
+            entries,
+            tsc_khz.expect("sill.smp requires dual guests"),
+            false,
+        );
     }
     svm::run(
         profile.roles,

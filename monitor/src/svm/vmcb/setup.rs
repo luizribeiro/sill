@@ -71,9 +71,9 @@ impl Vmcb {
 
     /// Prepare an independent AP VMCB for the decoded SIPI vector.
     /// The caller must verify the trampoline and provide this App's tables.
-    pub fn initialize_ap(&mut self, io: u64, msrs: u64, nested: u64, vector: u8) {
+    pub fn initialize_ap(&mut self, io: u64, msrs: u64, nested: u64, vector: u8, preemption: bool) {
         *self = Self::zero();
-        self.initialize(io, msrs, nested, 0, true, false);
+        self.initialize(io, msrs, nested, 0, true, preemption);
         let vector = u16::from(vector);
         self.segment(0x10, vector << 8, 0x9b, 0xffff, u64::from(vector) << 12);
         for offset in [0x00, 0x20, 0x30, 0x40, 0x50] {

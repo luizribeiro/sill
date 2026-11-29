@@ -7,14 +7,16 @@ use core::{
 use crate::{memory::GuestRole, serial::Serial};
 
 use super::{
-    HOST_AUX, XstatePolicy, enter_vm, exits, guest_ram, initialize_svm,
+    HOST_AUX, XstatePolicy, clock, enter_vm, exits, guest_ram, initialize_svm,
     legacy::Legacy,
     platform,
+    quantum::Quantum,
     smp::{AppCpu, Effect, GuestLapic},
     smp_mmio,
 };
 
 mod context;
+mod topology;
 use context::{VMCBS, XSTATE};
 
 const AP: usize = 2;
@@ -25,14 +27,19 @@ const ROLES: [GuestRole; 3] = [
     GuestRole::Application,
 ];
 
-pub(crate) fn run(entries: [u64; 2], tsc_khz: u64) -> ! {
+pub(crate) fn run(entries: [u64; 2], tsc_khz: u64, linux: bool) -> ! {
     assert!(platform::is_qemu_tcg(), "sill.smp requires QEMU TCG");
     initialize_svm();
     let xstate = XstatePolicy::detect();
-    let (mut regs, application) = context::prepare(entries);
-    let mut devices: [Legacy; 3] = core::array::from_fn(|_| Legacy::new(tsc_khz));
+    let (mut regs, application) = context::prepare(entries, linux);
+    let mut quantum = linux.then(Quantum::initialize);
+    let mut devices: [Legacy; 2] = core::array::from_fn(|_| Legacy::new(tsc_khz));
     let mut active = [true, true, false];
-    let mut lapic = GuestLapic::new();
+    let mut lapic = if linux {
+        GuestLapic::linux()
+    } else {
+        GuestLapic::new()
+    };
     let _ = writeln!(Serial, "SILL_GUEST_START");
     loop {
         for (slot, role) in ROLES.into_iter().enumerate() {
@@ -43,13 +50,39 @@ pub(crate) fn run(entries: [u64; 2], tsc_khz: u64) -> ! {
             let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[slot].0) };
             let state = unsafe { &mut *addr_of_mut!(XSTATE[slot]) };
             vmcb.flush_tlb();
+            if linux && slot != 0 {
+                lapic.update_timer(
+                    if slot == AP { AppCpu::Ap } else { AppCpu::Bsp },
+                    clock::timestamp(),
+                );
+            }
+            if linux
+                && slot != 0
+                && vmcb.can_inject_irq()
+                && let Some(irq) =
+                    lapic.accept_irq(if slot == AP { AppCpu::Ap } else { AppCpu::Bsp })
+            {
+                vmcb.inject_irq(irq);
+            }
+            if linux && slot != AP {
+                devices[role.slot()].poll(vmcb);
+            }
             unsafe {
                 xstate.load(state);
+                if let Some(quantum) = &mut quantum {
+                    quantum.arm();
+                }
                 enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, &mut regs[slot]);
                 xstate.save(state);
             }
+            if quantum.as_ref().is_some_and(|q| q.finish(vmcb.exit_code())) {
+                continue;
+            }
             if slot != 0 {
                 let cpu = if slot == AP { AppCpu::Ap } else { AppCpu::Bsp };
+                if linux && topology::handle(cpu, vmcb, &mut regs[slot]) {
+                    continue;
+                }
                 // SAFETY: Both App vCPUs are stopped during the monitor's MMIO access.
                 let ram = unsafe { guest_ram(role, false) };
                 if let Some(effect) = smp_mmio::handle(&mut lapic, cpu, vmcb, &mut regs[slot], ram)
@@ -62,13 +95,17 @@ pub(crate) fn run(entries: [u64; 2], tsc_khz: u64) -> ! {
                             application.msrs,
                             application.nested,
                             vector,
+                            linux,
                         );
                         active[AP] = true;
+                        if linux {
+                            let _ = writeln!(Serial, "\nSILL_LINUX_SMP_SIPI vector={vector:#x}");
+                        }
                     }
                     continue;
                 }
             }
-            if !devices[slot].handle(vmcb, &mut regs[slot])
+            if !devices[role.slot()].handle(vmcb, &mut regs[slot])
                 && let Err(reason) = exits::handle(vmcb, &mut regs[slot])
             {
                 active[slot] = false;
