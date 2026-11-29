@@ -7,7 +7,7 @@ use std::{
     io::{self, ErrorKind},
 };
 
-use sill_storage::{image, upload};
+use sill_storage::{IMAGE_SIZE, image, upload};
 
 fn parse_args(
     mut args: impl Iterator<Item = OsString>,
@@ -58,17 +58,19 @@ fn main() -> io::Result<()> {
                     "invalid numeric upload listener address",
                 )
             })?;
-        return match (server == "--upload-select-server", args.next()) {
-            (false, None) => upload::serve(address, &directory, &token),
-            (true, None) => upload::serve_selecting(address, &directory, &token, false),
-            (true, Some(mode)) if mode == "--read-only" && args.next().is_none() => {
-                upload::serve_selecting(address, &directory, &token, true)
-            }
-            _ => Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                "usage: sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE or --upload-select-server ADDRESS DIRECTORY TOKEN_FILE [--read-only]",
-            )),
-        };
+        if server == "--upload-select-server" {
+            let (read_only, capacity) = selection_policy(args)?;
+            return upload::serve_selecting_at_capacity(
+                address, &directory, &token, read_only, capacity,
+            );
+        }
+        if args.next().is_none() {
+            return upload::serve(address, &directory, &token);
+        }
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "usage: sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE",
+        ));
     }
     let peer = args.next_if(|arg| arg == "--peer-mailbox").is_some();
     let (volume, attachment) = if args.next_if(|arg| arg == "--attach-manifest").is_some() {
@@ -82,6 +84,47 @@ fn main() -> io::Result<()> {
         sill_storage::serve_peer_mailbox(attachment, volume)
     } else {
         sill_storage::serve_mailbox(attachment, volume)
+    }
+}
+
+fn selection_policy(args: impl Iterator<Item = OsString>) -> io::Result<(bool, u64)> {
+    let usage = || {
+        io::Error::new(
+            ErrorKind::InvalidInput,
+            "usage: sill-storage --upload-select-server ADDRESS DIRECTORY TOKEN_FILE [--read-only] [--bytes LENGTH]",
+        )
+    };
+    let mut args = args.peekable();
+    let read_only = args.next_if(|arg| arg == "--read-only").is_some();
+    let capacity = if args.next_if(|arg| arg == "--bytes").is_some() {
+        args.next()
+            .and_then(|arg| arg.to_str()?.parse().ok())
+            .ok_or_else(usage)?
+    } else {
+        IMAGE_SIZE
+    };
+    if args.next().is_some() {
+        return Err(usage());
+    }
+    Ok((read_only, capacity))
+}
+
+#[cfg(test)]
+#[test]
+fn selects_the_default_or_an_explicit_capacity_from_the_cli() {
+    let parse = |values: &[&str]| selection_policy(values.iter().copied().map(OsString::from));
+    assert_eq!(parse(&[]).unwrap(), (false, IMAGE_SIZE));
+    assert_eq!(parse(&["--read-only"]).unwrap(), (true, IMAGE_SIZE));
+    assert_eq!(
+        parse(&["--read-only", "--bytes", "2097152"]).unwrap(),
+        (true, 2 * IMAGE_SIZE)
+    );
+    for bad in [
+        &["--bytes"][..],
+        &["--bytes", "bad"],
+        &["--bytes", "512", "extra"],
+    ] {
+        assert_eq!(parse(bad).unwrap_err().kind(), ErrorKind::InvalidInput);
     }
 }
 
