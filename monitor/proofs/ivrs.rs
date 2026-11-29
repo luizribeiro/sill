@@ -5,3 +5,6 @@ mod ivrs;
 
 #[path = "../src/amdvi/acpi.rs"]
 mod acpi;
+
+#[path = "../src/amdvi/pci.rs"]
+mod amdvi_pci;

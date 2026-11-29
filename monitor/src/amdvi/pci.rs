@@ -1,5 +1,9 @@
 use crate::ivrs::Ivhd;
 
+#[cfg(kani)]
+#[path = "pci/proof.rs"]
+mod proof;
+
 pub(crate) const CONFIG_BYTES: usize = 256;
 const SECURE_DEVICE: u8 = 0x0f;
 const AMDVI_CAP_TYPE: u8 = 3;
