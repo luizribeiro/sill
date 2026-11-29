@@ -69,10 +69,9 @@
             --monitor ${managedImage}/sill-monitor.bin "$@"
         '';
       };
-      makeAppliance =
-        release: customInit:
+      makeBundle =
+        release: profile: bundleGuest:
         let
-          bundleGuest = managedGuest.override { inherit release customInit; };
           monitor = bootImage.override {
             guestPaths = {
               SILL_GUEST_KERNEL = "${bundleGuest}/bzImage";
@@ -82,12 +81,19 @@
         in
         pkgs.callPackage ./nix/appliance-bundle.nix {
           guest = bundleGuest;
-          inherit monitor release;
+          inherit monitor release profile;
         };
-      appliance = makeAppliance (self.rev or (self.dirtyRev or "local")) null;
+      makeAppliance =
+        release: customInit:
+        makeBundle release "managed-v1" (managedGuest.override { inherit release customInit; });
+      applianceRelease = self.rev or (self.dirtyRev or "local");
+      appliance = makeAppliance applianceRelease null;
       applianceUpdate = pkgs.writeShellApplication {
         name = "sill-appliance-update";
-        runtimeInputs = [ pkgs.python3 ];
+        runtimeInputs = [
+          pkgs.python3
+          pkgs.e2fsprogs
+        ];
         text = ''
           export PYTHONPATH=${./tests}
           exec python3 ${./nix}/appliance_update.py --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 "$@"
@@ -121,6 +127,20 @@
       operatorStorageGuest = guest.override {
         driverNetworkInit = ./guest/selected-driver-network-init;
         persistentStorage = true;
+      };
+      makeStorageAppliance =
+        release: driverNetworkInit:
+        makeBundle release "selected-storage-v1" (
+          operatorStorageGuest.override { inherit release driverNetworkInit; }
+        );
+      storageAppliance = makeStorageAppliance applianceRelease ./guest/selected-driver-network-init;
+      applianceRun = pkgs.writeShellApplication {
+        name = "sill-appliance-run";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          export PYTHONPATH=${./tests}
+          exec python3 ${./nix}/appliance_run.py --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 "$@"
+        '';
       };
       operatorStorageImage = bootImage.override {
         guestPaths = {
@@ -479,6 +499,8 @@
     {
       packages.${system} = {
         appliance-bundle = appliance;
+        appliance-storage-bundle = storageAppliance;
+        appliance-run = applianceRun;
         appliance-update = applianceUpdate;
         managed-image = managedImage;
         default = bootImage;
@@ -523,6 +545,11 @@
       apps.${system}.appliance-update = {
         type = "app";
         program = "${applianceUpdate}/bin/sill-appliance-update";
+      };
+
+      apps.${system}.appliance-run = {
+        type = "app";
+        program = "${applianceRun}/bin/sill-appliance-run";
       };
 
       apps.${system}.storage-launch = {

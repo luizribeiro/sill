@@ -4,12 +4,13 @@
   guest,
   monitor,
   release,
+  profile,
 }:
 let
   manifest = writeText "sill-appliance-manifest.json" (
     builtins.toJSON {
-      schema = 1;
-      inherit release;
+      schema = 2;
+      inherit release profile;
       persistentRoot = null;
     }
   );
