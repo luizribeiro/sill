@@ -6,13 +6,15 @@ use crate::{
     serial::Serial,
 };
 
+#[path = "amdvi_pci.rs"]
+mod pci;
 #[path = "acpi_reclaim.rs"]
 mod reclaim;
 
 use reclaim::MAX_RANGES;
 
 /// Only initialized, trusted firmware-backed ACPI reclaim memory can be read.
-pub(super) unsafe fn report(rsdp: &[u8], map: &[u8]) {
+pub(super) unsafe fn report(rsdp: &[u8], map: &[u8], corroborate_pci: bool) {
     let mut ranges: [Range<u64>; MAX_RANGES] = core::array::from_fn(|_| 0..0);
     let ranges = reclaim::admitted(map, &mut ranges).expect("invalid ACPI reclaim ranges");
     let count = ranges.len();
@@ -52,6 +54,20 @@ pub(super) unsafe fn report(rsdp: &[u8], map: &[u8]) {
                 "SILL_HOST_IVHD kind={kind:02x} segment={:04x} requester={:04x} cap={:02x} mmio={:x}",
                 unit.segment, unit.requester, unit.capability_offset, unit.mmio_base,
             );
+            if corroborate_pci {
+                // SAFETY: Discovery runs before guest ownership on the QEMU TCG boot CPU.
+                let pci =
+                    unsafe { pci::corroborate(&unit) }.expect("AMD-Vi PCI corroboration failed");
+                let _ = writeln!(
+                    Serial,
+                    "SILL_HOST_AMDVI_PCI_CORROBORATED kind={kind:02x} segment={:04x} requester={:04x} cap={:02x} mmio={:x} aperture-enabled={}",
+                    pci.function.segment,
+                    pci.function.requester,
+                    pci.offset,
+                    pci.mmio_base,
+                    pci.aperture_enabled,
+                );
+            }
         }
     }
 }

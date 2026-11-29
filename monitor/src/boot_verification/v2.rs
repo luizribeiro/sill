@@ -12,6 +12,11 @@ mod discovery;
 
 const INITIAL_MAPPING_END: usize = 1 << 30;
 
+pub(crate) enum Discovery {
+    Firmware,
+    Pci,
+}
+
 /// The MB2 loader must supply an initialized information object.
 pub(crate) unsafe fn read(address: u32) -> BootInfo<'static> {
     let start = address as usize;
@@ -31,7 +36,12 @@ pub(crate) unsafe fn read(address: u32) -> BootInfo<'static> {
 }
 
 /// The admitted ACPI reclaim ranges must be initialized firmware memory.
-pub(crate) unsafe fn verify(boot: &BootInfo<'_>, address: u32, roles: &[GuestRole], ivrs: bool) {
+pub(crate) unsafe fn verify(
+    boot: &BootInfo<'_>,
+    address: u32,
+    roles: &[GuestRole],
+    discovery: Option<Discovery>,
+) {
     let mut output = [0; MAP_CAPACITY];
     let map = boot
         .memory_map(&mut output)
@@ -39,9 +49,9 @@ pub(crate) unsafe fn verify(boot: &BootInfo<'_>, address: u32, roles: &[GuestRol
     check_layout(map, &[boot.span(address)], roles);
     let _ = writeln!(Serial, "SILL_BOOT_MULTIBOOT2_RAM_VERIFIED");
 
-    if ivrs {
+    if let Some(mode) = discovery {
         let rsdp = boot.rsdp.expect("Multiboot2 ACPI RSDP tag is required");
         // SAFETY: Called before any guest is started or acquires memory.
-        unsafe { discovery::report(rsdp, map) };
+        unsafe { discovery::report(rsdp, map, matches!(mode, Discovery::Pci)) };
     }
 }

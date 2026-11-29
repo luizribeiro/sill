@@ -3,6 +3,8 @@
 
 #[path = "amdvi/acpi.rs"]
 mod acpi;
+#[path = "amdvi/pci.rs"]
+mod amdvi_pci;
 mod boot_options;
 mod boot_ram;
 mod boot_verification;
@@ -321,14 +323,21 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         !managed_reuse || (roles.len() == 2 && !networking && !storage_mailbox),
         "sill.manage.reuse requires one CPU-only Application slot"
     );
-    let discover_ivrs = boot_options::has_argument(arguments, b"sill.boot.ivrs");
+    let ivrs = boot_options::has_argument(arguments, b"sill.boot.ivrs");
+    let ivrs_pci = boot_options::has_argument(arguments, b"sill.boot.ivrs-pci");
     assert!(
-        !discover_ivrs || v2.is_some(),
-        "sill.boot.ivrs requires Multiboot2"
+        !ivrs_pci || ivrs,
+        "sill.boot.ivrs-pci requires sill.boot.ivrs"
     );
+    assert!(!ivrs || v2.is_some(), "sill.boot.ivrs requires Multiboot2");
     if let Some(v2) = &v2 {
+        let discovery = ivrs.then_some(if ivrs_pci {
+            boot_verification::v2::Discovery::Pci
+        } else {
+            boot_verification::v2::Discovery::Firmware
+        });
         // SAFETY: The trusted bootloader describes initialized PC firmware RAM.
-        unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles, discover_ivrs) };
+        unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles, discovery) };
     } else if firmware.is_some()
         || smp
         || locked_application_io
