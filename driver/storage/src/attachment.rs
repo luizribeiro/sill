@@ -12,13 +12,24 @@ use std::{
 };
 
 use crate::import::valid_name;
-pub use open::open_attachment;
+pub use open::{open_attachment, open_declared_attachment};
 pub use publish::{AttachmentPublication, import_attachment};
 
 pub const MANIFEST_NAME: &str = "attachment.meta";
 const MAGIC: &[u8; 8] = b"SILLAT01";
 const HEADER: usize = 25;
 const MAX_BASENAME: usize = 255;
+
+pub fn validate_block_length(length: u64) -> io::Result<()> {
+    if length != 0 && length <= i64::MAX as u64 && length.is_multiple_of(512) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "raw block image requires complete sectors within the Driver offset range",
+        ))
+    }
+}
 
 /// One offline attachment record. The ID is supplied by trusted configuration.
 #[derive(Debug, Eq, PartialEq)]

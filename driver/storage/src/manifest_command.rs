@@ -5,8 +5,8 @@ use std::{
 };
 
 use sill_storage::{
-    AttachmentManifest, AttachmentPublication, IMAGE_SIZE, Volume, image, import_attachment,
-    open_attachment,
+    AttachmentManifest, AttachmentPublication, Volume, image, import_attachment,
+    open_declared_attachment, validate_block_length,
 };
 
 pub(super) fn attachment_id(value: Option<OsString>) -> io::Result<NonZeroU64> {
@@ -27,15 +27,16 @@ pub(super) fn import(mut args: impl Iterator<Item = OsString>) -> io::Result<()>
         Some(option) if option == "--read-only" && args.next().is_none() => true,
         _ => return Err(import_usage()),
     };
-    let (source, _) = image::open_regular(&source, true)?;
+    let (source, length) = image::open_regular(&source, true)?;
+    validate_block_length(length)?;
     let directory = image::pin(&directory)?;
     let manifest = AttachmentManifest {
         id,
         basename,
-        length: IMAGE_SIZE,
+        length,
         read_only,
     };
-    match import_attachment(&directory, &source, &manifest, IMAGE_SIZE)? {
+    match import_attachment(&directory, &source, &manifest, length)? {
         AttachmentPublication::Synced => Ok(()),
         AttachmentPublication::VisibleButParentSyncFailed(error) => Err(io::Error::new(
             error.kind(),
@@ -53,7 +54,7 @@ pub(super) fn open(mut args: impl Iterator<Item = OsString>) -> io::Result<(Volu
     };
     let id = attachment_id(id)?;
     let directory = image::pin(&directory)?;
-    Ok((open_attachment(&directory, id, IMAGE_SIZE)?, Some(id.get())))
+    Ok((open_declared_attachment(&directory, id)?, Some(id.get())))
 }
 
 fn import_usage() -> io::Error {

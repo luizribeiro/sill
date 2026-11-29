@@ -12,6 +12,7 @@ use std::{
 
 use sill_storage::{
     AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment, open_attachment,
+    open_declared_attachment,
 };
 
 use super::{ErrorKind, ScratchFile, assert_error, import::ScratchDirectory};
@@ -23,6 +24,41 @@ fn manifest(basename: OsString, read_only: bool) -> AttachmentManifest {
         length: 512,
         read_only,
     }
+}
+
+#[test]
+fn imports_the_declared_geometry_and_bounds_io_at_the_last_sector() {
+    let (scratch, directory) = ScratchDirectory::create();
+    let length = 2 * 1024 * 1024;
+    let (image, source) = ScratchFile::create(length);
+    let tail = [0x7e; 512];
+    source.write_all_at(&tail, length - 512).unwrap();
+    let import = |id, image: &ScratchFile| {
+        Command::new(env!("CARGO_BIN_EXE_sill-storage"))
+            .args(["--import-attachment", id])
+            .arg(&image.0)
+            .arg(&scratch.0)
+            .args(["disk.raw", "--read-only"])
+            .output()
+            .unwrap()
+    };
+    let result = import("1", &image);
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let id = NonZeroU64::new(1).unwrap();
+    let mut volume = open_declared_attachment(&directory, id).unwrap();
+    assert_eq!(volume.capacity(), length);
+    let mut readback = [0; 512];
+    volume.read(length - 512, &mut readback).unwrap();
+    assert_eq!(readback, tail);
+    assert!(volume.read(length, &mut readback).is_err());
+    assert_error(
+        open_attachment(&directory, id, length / 2),
+        ErrorKind::InvalidData,
+    );
+
+    let (partial, _) = ScratchFile::create(513);
+    assert!(!import("2", &partial).status.success());
+    assert!(!scratch.0.join("attachment-2").exists());
 }
 
 #[test]
