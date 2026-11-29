@@ -401,6 +401,10 @@
               python3 ${./tests}/qemu-management-attach.py ${uploadSelectImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
               touch "$out"
             '';
+        storage-launch = pkgs.runCommand "sill-storage-launch" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          PYTHONPATH=${./nix} python3 ${./tests}/qemu-storage-launch.py ${storageLaunch}/bin/sill-storage-launch
+          touch "$out"
+        '';
         appliance-selector =
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
