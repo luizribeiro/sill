@@ -880,6 +880,21 @@
                 ${makePairedAppliance "pair-v1" null} ${makePairedAppliance "pair-v2" ./tests/appliance-update-failed-init}
               touch "$out"
             '';
+        appliance-paired-storage-supervisor =
+          pkgs.runCommand "sill-appliance-paired-storage-supervisor"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+                pkgs.gnutar
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-appliance-paired-supervisor.py \
+                ${pkgs.qemu}/bin/qemu-system-x86_64 ${applianceRun}/bin/sill-appliance-run \
+                ${storageService}/bin/sill-storage ${makePairedAppliance "pair-supervised" null}
+              touch "$out"
+            '';
         appliance-storage-process-loss =
           pkgs.runCommand "sill-appliance-storage-process-loss"
             {
