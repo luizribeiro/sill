@@ -581,6 +581,18 @@
         '';
         storage-reopen = storageReopenCheck "sill-storage-reopen" [ ];
         storage-reopen-sized = storageReopenCheck "sill-storage-reopen-sized" [ "2097152" ];
+        storage-recovery = storageReopenCheck "sill-storage-recovery" [
+          "2097152"
+          "state"
+        ];
+        storage-recovery-state =
+          pkgs.runCommand "sill-storage-recovery-state" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              export PYTHONPATH=${./nix}
+              python3 ${./tests}/driver-store-test.py
+              python3 ${./tests}/storage-state-test.py
+              touch "$out"
+            '';
         appliance-selector =
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
