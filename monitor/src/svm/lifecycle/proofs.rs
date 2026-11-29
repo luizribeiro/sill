@@ -9,7 +9,27 @@ fn any_state() -> State {
         4 => State::Stopped(StopReason::GuestShutdown),
         5 => State::Failed(Failure::Prepare),
         6 => State::Failed(Failure::Entry),
-        _ => State::Failed(Failure::GuestExit),
+        7 => State::Failed(Failure::GuestExit),
+        _ => State::Failed(Failure::StorageStartup),
+    }
+}
+
+#[kani::proof]
+fn missed_storage_deadline_prevents_first_entry() {
+    let before = any_state();
+    let mut slot = Lifecycle::new();
+    slot.state = before;
+    assert_eq!(
+        slot.waiting_for_first_entry(),
+        matches!(before, State::Empty | State::Starting)
+    );
+    slot.storage_startup_expired();
+    if matches!(before, State::Empty | State::Starting) {
+        assert_eq!(slot.state, State::Failed(Failure::StorageStartup));
+        slot.record_entry(true);
+        assert!(!slot.runnable());
+    } else {
+        assert_eq!(slot.state, before);
     }
 }
 
@@ -129,7 +149,8 @@ fn every_terminal_reason_is_non_runnable_and_absorbs_every_event() {
         3 => Event::GuestShutdown,
         4 => Event::PrepareFailed,
         5 => Event::EntryFailed,
-        _ => Event::GuestFailed,
+        6 => Event::GuestFailed,
+        _ => Event::StorageStartupExpired,
     };
     let mut slot = state;
     assert!(!slot.runnable());

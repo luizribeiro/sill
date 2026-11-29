@@ -18,6 +18,7 @@ pub(super) enum Failure {
     Prepare,
     Entry,
     GuestExit,
+    StorageStartup,
 }
 
 #[derive(Clone, Copy)]
@@ -29,6 +30,7 @@ pub(super) enum Event {
     PrepareFailed,
     EntryFailed,
     GuestFailed,
+    StorageStartupExpired,
 }
 
 impl State {
@@ -42,6 +44,9 @@ impl State {
             (Self::Empty, Event::PrepareFailed) => Self::Failed(Failure::Prepare),
             (Self::Starting, Event::Entered) => Self::Running,
             (Self::Starting, Event::EntryFailed) => Self::Failed(Failure::Entry),
+            (Self::Empty | Self::Starting, Event::StorageStartupExpired) => {
+                Self::Failed(Failure::StorageStartup)
+            }
             (Self::Running, Event::GuestShutdown) => Self::Stopped(StopReason::GuestShutdown),
             (Self::Running, Event::GuestFailed) => Self::Failed(Failure::GuestExit),
             (Self::Starting | Self::Running, Event::Stop) => Self::Stopped(StopReason::Operator),
@@ -71,6 +76,16 @@ mod tests {
         for (mut state, event, terminal) in [
             (Empty, PrepareFailed, Failed(Failure::Prepare)),
             (Starting, EntryFailed, Failed(Failure::Entry)),
+            (
+                Empty,
+                StorageStartupExpired,
+                Failed(Failure::StorageStartup),
+            ),
+            (
+                Starting,
+                StorageStartupExpired,
+                Failed(Failure::StorageStartup),
+            ),
             (Starting, Stop, Stopped(StopReason::Operator)),
             (Running, Stop, Stopped(StopReason::Operator)),
             (Running, GuestShutdown, Stopped(StopReason::GuestShutdown)),
@@ -87,6 +102,7 @@ mod tests {
                 PrepareFailed,
                 EntryFailed,
                 GuestFailed,
+                StorageStartupExpired,
             ] {
                 assert!(!state.apply(later));
                 assert_eq!(state, terminal);

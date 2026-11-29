@@ -58,6 +58,14 @@ impl Lifecycle {
         self.state.apply(Event::PrepareFailed);
     }
 
+    pub(super) fn storage_startup_expired(&mut self) {
+        self.state.apply(Event::StorageStartupExpired);
+    }
+
+    pub(super) fn waiting_for_first_entry(&self) -> bool {
+        matches!(self.state, State::Empty | State::Starting)
+    }
+
     pub(super) fn record_entry(&mut self, valid: bool) {
         self.state.apply(if valid {
             Event::Entered
@@ -110,6 +118,7 @@ impl Lifecycle {
             State::Failed(Failure::Prepare) => (4, 0, 1),
             State::Failed(Failure::Entry) => (4, self.id, 2),
             State::Failed(Failure::GuestExit) => (4, self.id, 3),
+            State::Failed(Failure::StorageStartup) => (4, self.id, 4),
         };
         ABI_VERSION | (state << 8) | (u32::from(id) << 16) | (reason << 24)
     }
