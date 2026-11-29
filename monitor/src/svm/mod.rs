@@ -198,8 +198,8 @@ pub fn run(
             }
             // SAFETY: The monitor is the unique owner of each VMCB slot.
             let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
-            let registers = &mut registers[role.slot()];
-            let legacy = &mut legacy[role.slot()];
+            let role_regs = &mut registers[role.slot()];
+            let role_legacy = &mut legacy[role.slot()];
             // SAFETY: VMCB and host save state have fixed, aligned identity-mapped addresses.
             unsafe {
                 if let Some(xstate) = xstate {
@@ -211,25 +211,25 @@ pub fn run(
                         vmcb.flush_tlb();
                     }
                     if let Some(network) = &mut network {
-                        network.poll(role, legacy);
+                        network.poll(role, role_legacy);
                     }
                     if role == GuestRole::Application
                         && let Some(storage) = &mut storage
                     {
-                        storage::poll(storage, legacy);
+                        storage::poll(storage, role_legacy);
                     }
                     if role == GuestRole::Driver
                         && pata.as_ref().is_some_and(pata::Pata::take_interrupt)
                     {
-                        legacy.pic.raise(pata::DRIVER_IRQ);
+                        role_legacy.pic.raise(pata::DRIVER_IRQ);
                     }
-                    legacy.poll(vmcb);
+                    role_legacy.poll(vmcb);
                     let guest = &mut *addr_of_mut!(GUEST_XSTATE[role.slot()]);
                     xstate.load(guest);
                     if let Some(quantum) = &mut quantum {
                         quantum.arm();
                     }
-                    enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
+                    enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, role_regs);
                     xstate.save(guest);
                     if role == GuestRole::Application
                         && let Some(device) = &mut lifecycle
@@ -253,7 +253,7 @@ pub fn run(
                         let _ = writeln!(Serial, "\nSILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED");
                     }
                 } else {
-                    enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, registers);
+                    enter_vm(vmcb.address(), addr_of!(HOST_AUX) as u64, role_regs);
                 }
             }
             if let Some(device) = &mut lifecycle
@@ -266,15 +266,15 @@ pub fn run(
             }
             if network
                 .as_mut()
-                .is_some_and(|network| network.handle(role, vmcb, registers))
+                .is_some_and(|network| network.handle(role, vmcb, role_regs))
                 || storage
                     .as_mut()
-                    .is_some_and(|storage| storage::handle(storage, role, vmcb, registers))
+                    .is_some_and(|storage| storage::handle(storage, role, vmcb, role_regs))
             {
                 continue;
             }
-            if (!virtual_legacy || !legacy.handle(vmcb, registers))
-                && let Err(reason) = exits::handle(vmcb, registers)
+            if (!virtual_legacy || !role_legacy.handle(vmcb, role_regs))
+                && let Err(reason) = exits::handle(vmcb, role_regs)
             {
                 stopped[role.slot()] = true;
                 if role == GuestRole::Application
@@ -313,10 +313,10 @@ fn handle_lifecycle_access(
     device: &mut lifecycle::Lifecycle,
     app_retirement: &mut EagerRetirement,
 ) -> bool {
-    let Some(io) = (vmcb.exit_code() == 0x7b)
-        .then(|| io::IoExit::decode(vmcb.exit_info1()))
-        .flatten()
-    else {
+    if vmcb.exit_code() != 0x7b {
+        return false;
+    }
+    let Some(io) = io::IoExit::decode(vmcb.exit_info1()) else {
         return false;
     };
     let was_runnable = device.runnable();
