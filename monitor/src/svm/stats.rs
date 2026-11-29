@@ -104,3 +104,7 @@ pub(super) fn timestamp() -> u64 {
 #[cfg(test)]
 #[path = "stats/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "stats/proof.rs"]
+mod proof;
