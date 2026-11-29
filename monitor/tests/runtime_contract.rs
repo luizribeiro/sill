@@ -11,6 +11,8 @@ mod revocation;
 mod firmware_apic_base;
 #[path = "../src/svm/firmware_apic/cpuid.rs"]
 mod firmware_cpuid;
+#[path = "../src/svm/firmware_pci.rs"]
+mod firmware_pci;
 #[path = "../src/svm/firmware_role.rs"]
 mod firmware_role;
 #[path = "../src/svm/io.rs"]

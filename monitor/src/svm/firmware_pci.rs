@@ -1,3 +1,6 @@
+#[cfg(any(test, kani))]
+#[path = "firmware_pci/block.rs"]
+mod block;
 #[cfg(kani)]
 #[path = "firmware_pci_proof.rs"]
 mod proof;
