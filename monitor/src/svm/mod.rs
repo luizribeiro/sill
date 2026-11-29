@@ -133,9 +133,18 @@ pub fn run(
             "concurrent Applications require a distinct ASID for every guest"
         );
     }
-    initialize_svm();
+    let _host_nx = initialize_svm();
     let mut firmware_apic = match &boot {
         GuestBoot::Firmware(rom) => Some(firmware_apic::FirmwareApic::new(*rom)),
+        GuestBoot::Linux(_) => None,
+    };
+    #[cfg(feature = "firmware-vars")]
+    let mut firmware_flash = match &boot {
+        GuestBoot::Firmware(rom) => {
+            assert!(_host_nx, "firmware variable flash requires host nested NX");
+            // SAFETY: The single firmware vCPU has never started and owns its variable bank.
+            Some(unsafe { firmware_flash_io::VariableFlash::new(*rom) })
+        }
         GuestBoot::Linux(_) => None,
     };
     let mut firmware_cfg = match &boot {
@@ -198,6 +207,10 @@ pub fn run(
                 assert_eq!(roles, &[GuestRole::Single]);
                 legacy[role.slot()].describe_firmware_ram(crate::memory::GUEST_SIZE);
                 let tables = tables::initialize_firmware(*rom);
+                #[cfg(feature = "firmware-vars")]
+                if let Some(flash) = &firmware_flash {
+                    flash.publish_array();
+                }
                 vmcb.initialize_reset(tables.io, tables.msrs, tables.nested);
                 registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);
                 continue;
@@ -483,6 +496,12 @@ pub fn run(
                     })
             {
                 vmcb.finish_io(io, value);
+                continue;
+            }
+            #[cfg(feature = "firmware-vars")]
+            if let Some(flash) = &mut firmware_flash
+                && flash.handle(vmcb, role_regs).is_some()
+            {
                 continue;
             }
             if let GuestBoot::Firmware(rom) = &boot

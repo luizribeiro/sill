@@ -254,12 +254,18 @@
       '';
       demandPendingImage = capsuleImage "sill-demand-pending-capsule" demandPendingSource;
       firmwareImage =
-        rom:
+        {
+          rom,
+          vars ? null,
+        }:
         bootImage.override {
-          cargoFeatures = [ "firmware-image" ];
-          guestPaths = guestPaths // {
-            SILL_GUEST_FIRMWARE = rom;
-          };
+          cargoFeatures = [ "firmware-image" ] ++ pkgs.lib.optional (vars != null) "firmware-vars";
+          guestPaths =
+            guestPaths
+            // {
+              SILL_GUEST_FIRMWARE = rom;
+            }
+            // pkgs.lib.optionalAttrs (vars != null) { SILL_GUEST_FIRMWARE_VARS = vars; };
         };
       firmwareResetImage =
         alias:
@@ -270,19 +276,19 @@
             objcopy -O binary -j .text firmware.o "$out"
           '';
         in
-        firmwareImage rom;
+        firmwareImage { inherit rom; };
       multiboot2Image = pkgs.callPackage ./nix/multiboot2-image.nix {
         monitor = bootImage.override { cargoFeatures = [ "ovmf-boot" ]; };
       };
       multiboot2PciImage = multiboot2Image.override { pciCorroboration = true; };
-      edk2Image = firmwareImage (
-        pkgs.runCommand "sill-qemu-edk2-rom" { } ''
+      edk2Image = firmwareImage {
+        rom = pkgs.runCommand "sill-qemu-edk2-rom" { } ''
           cd ${pkgs.qemu}/share/qemu
           test "$(wc -c < edk2-i386-vars.fd)" -eq 540672
           test "$(wc -c < edk2-x86_64-code.fd)" -eq 3653632
           cat edk2-i386-vars.fd edk2-x86_64-code.fd > "$out"
-        ''
-      );
+        '';
+      };
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
       };
