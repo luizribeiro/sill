@@ -1,5 +1,8 @@
 use core::ops::Range;
 
+#[path = "memory/storage_layout.rs"]
+pub(crate) mod storage_layout;
+
 pub const GUEST_BASE: usize = 128 * 1024 * 1024;
 pub const GUEST_SIZE: usize = 256 * 1024 * 1024;
 pub const GUEST_END: usize = GUEST_BASE + GUEST_SIZE;
@@ -7,7 +10,7 @@ pub const GUEST_END: usize = GUEST_BASE + GUEST_SIZE;
 pub const DUAL_GUEST_END: usize = GUEST_END + GUEST_SIZE;
 pub const MAX_GUESTS: usize = 3;
 pub const STORAGE_MAILBOX_SIZE: usize = 0x11000;
-pub const STORAGE_MAILBOX_GPA: usize = GUEST_SIZE - STORAGE_MAILBOX_SIZE;
+pub const STORAGE_MAILBOX_GPA: usize = storage_layout::MailboxLayout::Single.driver_ram_end();
 
 pub const HUGE_PAGE_SIZE: usize = 2 * 1024 * 1024;
 pub(crate) const FRAME_SCRUB_BATCH: usize = 32;
@@ -31,6 +34,18 @@ pub struct BootRamLayout {
 }
 
 impl GuestRole {
+    pub(crate) fn ram_size_with_mailboxes(
+        self,
+        layout: Option<storage_layout::MailboxLayout>,
+    ) -> usize {
+        if self == Self::Driver
+            && let Some(layout) = layout
+        {
+            return layout.driver_ram_end();
+        }
+        GUEST_SIZE
+    }
+
     pub const fn is_application(self) -> bool {
         matches!(self, Self::Application | Self::ApplicationPeer)
     }
