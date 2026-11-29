@@ -85,8 +85,8 @@ pub fn run(
     entries: [u64; MAX_GUESTS],
     tsc_khz: Option<u64>,
     networking: bool,
-    storage_mailbox: bool,
-    storage_read_only: bool,
+    storage_mailbox: Option<MailboxLayout>,
+    storage_read_only: [bool; 2],
     driver_pata: bool,
     preemption: bool,
     demand_application: bool,
@@ -99,7 +99,7 @@ pub fn run(
 ) -> ! {
     assert!(
         !demand_application
-            || (roles.len() == 2 && !networking && !storage_mailbox && !driver_pata),
+            || (roles.len() == 2 && !networking && storage_mailbox.is_none() && !driver_pata),
         "sparse Application RAM requires the CPU-only dual profile"
     );
     let concurrent_applications = roles.contains(&GuestRole::ApplicationPeer);
@@ -115,17 +115,14 @@ pub fn run(
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
     let mut network = networking.then(|| {
-        network::Network::discover(
-            storage_mailbox.then_some(MailboxLayout::Single),
-            concurrent_applications,
-        )
-        .expect("missing QEMU upstream NIC at 00:05.0")
+        network::Network::discover(storage_mailbox, concurrent_applications)
+            .expect("missing QEMU upstream NIC at 00:05.0")
     });
-    let mut storage = storage_mailbox.then(|| {
+    let mut storage = storage_mailbox.map(|layout| {
         storage::Ports::new(
             tsc_khz.expect("storage requires a TSC rate"),
-            MailboxLayout::Single,
-            [storage_read_only; 2],
+            layout,
+            storage_read_only,
         )
     });
     let pata = driver_pata.then(|| pata::Pata::initialize(preemption));
@@ -198,12 +195,12 @@ pub fn run(
         demand::report();
     }
     let mut startup = [GuestRole::Application, GuestRole::ApplicationPeer].map(|role| {
-        let layout = (storage_mailbox && storage_ready).then_some(MailboxLayout::Single)?;
+        let layout = storage_mailbox.filter(|_| storage_ready)?;
         storage::Startup::new(
             tsc_khz.expect("storage startup requires a TSC rate"),
             layout,
             role,
-            storage_read_only,
+            storage_read_only[role.slot() - GuestRole::Application.slot()],
             storage_select,
         )
     });
@@ -228,10 +225,18 @@ pub fn run(
                         continue;
                     }
                     storage_admission::Update::Ready => {
-                        let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY");
+                        if storage_mailbox == Some(MailboxLayout::Pair) {
+                            let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY {role:?}");
+                        } else {
+                            let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY");
+                        }
                     }
                     storage_admission::Update::Expired => {
-                        let _ = writeln!(Serial, "\nSILL_STORAGE_STARTUP_EXPIRED");
+                        if storage_mailbox == Some(MailboxLayout::Pair) {
+                            let _ = writeln!(Serial, "\nSILL_STORAGE_STARTUP_EXPIRED {role:?}");
+                        } else {
+                            let _ = writeln!(Serial, "\nSILL_STORAGE_STARTUP_EXPIRED");
+                        }
                         continue;
                     }
                 }

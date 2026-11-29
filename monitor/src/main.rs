@@ -16,6 +16,7 @@ use core::{
     fmt::Write,
     panic::PanicInfo,
 };
+use memory::storage_layout::MailboxLayout;
 use serial::Serial;
 
 global_asm!(include_str!("boot.S"));
@@ -26,8 +27,9 @@ const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 struct BootProfile<'a> {
     roles: &'static [memory::GuestRole],
     networking: bool,
-    storage_mailbox: bool,
+    storage_mailbox: Option<MailboxLayout>,
     storage_read_only: bool,
+    peer_storage_read_only: bool,
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
     demand: bool,
@@ -63,7 +65,11 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             tsc_khz,
             profile.networking.then_some(profile.roles.len()),
             profile.storage_mailbox,
-            profile.storage_read_only,
+            if role == memory::GuestRole::ApplicationPeer {
+                profile.peer_storage_read_only
+            } else {
+                profile.storage_read_only
+            },
             profile.storage_ready,
             profile.storage_select,
             profile.persistent_store,
@@ -94,7 +100,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         tsc_khz,
         profile.networking,
         profile.storage_mailbox,
-        profile.storage_read_only,
+        [profile.storage_read_only, profile.peer_storage_read_only],
         profile.disk_smoke.is_some() || profile.persistent_store,
         profile.preemption,
         profile.demand,
@@ -142,8 +148,9 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.net requires sill.dual"
     );
     let storage_mailbox = boot_options::has_argument(arguments, b"sill.block");
+    let storage_pair = boot_options::has_argument(arguments, b"sill.block.pair");
     assert!(
-        !storage_mailbox || roles.len() == 2,
+        !storage_mailbox || roles.len() == if storage_pair { memory::MAX_GUESTS } else { 2 },
         "sill.block requires sill.dual"
     );
     let disk_smoke = boot_options::disk_smoke(arguments);
@@ -153,6 +160,11 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let storage_read_only =
         boot_options::block_read_only(arguments, storage_mailbox && disk_smoke.is_none());
+    let peer_storage_read_only = boot_options::has_argument(arguments, b"sill.block.peer-ro");
+    assert!(
+        !peer_storage_read_only || storage_pair,
+        "sill.block.peer-ro requires sill.block.pair"
+    );
     let preemption = boot_options::has_argument(arguments, b"sill.preempt");
     assert!(
         !preemption || roles.len() >= 2,
@@ -194,8 +206,9 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
     assert!(
-        !guest_serial || (preemption && !demand && (!storage_mailbox || storage_select)),
-        "sill.serial requires preemptive eager guests and only supports selected storage"
+        !guest_serial
+            || (preemption && !demand && (!storage_mailbox || storage_select || storage_pair)),
+        "sill.serial requires preemptive eager guests with a supported storage profile"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
@@ -205,13 +218,23 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let locked_application_io = boot_options::locked_application_io(
         arguments,
-        roles.len() >= 2 && !storage_mailbox && !demand && !smp,
+        roles.len() >= 2 && (!storage_mailbox || storage_pair) && !demand && !smp,
     );
     assert!(
         roles.len() != memory::MAX_GUESTS || (guest_serial && locked_application_io),
         "sill.apps=2 requires independent serial consoles and locked Application I/O"
     );
     let managed_reuse = boot_options::has_argument(arguments, b"sill.manage.reuse");
+    assert!(
+        !storage_pair
+            || (storage_mailbox
+                && storage_ready
+                && guest_serial
+                && locked_application_io
+                && !storage_select
+                && disk_smoke.is_none()),
+        "sill.block.pair requires independent preemptive block and serial guests"
+    );
     assert!(
         !managed_reuse || managed,
         "sill.manage.reuse requires sill.manage"
@@ -244,8 +267,13 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     BootProfile {
         roles,
         networking,
-        storage_mailbox,
+        storage_mailbox: storage_mailbox.then_some(if storage_pair {
+            MailboxLayout::Pair
+        } else {
+            MailboxLayout::Single
+        }),
         storage_read_only,
+        peer_storage_read_only: storage_read_only || peer_storage_read_only,
         disk_smoke,
         preemption,
         demand,

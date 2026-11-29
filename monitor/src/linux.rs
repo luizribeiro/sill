@@ -2,7 +2,7 @@ use core::{fmt, fmt::Write, slice};
 
 use crate::{
     boot_options::DiskSmoke,
-    memory::{BootRamLayout, GUEST_SIZE, GuestRam, GuestRole},
+    memory::{BootRamLayout, GUEST_SIZE, GuestRam, GuestRole, storage_layout::MailboxLayout},
 };
 
 #[path = "linux_image.rs"]
@@ -54,7 +54,7 @@ pub fn load(
     role: GuestRole,
     tsc_khz: Option<u64>,
     network_guests: Option<usize>,
-    storage_mailbox: bool,
+    storage_mailbox: Option<MailboxLayout>,
     storage_read_only: bool,
     storage_ready: bool,
     storage_select: bool,
@@ -82,10 +82,20 @@ pub fn load(
             write!(command, " sill.net.peer").map_err(|_| "Linux command line overflow")?;
         }
     }
-    let layout = role.boot_ram_layout(storage_mailbox);
+    let mut layout = role.boot_ram_layout(storage_mailbox.is_some());
+    layout.high.end = role.ram_size_with_mailboxes(storage_mailbox);
     let usable_ram = layout.high.end;
-    if storage_mailbox {
+    if storage_mailbox.is_some() {
         write!(command, " sill.block=1").map_err(|_| "Linux command line overflow")?;
+    }
+    if storage_mailbox == Some(MailboxLayout::Pair) {
+        write!(command, " sill.block.pair=1").map_err(|_| "Linux command line overflow")?;
+        if role.is_application() && network_guests.is_some() {
+            let base = crate::svm::storage::MMIO_BASE;
+            let irq = crate::svm::storage::IRQ;
+            write!(command, " virtio_mmio.device=4K@{base:#x}:{irq}")
+                .map_err(|_| "Linux command line overflow")?;
+        }
     }
     if storage_read_only {
         write!(command, " sill.block.ro=1").map_err(|_| "Linux command line overflow")?;
