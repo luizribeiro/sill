@@ -269,6 +269,9 @@
           '';
         in
         firmwareImage rom;
+      multiboot2Image = pkgs.callPackage ./nix/multiboot2-image.nix {
+        monitor = bootImage.override { cargoFeatures = [ "ovmf-boot" ]; };
+      };
       edk2Image = firmwareImage (
         pkgs.runCommand "sill-qemu-edk2-rom" { } ''
           cd ${pkgs.qemu}/share/qemu
@@ -422,6 +425,7 @@
         managed-image = managedImage;
         default = bootImage;
         boot-image = bootImage;
+        multiboot2-image = multiboot2Image;
         uefi-boot-disk = uefiBootDisk;
         boot-image-sizes = bootImageSizes;
         linux-smp-image = linuxSmpImage;

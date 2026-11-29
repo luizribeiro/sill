@@ -2,7 +2,7 @@ ENTRY(boot32)
 
 SECTIONS
 {
-    . = 1M;
+    . = DEFINED(SILL_MONITOR_BASE) ? SILL_MONITOR_BASE : 1M;
     monitor_start = .;
 
     .text : ALIGN(4096) {
