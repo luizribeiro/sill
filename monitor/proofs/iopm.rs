@@ -84,4 +84,29 @@ mod tables {
         assert_eq!(driver & mask == 0, baseline || (disk && ata));
         assert_eq!(application & mask == 0, baseline);
     }
+
+    #[kani::proof]
+    #[kani::unwind(32)]
+    fn msr_permissions_match_the_native_guest_allowlist() {
+        let slot: u16 = kani::any();
+        kani::assume(slot < 4 * (2 * PAGE_SIZE) as u16);
+        initialize_permissions(true, None, false);
+
+        let index = u32::from(slot & 0x1fff);
+        let register = match slot >> 13 {
+            0 => index,
+            1 => 0xc000_0000 + index,
+            2 => 0xc001_0000 + index,
+            _ => u32::MAX,
+        };
+        let native = matches!(
+            register,
+            0x174..=0x176 | 0x277 | 0xc000_0080..=0xc000_0084 | 0xc000_0100..=0xc000_0102
+        );
+        let byte = usize::from(slot / 4);
+        let shift = (slot % 4) * 2;
+        // SAFETY: The initializer has exclusive ownership and has returned.
+        let permission = unsafe { (&*addr_of!(MSRPM)).0[byte] };
+        assert_eq!((permission >> shift) & 3, if native { 0 } else { 3 });
+    }
 }
