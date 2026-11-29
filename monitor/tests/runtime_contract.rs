@@ -41,6 +41,8 @@ mod storage_admission;
 mod storage_startup;
 #[path = "../src/svm/tables.rs"]
 mod tables;
+#[path = "../src/svm/turns.rs"]
+mod turns;
 #[path = "../src/svm/upstream/mod.rs"]
 mod upstream;
 

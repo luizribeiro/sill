@@ -53,6 +53,7 @@ mod stats;
 pub(crate) mod storage;
 mod storage_admission;
 mod tables;
+mod turns;
 mod uart;
 mod upstream;
 pub(crate) mod vmcb;
@@ -114,6 +115,7 @@ pub fn run(
     driver_pata: bool,
     preemption: bool,
     scheduling_stats: bool,
+    reserve_driver: bool,
     watchdog_ib700: bool,
     demand_application: bool,
     storage_ready: bool,
@@ -302,8 +304,9 @@ pub fn run(
         let _ = writeln!(Serial, "SILL_WATCHDOG_ARMED IB700");
         device
     });
+    let schedule = turns::schedule(roles, reserve_driver);
     loop {
-        for &role in roles {
+        for &role in schedule {
             // A Driver can claim an attachment before the operator creates its guest.
             if role.is_application() {
                 let peer = role == GuestRole::ApplicationPeer;

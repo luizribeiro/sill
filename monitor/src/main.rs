@@ -47,6 +47,7 @@ struct BootProfile<'a> {
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
     scheduling_stats: bool,
+    reserve_driver: bool,
     watchdog_ib700: bool,
     demand: bool,
     shared_demand: bool,
@@ -105,6 +106,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.disk_smoke.is_some() || profile.persistent_store,
         profile.preemption,
         profile.scheduling_stats,
+        profile.reserve_driver,
         profile.watchdog_ib700,
         profile.demand,
         profile.storage_ready,
@@ -325,6 +327,18 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.demand.shared requires locked CPU-only concurrent guests with serial consoles"
     );
     let managed_reuse = boot_options::has_argument(arguments, b"sill.manage.reuse");
+    let reserve_driver = boot_options::has_argument(arguments, b"sill.sched.reserve-driver");
+    assert!(
+        !reserve_driver
+            || (preemption
+                && locked_application_io
+                && !networking
+                && !storage_mailbox
+                && !demand
+                && !shared_demand
+                && !managed_reuse),
+        "sill.sched.reserve-driver requires locked preemptive eager CPU-only guests without reuse"
+    );
     assert!(
         !storage_pair
             || (storage_mailbox
@@ -409,6 +423,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         disk_smoke,
         preemption,
         scheduling_stats,
+        reserve_driver,
         watchdog_ib700,
         demand,
         shared_demand,
