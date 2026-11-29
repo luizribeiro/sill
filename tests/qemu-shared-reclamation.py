@@ -46,6 +46,93 @@ def mapped_frames(physical, root, count):
         raise RuntimeError("A probed page has no present nested mapping")
     return [leaf & FRAME_MASK for leaf in leaves]
 
+
+def exercise(process, paths, qmp, deadline, pending):
+    output = {name: bytearray() for name in (*paths, "monitor")}
+    with selectors.DefaultSelector() as selector, ExitStack() as stack:
+        ports = {role: stack.enter_context(connect(path, process, deadline))
+                 for role, path in paths.items()}
+        execute = stack.enter_context(qmp_session(qmp, process, deadline))
+        physical = memory_reader(execute, Path(qmp).with_name("physical-page"))
+        for role, port in ports.items():
+            selector.register(port, selectors.EVENT_READ, role)
+        selector.register(process.stdout, selectors.EVENT_READ, "monitor")
+
+        def pump(timeout):
+            read_output(selector, process, output, timeout)
+            if b"SILL_SHARED_FIXTURE_EXPOSED" in output[PEER]:
+                raise RuntimeError("Peer observed a nonzero page on first access")
+
+        def wait(role, pattern, start=0):
+            while True:
+                match = re.search(pattern, output[role][start:].replace(b"\r", b""))
+                if match is not None:
+                    return match
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or process.poll() is not None:
+                    raise RuntimeError(f"Timed out waiting for {pattern!r} on {role}")
+                pump(min(remaining, 1))
+
+        try:
+            execute("cont")
+            wait(DRIVER, HEARTBEAT)
+            for role in (APP, PEER):
+                wait(role, b"SILL_SHARED_FIXTURE_READY\n")
+            roots = {}
+            for role in (b"Application", b"ApplicationPeer"):
+                pattern = b"SILL_CONCURRENT_GUEST " + role + rb" asid=(\d+) root=(0x[0-9a-f]+)\n"
+                match = wait("monitor", pattern)
+                roots[role] = int(match[1]), int(match[2], 16)
+            original_asid, original_root = roots[b"Application"]
+            peer_asid, peer_root = roots[b"ApplicationPeer"]
+            if original_asid == peer_asid or original_root == peer_root:
+                raise RuntimeError("Applications did not receive independent translations")
+
+            write_console(ports[APP], b"W", deadline)
+            wait(APP, b"SILL_SHARED_FIXTURE_DIRTY\n")
+            original = mapped_frames(physical, original_root, 1)[0]
+            dirty = struct.pack("<I", 0x12345678) + bytes(PAGE_SIZE - 8) + struct.pack("<I", 0x78563412)
+            if physical(original, PAGE_SIZE) != dirty:
+                raise RuntimeError("Original frame did not contain the exact sentinels")
+
+            if pending:
+                write_console(ports[DRIVER], b"X", deadline)
+                wait("monitor", b"SILL_GUEST_STOPPED Driver ")
+            write_console(ports[APP], b"X", deadline)
+            retired = wait("monitor", RETIRED + rb"(\d+)\n")
+            if int(retired[1]) > PROBE_PAGES or physical(original_root, 8) != bytes(8):
+                raise RuntimeError("Original root remained reachable or probe did not cover the retired lease")
+
+            if not pending:
+                complete = wait("monitor", SCRUBBED + retired[1] + rb"\n")
+                flushed = wait("monitor", CONFIRMED)
+                if not retired.start() < flushed.start() < complete.start():
+                    raise RuntimeError("Expected retirement, flush, then full scrub")
+            before_peer = physical(original, PAGE_SIZE)
+            if before_peer != (dirty if pending else bytes(PAGE_SIZE)):
+                raise RuntimeError("Physical bytes did not match the confirmed flush state")
+
+            write_console(ports[PEER], b"R", deadline)
+            wait(PEER, b"SILL_SHARED_FIXTURE_CLEAN\n")
+            frames = mapped_frames(physical, peer_root, PROBE_PAGES)
+            if len(set(frames)) != len(frames):
+                raise RuntimeError("Peer aliases distinct guest pages")
+            if pending:
+                drain_pending(pump, deadline)
+                if (original in frames or CONFIRMED.rstrip() in output["monitor"]
+                        or SCRUBBED in output["monitor"] or physical(original, PAGE_SIZE) != dirty):
+                    raise RuntimeError("Pending revocation allowed scrub or reuse")
+            else:
+                if original not in frames or physical(original, 4) != struct.pack("<I", 0xABCDEF01):
+                    raise RuntimeError("Peer did not take ownership of the scrubbed physical frame")
+                wait(DRIVER, HEARTBEAT, len(output[DRIVER]))
+            print(f"Verified physical frame {original:#x} {'remained retired' if pending else 'was scrubbed then reassigned'}.")
+        except (OSError, RuntimeError):
+            for role, data in output.items():
+                print(f"--- {role} ---\n{data[-8192:].decode(errors='replace')}", flush=True)
+            raise
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("boot_image")
@@ -58,3 +145,7 @@ def main():
     )
     with guest(args.qemu, args.boot_image, (DRIVER, APP, PEER), options) as (process, paths, qmp):
         exercise(process, paths, qmp, time.monotonic() + 180, args.pending)
+
+
+if __name__ == "__main__":
+    main()

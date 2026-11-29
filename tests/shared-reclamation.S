@@ -60,6 +60,9 @@ driver:
 driver_delay:
     hlt
     loop driver_delay
+    call receive
+    cmp al, 'X'
+    je terminal
     mov esi, offset heartbeat
     call print
     jmp driver
@@ -88,6 +91,8 @@ printed:
     ret
 
 failed:
+    mov esi, offset exposed
+    call print
 terminal:
     ud2
 
@@ -96,4 +101,5 @@ driver_argument_end:
 ready: .asciz "SILL_SHARED_FIXTURE_READY\n"
 dirty: .asciz "SILL_SHARED_FIXTURE_DIRTY\n"
 clean: .asciz "SILL_SHARED_FIXTURE_CLEAN\n"
+exposed: .asciz "SILL_SHARED_FIXTURE_EXPOSED\n"
 heartbeat: .asciz "SILL_SHARED_FIXTURE_DRIVER\n"
