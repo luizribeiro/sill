@@ -125,6 +125,8 @@ Run `nix build .#checks.x86_64-linux.sparse-boot` to boot both Linux guests with
 
 Run `nix build .#checks.x86_64-linux.demand-touch` to exercise eight distinct pages. The test requires exactly eight new mappings and verifies reads and repeated writes within each page.
 
+With `sill.dual sill.demand`, set `sill.demand.app-pages=<pages>` to cap Application backing and `sill.demand.total-pages=<pages>` to set the combined backing budget. The monitor checks the eager Driver’s 65,536 pages plus the requested Application cap before either guest starts. Once the Application reaches its cap, accessing an already mapped page still works. A first touch of another page stops the Application and the Driver continues. The fixed Application arena stays reserved.
+
 Run `nix build .#checks.x86_64-linux.smp` to exercise two Application vCPUs with the bundled QEMU capsule. The BSP starts the AP through guest-local xAPIC and reads a word written by the AP into shared Application RAM. The Driver runs alongside both. The `sill.smp` test profile requires dual eager CPU-only guests on QEMU TCG.
 
 Run `nix build -L .#checks.x86_64-linux.linux-smp` to boot the pinned Linux kernel on two Application vCPUs. The check pins work to each CPU and waits for a later Driver heartbeat. This trusted QEMU profile uses guest-local xAPIC and samples each timer on its vCPU’s scheduling turn.
