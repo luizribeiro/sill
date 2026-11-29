@@ -43,14 +43,18 @@ impl Network {
         (base, base + upstream::IO_SIZE - 1)
     }
 
-    pub fn poll(&mut self, role: GuestRole, legacy: &mut Legacy) {
-        // SAFETY: Both distinct RAM ranges are reserved and guests are stopped on this CPU.
-        let ram = unsafe {
-            [
-                guest_ram(GuestRole::Driver, self.storage_mailbox),
-                guest_ram(GuestRole::Application, self.storage_mailbox),
-            ]
-        };
+    pub fn poll(
+        &mut self,
+        role: GuestRole,
+        legacy: &mut Legacy,
+        runnable: impl Fn(GuestRole) -> bool,
+    ) {
+        let ram = [GuestRole::Driver, GuestRole::Application].map(|role| {
+            runnable(role).then(|| {
+                // SAFETY: The eager guests have distinct reserved RAM and none is executing.
+                unsafe { guest_ram(role, self.storage_mailbox) }
+            })
+        });
         for result in self.link.service(ram) {
             if let Err(error) = result {
                 let _ = writeln!(Serial, "SILL_NET_ERROR {error:?}");

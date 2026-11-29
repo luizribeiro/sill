@@ -17,11 +17,17 @@ impl NetLink {
         &mut self.interfaces[slot]
     }
 
-    pub fn service(&mut self, ram: [&mut [u8]; 2]) -> [Result<(), Error>; 2] {
+    pub fn service(&mut self, ram: [Option<&mut [u8]>; 2]) -> [Result<(), Error>; 2] {
         let [driver, application] = &mut self.interfaces;
-        let [driver_ram, app_ram] = ram;
+        let [mut driver_ram, mut app_ram] = ram;
         [
-            transfer(&mut self.frame, driver, driver_ram, application, app_ram),
+            transfer(
+                &mut self.frame,
+                driver,
+                driver_ram.as_deref_mut(),
+                application,
+                app_ram.as_deref_mut(),
+            ),
             transfer(&mut self.frame, application, app_ram, driver, driver_ram),
         ]
     }
@@ -30,11 +36,14 @@ impl NetLink {
 fn transfer(
     frame: &mut [u8],
     src: &mut Net,
-    src_ram: &mut [u8],
+    src_ram: Option<&mut [u8]>,
     dst: &mut Net,
-    dst_ram: &mut [u8],
+    dst_ram: Option<&mut [u8]>,
 ) -> Result<(), Error> {
-    if let Some(length) = src.take_tx(src_ram, frame)? {
+    if let Some(src_ram) = src_ram
+        && let Some(length) = src.take_tx(src_ram, frame)?
+        && let Some(dst_ram) = dst_ram
+    {
         dst.put_rx(dst_ram, &frame[..length])?;
     }
     Ok(())

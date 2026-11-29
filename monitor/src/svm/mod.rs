@@ -264,7 +264,9 @@ pub fn run(
                         vmcb.flush_tlb();
                     }
                     if let Some(network) = &mut network {
-                        network.poll(role, role_legacy);
+                        network.poll(role, role_legacy, |candidate| {
+                            runnable(candidate, &stopped, lifecycle.as_ref())
+                        });
                     }
                     if role == GuestRole::Application
                         && let Some(storage) = &mut storage
