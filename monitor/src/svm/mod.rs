@@ -21,6 +21,7 @@ mod console_output;
 pub(crate) mod demand;
 mod exits;
 mod firmware_apic;
+mod firmware_block;
 #[cfg(feature = "firmware-vars")]
 mod firmware_flash;
 #[cfg(feature = "firmware-vars")]
@@ -220,6 +221,7 @@ pub fn run(
             layout,
             storage_read_only,
             storage_geometry,
+            false,
         )
     });
     let pata = driver_pata.then(|| pata::Pata::initialize(preemption.is_some()));

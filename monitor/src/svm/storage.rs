@@ -41,11 +41,15 @@ impl Ports {
         layout: MailboxLayout,
         read_only: [bool; 2],
         geometry: [DiskGeometry; 2],
+        firmware_application: bool,
     ) -> Self {
         let applications = [GuestRole::Application, GuestRole::ApplicationPeer];
         Self(core::array::from_fn(|index| {
             let mailbox = memory(layout, applications[index])?;
-            let mut block = if read_only[index] {
+            let mut block = if firmware_application && index == 0 {
+                assert!(read_only[index]);
+                BlockMailbox::for_firmware_read_only(geometry[index].sectors(), mailbox)
+            } else if read_only[index] {
                 BlockMailbox::with_read_only(geometry[index].sectors(), mailbox, true)
             } else {
                 BlockMailbox::new(geometry[index].sectors(), mailbox)
@@ -55,7 +59,7 @@ impl Ports {
         }))
     }
 
-    fn by_role(&mut self, role: GuestRole) -> Option<&mut BlockMailbox<'static>> {
+    pub(super) fn by_role(&mut self, role: GuestRole) -> Option<&mut BlockMailbox<'static>> {
         if !role.is_application() {
             return None;
         }
