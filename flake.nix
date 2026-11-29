@@ -238,6 +238,21 @@
         .include "${./tests/demand-retirement.S}"
       '';
       demandPendingImage = capsuleImage "sill-demand-pending-capsule" demandPendingSource;
+      firmwareResetImage =
+        alias:
+        let
+          name = if alias then "sill-legacy-firmware-rom" else "sill-reset-firmware-rom";
+          rom = pkgs.runCommand name { nativeBuildInputs = [ pkgs.binutils ]; } ''
+            as --32 ${pkgs.lib.optionalString alias "--defsym WRITE_ALIAS=1"} ${./tests/firmware-reset.S} -o firmware.o
+            objcopy -O binary -j .text firmware.o "$out"
+          '';
+        in
+        bootImage.override {
+          cargoFeatures = [ "firmware-image" ];
+          guestPaths = guestPaths // {
+            SILL_GUEST_FIRMWARE = rom;
+          };
+        };
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
       };
@@ -431,6 +446,12 @@
       );
 
       checks.${system} = {
+        firmware-reset = pkgs.runCommand "sill-firmware-reset" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-firmware-reset.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            ${(firmwareResetImage false)}/sill-monitor.bin ${(firmwareResetImage true)}/sill-monitor.bin \
+            ${bootImage}/sill-monitor.bin
+          touch "$out"
+        '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
         management-upload =
           pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }
