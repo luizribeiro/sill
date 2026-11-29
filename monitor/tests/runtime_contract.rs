@@ -9,6 +9,8 @@ mod revocation;
 mod io;
 #[path = "../src/svm/lifecycle/mod.rs"]
 mod lifecycle;
+#[path = "../src/svm/locked_iopm.rs"]
+mod locked_iopm;
 #[path = "../src/memory.rs"]
 mod memory;
 #[path = "../src/svm/mmio_decode.rs"]
