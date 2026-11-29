@@ -217,7 +217,18 @@ nix run .#storage-launch -- --driver-store "$store" --writable --attachment-id I
 
 For disks larger or smaller than 1 MiB, supply the original length on reopen with `--disk-bytes N`.
 
+To save the attachment selected by the Driver, add `--save-state` to the launch command. Use a private state directory that the launcher can create. After the first run, start a fresh boot using the saved state alone.
+
+```sh
+nix run .#storage-launch -- --save-state ./storage-state --driver-store "$store" --writable ./data.raw
+nix run .#storage-launch -- --resume-state ./storage-state
+```
+
+The launcher saves the store path and ext4 UUID, attachment ID, capacity, and access mode. Each new boot establishes a fresh management credential and opens the saved attachment. The state directory and store are exclusive while a launch is active.
+
 Run `nix build -L .#checks.x86_64-linux.storage-reopen .#checks.x86_64-linux.storage-reopen-sized` to verify that a fresh QEMU instance reopens the same ID and reads a flushed guest write after the upload source is removed. The store uses the pinned QEMU PIO ATA path. Physical power-loss recovery remains open.
+
+Run `nix build -L .#checks.x86_64-linux.storage-recovery` to verify restart from saved state and rejection of a substituted store.
 
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
