@@ -480,6 +480,20 @@
       );
 
       checks.${system} = {
+        watchdog-ib700 =
+          pkgs.runCommand "sill-watchdog-ib700"
+            {
+              nativeBuildInputs = [
+                pkgs.binutils
+                pkgs.python3
+              ];
+            }
+            ''
+              as --32 ${./tests/watchdog-ib700.S} -o watchdog.o
+              ld -m elf_i386 -Ttext 0x7c00 --oformat binary watchdog.o -o watchdog.raw
+              python3 ${./tests}/qemu-watchdog-ib700.py ${pkgs.qemu}/bin/qemu-system-x86_64 "$PWD/watchdog.raw"
+              touch "$out"
+            '';
         firmware-reset = pkgs.runCommand "sill-firmware-reset" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-firmware-reset.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
             ${(firmwareResetImage false)}/sill-monitor.bin ${(firmwareResetImage true)}/sill-monitor.bin \
