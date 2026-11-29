@@ -1,0 +1,5 @@
+#!/bin/busybox sh
+set -eu
+IFS= read -r release </etc/sill-release
+printf '\nSILL_APPLIANCE_INIT_FAILED %s\n' "$release"
+exit 1
