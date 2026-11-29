@@ -674,7 +674,7 @@ fn initialize_svm() -> bool {
     let enable = SVME | if host_nx { NXE } else { 0 };
     // SAFETY: The monitor owns these MSRs and runs on one CPU.
     unsafe {
-        msr::write_msr(EFER, msr::read_msr(EFER) | enable);
+        msr::set_bits(EFER, enable);
         msr::write_msr(VM_HSAVE_PA, addr_of!(HOST_SAVE) as u64);
     }
     host_nx

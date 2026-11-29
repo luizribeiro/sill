@@ -13,3 +13,11 @@ pub unsafe fn write_msr(register: u32, value: u64) {
         asm!("wrmsr", in("ecx") register, in("eax") value as u32, in("edx") (value >> 32) as u32, options(nostack))
     };
 }
+
+pub(super) unsafe fn set_bits(register: u32, bits: u64) {
+    // SAFETY: The caller owns the MSR and supplies supported bit selections.
+    let prior = unsafe { read_msr(register) };
+    if prior & bits != bits {
+        unsafe { write_msr(register, prior | bits) };
+    }
+}
