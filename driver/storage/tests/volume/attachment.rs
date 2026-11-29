@@ -10,7 +10,7 @@ use std::{
 };
 
 use sill_storage::{
-    AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment,
+    AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment, open_attachment,
 };
 
 use super::{ErrorKind, ScratchFile, assert_error, import::ScratchDirectory};
@@ -118,4 +118,16 @@ fn rejects_corrupt_or_mismatched_manifest_records() {
     }
     file.set_len(281).unwrap();
     assert_error(AttachmentManifest::read(&file, id), ErrorKind::InvalidData);
+}
+
+#[test]
+fn opening_checks_the_id_and_configured_capacity() {
+    let (_scratch, directory) = ScratchDirectory::create();
+    let (_source, file) = ScratchFile::create(512);
+    let spec = manifest("disk.raw".into(), false);
+    assert!(import_attachment(&directory, &file, &spec, 512).is_ok());
+    let wrong_id = NonZeroU64::new(2).unwrap();
+    assert_error(open_attachment(&directory, wrong_id, 512), ErrorKind::NotFound);
+    assert_error(open_attachment(&directory, spec.id, 1024), ErrorKind::InvalidData);
+    assert!(open_attachment(&directory, spec.id, 512).is_ok());
 }

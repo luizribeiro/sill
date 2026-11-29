@@ -9,7 +9,9 @@ pub mod image;
 mod import;
 mod mailbox;
 
-pub use attachment::{AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment};
+pub use attachment::{
+    AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment, open_attachment,
+};
 pub use import::import_raw;
 pub use mailbox::{MAILBOX_SIZE, Mailbox, MailboxSession};
 

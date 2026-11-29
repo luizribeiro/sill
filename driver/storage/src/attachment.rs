@@ -1,3 +1,4 @@
+mod open;
 mod publish;
 mod rename;
 mod stage;
@@ -11,6 +12,7 @@ use std::{
 };
 
 use crate::import::valid_name;
+pub use open::open_attachment;
 pub use publish::{AttachmentPublication, import_attachment};
 
 pub const MANIFEST_NAME: &str = "attachment.meta";

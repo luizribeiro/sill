@@ -13,6 +13,7 @@ use crate::Volume;
 const O_PATH: c_int = 0o10000000;
 const O_CLOEXEC: c_int = 0o2000000;
 const O_NONBLOCK: c_int = 0o4000;
+const O_NOFOLLOW: c_int = 0o400000;
 
 unsafe extern "C" {
     fn open(path: *const c_char, flags: c_int, ...) -> c_int;
@@ -28,11 +29,19 @@ pub fn open_volume(path: &OsStr, read_only: bool) -> io::Result<Volume> {
 }
 
 pub fn pin(path: &OsStr) -> io::Result<File> {
+    pin_flags(path, 0)
+}
+
+pub(crate) fn pin_no_follow(path: &OsStr) -> io::Result<File> {
+    pin_flags(path, O_NOFOLLOW)
+}
+
+fn pin_flags(path: &OsStr, flags: c_int) -> io::Result<File> {
     let path = CString::new(path.as_bytes())?;
     loop {
         // OpenOptions masks O_PATH on musl. SAFETY: The path is NUL-terminated
         // and these flags require no variadic mode argument.
-        let fd = unsafe { open(path.as_ptr(), O_PATH | O_CLOEXEC) };
+        let fd = unsafe { open(path.as_ptr(), O_PATH | O_CLOEXEC | flags) };
         if fd >= 0 {
             // SAFETY: open returned a new descriptor and transfers its ownership.
             return Ok(unsafe { File::from_raw_fd(fd) });
