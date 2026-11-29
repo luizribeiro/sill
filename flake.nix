@@ -307,6 +307,14 @@
           ./monitor/src/svm/legacy/rtc.rs
         ];
       };
+      proofSources.shared_frames = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/shared_frames.rs
+          ./monitor/src/memory.rs
+          ./monitor/src/svm/demand/shared/pool.rs
+        ];
+      };
       rustProof =
         name: proof:
         pkgs.runCommandCC name { nativeBuildInputs = [ kani ]; } ''
@@ -474,6 +482,7 @@
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";
+        shared-frame-proof = rustProof "sill-shared-frame-proof" "shared_frames";
         frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
         locked-rtc-proof = rustProof "sill-locked-rtc-proof" "locked_rtc";
         revocation-proof = rustProof "sill-revocation-proof" "revocation";
@@ -509,7 +518,7 @@
         monitor-contracts =
           pkgs.runCommandCC "sill-monitor-contracts" { nativeBuildInputs = [ toolchain ]; }
             ''
-              for contract in boot_contract runtime_contract smp_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract frame_pool_contract; do
+              for contract in boot_contract runtime_contract smp_contract virtio_contract block_request_contract multiboot_mmap demand_ram_contract frame_pool_contract shared_pool_contract; do
                 rustc --edition=2024 --test "${./monitor}/tests/$contract.rs" -o "$contract"
                 "./$contract"
               done
