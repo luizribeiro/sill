@@ -75,6 +75,8 @@ Enter `nix develop` for the pinned toolchain and Git hooks. The boot image build
 nix flake check
 ```
 
+Run `cat "$(nix build --no-link --print-out-paths .#boot-image-sizes)"` to report the stripped monitor ELF and raw boot image sizes. Both artifacts include the bundled Linux kernel and initramfs.
+
 Run the nested block storage test with `nix build .#checks.x86_64-linux.block`. The application guest writes and flushes a sector to `/dev/vda`, then reads it back with direct I/O. The driver guest checks the bytes in its own raw image file. The test stores the file in guest RAM and starts with a fresh image each time.
 
 Run `nix build .#checks.x86_64-linux.block-read-only` to verify a read-only RAM-backed attachment. The application guest reads the seeded sector and gets an error on write. The driver guest checks that the entire backing file retains its contents.

@@ -147,6 +147,17 @@
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
+      bootImageSizes =
+        pkgs.runCommand "sill-boot-image-sizes" { nativeBuildInputs = [ pkgs.binutils ]; }
+          ''
+            strip --strip-all -o monitor.stripped ${bootImage}/sill-monitor.elf
+            objcopy -O binary monitor.stripped monitor.bin
+            cmp monitor.bin ${bootImage}/sill-monitor.bin
+            {
+              printf 'stripped_monitor_elf_bytes\t%s\n' "$(wc -c < monitor.stripped)"
+              printf 'raw_boot_image_bytes\t%s\n' "$(wc -c < monitor.bin)"
+            } > "$out"
+          '';
       storageService = pkgs.callPackage ./nix/storage-service.nix { inherit rust; };
       qemuCheck =
         name: image: extraArgs:
@@ -208,6 +219,7 @@
         managed-image = managedImage;
         default = bootImage;
         boot-image = bootImage;
+        boot-image-sizes = bootImageSizes;
         guest = guest;
         storage-service = storageService;
         backend-stop-smoke = qemuCheck "sill-backend-stop-smoke" "${backendStopImage}/sill-monitor.bin" [
@@ -253,6 +265,7 @@
       );
 
       checks.${system} = {
+        boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";

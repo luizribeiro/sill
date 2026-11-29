@@ -56,6 +56,7 @@ The managed image from `6e9a2c8` reached the first Application shell response in
 
 ## Verified checkpoint
 
+- The default image built from `5d8b898` measures 15,412,408 bytes as a stripped monitor ELF and 15,407,888 bytes as a raw boot image. Both include the bundled Linux payload. The `boot-image-sizes` check verifies that stripping preserves the raw image byte for byte.
 - The pinned QEMU checks boot both Linux roles in separate guest RAM ranges and reach the application over HTTP through the driver VM's emulated NIC and virtio link.
 - The standalone PATA check verifies a sector write and cache flush before reboot, then checks the bytes from a second QEMU process. The Linux volume backend passes bounded I/O and reopen tests.
 - The nested block check verifies a sector write, flush request, and direct readback through the application VM's virtio-blk device. The Linux driver VM opens a disposable raw file and independently verifies its contents.
