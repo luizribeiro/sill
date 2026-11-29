@@ -8,7 +8,10 @@ use std::{
 
 use crate::{IMAGE_SIZE, open_attachment};
 
-use super::{auth, process, protocol::Status};
+use super::{
+    auth, process,
+    protocol::{self, Request, Status},
+};
 
 const TOKEN: [u8; 32] = [0x71; 32];
 
@@ -18,6 +21,35 @@ fn header(token: [u8; 32], mode: u8, size: u32) -> Vec<u8> {
     header.push(mode);
     header.extend(size.to_be_bytes());
     header
+}
+
+#[test]
+fn selection_requires_token_nonzero_id_and_end_of_input() {
+    let selection = |token: [u8; 32], id: u64| {
+        let mut record = b"SILLSEL1".to_vec();
+        record.extend(token);
+        record.extend(id.to_be_bytes());
+        record
+    };
+    let id = u64::MAX - 8;
+    let record = selection(TOKEN, id);
+    assert!(matches!(
+        protocol::request(&mut &record[..], &TOKEN),
+        Ok(Request::Select(found)) if found.get() == id
+    ));
+    let mut trailing = record.clone();
+    trailing.push(0);
+    for (record, expected) in [
+        (selection([0x72; 32], id), Status::Unauthorized),
+        (selection(TOKEN, 0), Status::Invalid),
+        (record[..record.len() - 1].to_vec(), Status::Invalid),
+        (trailing, Status::Invalid),
+    ] {
+        assert_eq!(
+            protocol::request(&mut &record[..], &TOKEN).err(),
+            Some(expected)
+        );
+    }
 }
 
 struct Directory(PathBuf);

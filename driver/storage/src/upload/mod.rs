@@ -15,7 +15,7 @@ use std::{
 
 use crate::{image, import::owned_directory};
 
-use protocol::{Status, TOKEN_SIZE};
+use protocol::{Request, Status, TOKEN_SIZE};
 
 const DRIVER_MANAGEMENT_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 2, 15));
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -64,8 +64,9 @@ fn process(
     token: &[u8; TOKEN_SIZE],
     entropy: &mut impl Read,
 ) -> (Status, u64) {
-    let read_only = match protocol::header(input, token) {
-        Ok(mode) => mode,
+    let read_only = match protocol::request(input, token) {
+        Ok(Request::Upload { read_only }) => read_only,
+        Ok(Request::Select(_)) => return (Status::Unavailable, 0),
         Err(error) => return (error, 0),
     };
     let image = match receive::image(input) {

@@ -1,12 +1,18 @@
-use std::io::{self, Read};
+use std::{
+    io::{self, Read},
+    num::NonZeroU64,
+};
 
 use crate::IMAGE_SIZE;
 
 pub(super) const TOKEN_SIZE: usize = 32;
-const MAGIC: &[u8; 8] = b"SILLUP01";
-const TOKEN_END: usize = MAGIC.len() + TOKEN_SIZE;
-const MODE_END: usize = TOKEN_END + 1;
-const HEADER_SIZE: usize = MODE_END + 4;
+const MAGIC_SIZE: usize = 8;
+const PREFIX_SIZE: usize = MAGIC_SIZE + TOKEN_SIZE;
+
+pub(super) enum Request {
+    Upload { read_only: bool },
+    Select(NonZeroU64),
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[repr(u8)]
@@ -18,24 +24,36 @@ pub(super) enum Status {
     VisibleButSyncFailed = 4,
 }
 
-pub(super) fn header(input: &mut impl Read, token: &[u8; TOKEN_SIZE]) -> Result<bool, Status> {
-    let mut header = [0; HEADER_SIZE];
+pub(super) fn request(input: &mut impl Read, token: &[u8; TOKEN_SIZE]) -> Result<Request, Status> {
+    let mut header = [0; PREFIX_SIZE];
     input.read_exact(&mut header).map_err(input_error)?;
-    if &header[..MAGIC.len()] != MAGIC {
-        return Err(Status::Invalid);
-    }
-    let received = &header[MAGIC.len()..TOKEN_END];
+    let magic = &header[..MAGIC_SIZE];
+    let mut metadata = [0; 8];
+    let length = match magic {
+        b"SILLUP01" => 5,
+        b"SILLSEL1" => 8,
+        _ => return Err(Status::Invalid),
+    };
+    input
+        .read_exact(&mut metadata[..length])
+        .map_err(input_error)?;
     let unequal = token
         .iter()
-        .zip(received)
+        .zip(&header[MAGIC_SIZE..])
         .fold(0, |diff, (left, right)| diff | (left ^ right));
     if std::hint::black_box(unequal) != 0 {
         return Err(Status::Unauthorized);
     }
-    let length = u32::from_be_bytes(header[MODE_END..].try_into().unwrap());
-    match (header[TOKEN_END], u64::from(length) == IMAGE_SIZE) {
-        (0, true) => Ok(false),
-        (1, true) => Ok(true),
+    if magic == b"SILLSEL1" {
+        let id = NonZeroU64::new(u64::from_be_bytes(metadata)).ok_or(Status::Invalid)?;
+        end(input)?;
+        return Ok(Request::Select(id));
+    }
+    let length = u32::from_be_bytes(metadata[1..5].try_into().unwrap());
+    match (metadata[0], u64::from(length) == IMAGE_SIZE) {
+        (mode @ 0..=1, true) => Ok(Request::Upload {
+            read_only: mode == 1,
+        }),
         _ => Err(Status::Invalid),
     }
 }
