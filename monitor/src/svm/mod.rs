@@ -49,6 +49,7 @@ mod tables;
 mod uart;
 mod upstream;
 pub(crate) mod vmcb;
+mod watchdog;
 mod xstate;
 use demand::{eager_retirement::EagerRetirement, shared::Shared};
 pub(crate) use tables::FirmwareRom;
@@ -103,6 +104,7 @@ pub fn run(
     storage_geometry: [DiskGeometry; 2],
     driver_pata: bool,
     preemption: bool,
+    watchdog_ib700: bool,
     demand_application: bool,
     storage_ready: bool,
     storage_select: bool,
@@ -262,6 +264,11 @@ pub fn run(
     let mut stopped = [false; MAX_GUESTS];
     let mut revocation = demand::revocation::Revocation::Dormant;
     let mut managed_retirement = EagerRetirement::new();
+    let mut watchdog = watchdog_ib700.then(|| {
+        let device = watchdog::Ib700::arm(tsc_khz.expect("watchdog requires a monitor TSC rate"));
+        let _ = writeln!(Serial, "SILL_WATCHDOG_ARMED IB700");
+        device
+    });
     loop {
         for &role in roles {
             // A Driver can claim an attachment before the operator creates its guest.
@@ -518,10 +525,18 @@ pub fn run(
                 }
             }
         }
-        if roles
+        let idle = roles
             .iter()
-            .all(|&role| !runnable(role, &stopped, lifecycle.as_ref()))
-        {
+            .all(|&role| !runnable(role, &stopped, lifecycle.as_ref()));
+        if let Some(watchdog) = &mut watchdog {
+            watchdog.progress();
+            if idle {
+                quantum
+                    .as_ref()
+                    .expect("watchdog requires preemption")
+                    .wait_idle();
+            }
+        } else if idle {
             // SAFETY: There are no remaining guests to schedule.
             unsafe { asm!("hlt", options(nomem, nostack)) };
         }

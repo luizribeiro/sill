@@ -91,4 +91,14 @@ impl Quantum {
         assert!(acknowledged, "unacknowledged host timer interrupt");
         exited_for_timer
     }
+
+    pub(super) fn wait_idle(&self) {
+        let before = QUANTUM_ACKS.load(Ordering::Relaxed);
+        write_apic(INITIAL_COUNT, QUANTUM_COUNT);
+        while QUANTUM_ACKS.load(Ordering::Relaxed) == before {
+            // SAFETY: No guest is running and the initialized LAPIC owns the wake IRQ.
+            unsafe { asm!("stgi", "sti", "hlt", "cli", options(nostack)) };
+        }
+        write_apic(INITIAL_COUNT, 0);
+    }
 }

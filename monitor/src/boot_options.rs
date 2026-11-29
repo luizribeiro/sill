@@ -29,6 +29,22 @@ pub fn has_argument(arguments: &[u8], name: &[u8]) -> bool {
         .any(|argument| argument == name)
 }
 
+pub(crate) fn watchdog_ib700(arguments: &[u8], supported: bool) -> bool {
+    let mut values = arguments
+        .split(|byte| byte.is_ascii_whitespace())
+        .filter_map(|argument| argument.strip_prefix(b"sill.watchdog="));
+    let Some(backend) = values.next() else {
+        return false;
+    };
+    assert!(values.next().is_none(), "duplicate sill.watchdog argument");
+    assert!(backend == b"ib700", "unsupported sill.watchdog backend");
+    assert!(
+        supported,
+        "sill.watchdog=ib700 requires preemptive CPU-only eager dual guests"
+    );
+    true
+}
+
 pub fn guest_ram_end(roles: &[GuestRole]) -> usize {
     let last_slot = roles.iter().map(|role| role.slot()).max().unwrap_or(0);
     GUEST_END + last_slot * GUEST_SIZE

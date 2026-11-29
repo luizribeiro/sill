@@ -42,6 +42,7 @@ struct BootProfile<'a> {
     storage_manual: bool,
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
+    watchdog_ib700: bool,
     demand: bool,
     shared_demand: bool,
     max_app_pages: usize,
@@ -98,6 +99,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.storage_geometry,
         profile.disk_smoke.is_some() || profile.persistent_store,
         profile.preemption,
+        profile.watchdog_ib700,
         profile.demand,
         profile.storage_ready,
         profile.storage_select,
@@ -265,6 +267,16 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.serial requires preemptive eager guests with a supported storage profile"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
+    let watchdog_ib700 = boot_options::watchdog_ib700(
+        arguments,
+        preemption
+            && roles.len() == 2
+            && !smp
+            && !networking
+            && !storage_mailbox
+            && !demand
+            && !managed,
+    );
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
     assert!(
         !managed || !storage_select,
@@ -361,6 +373,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_manual: custom_geometry.is_some() && !storage_pair && !storage_select,
         disk_smoke,
         preemption,
+        watchdog_ib700,
         demand,
         shared_demand,
         max_app_pages,
