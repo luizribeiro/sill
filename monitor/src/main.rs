@@ -64,43 +64,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         // SAFETY: Boot verified the arena and excluded DMA, devices, and other sparse ownership.
         unsafe { svm::demand::shared::Shared::prepare(profile.max_app_pages) }
     });
-    let mut entries = [0; memory::MAX_GUESTS];
-    for (&role, entry) in profile.roles.iter().zip(&mut entries) {
-        let loaded = linux::load(
-            KERNEL,
-            INITRD,
-            role,
-            tsc_khz,
-            profile.networking.then_some(profile.roles.len()),
-            profile.storage_mailbox,
-            if role == memory::GuestRole::ApplicationPeer {
-                profile.peer_storage_read_only
-            } else {
-                profile.storage_read_only
-            },
-            profile.storage_ready,
-            profile.storage_select,
-            profile.storage_manual,
-            profile.persistent_store,
-            profile.guest_serial,
-            profile.disk_smoke.as_ref(),
-            profile.linux_smp && role == memory::GuestRole::Application,
-            shared
-                .as_ref()
-                .and_then(|sparse| sparse.writer(role))
-                .or_else(|| {
-                    (profile.demand && role == memory::GuestRole::Application)
-                        .then_some(svm::demand::write as linux::BootWrite)
-                }),
-        );
-        match loaded {
-            Ok(address) => *entry = address,
-            Err(message) if profile.managed && role.is_application() => {
-                let _ = writeln!(Serial, "SILL_APPLICATION_PREPARE_FAILED {message}");
-            }
-            Err(message) => panic!("{message}"),
-        }
-    }
+    let entries = load_linux(&profile, tsc_khz, shared.as_ref());
     if profile.smp {
         svm::smp_run::run(
             [entries[0], entries[1]],
@@ -127,6 +91,50 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.managed_reuse,
         shared,
     )
+}
+
+fn load_linux(
+    profile: &BootProfile<'_>,
+    tsc_khz: Option<u64>,
+    shared: Option<&svm::demand::shared::Shared>,
+) -> [u64; memory::MAX_GUESTS] {
+    let mut entries = [0; memory::MAX_GUESTS];
+    for (&role, entry) in profile.roles.iter().zip(&mut entries) {
+        let loaded = linux::load(
+            KERNEL,
+            INITRD,
+            role,
+            tsc_khz,
+            profile.networking.then_some(profile.roles.len()),
+            profile.storage_mailbox,
+            if role == memory::GuestRole::ApplicationPeer {
+                profile.peer_storage_read_only
+            } else {
+                profile.storage_read_only
+            },
+            profile.storage_ready,
+            profile.storage_select,
+            profile.storage_manual,
+            profile.persistent_store,
+            profile.guest_serial,
+            profile.disk_smoke.as_ref(),
+            profile.linux_smp && role == memory::GuestRole::Application,
+            shared
+                .and_then(|sparse| sparse.writer(role))
+                .or_else(|| {
+                    (profile.demand && role == memory::GuestRole::Application)
+                        .then_some(svm::demand::write as linux::BootWrite)
+                }),
+        );
+        match loaded {
+            Ok(address) => *entry = address,
+            Err(message) if profile.managed && role.is_application() => {
+                let _ = writeln!(Serial, "SILL_APPLICATION_PREPARE_FAILED {message}");
+            }
+            Err(message) => panic!("{message}"),
+        }
+    }
+    entries
 }
 
 fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootProfile<'_> {
