@@ -463,6 +463,7 @@
               touch "$out"
             '';
         pata = pkgs.callPackage ./nix/pata-check.nix { };
+        storage-module-peer = pkgs.callPackage ./nix/storage-module-peer-check.nix { };
         driver-storage = pkgs.runCommandCC "sill-driver-storage" { nativeBuildInputs = [ toolchain ]; } ''
           export CARGO_HOME="$TMPDIR/cargo-home"
           export CARGO_TARGET_DIR="$TMPDIR/cargo-target"
