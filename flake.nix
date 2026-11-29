@@ -108,6 +108,15 @@
           SILL_GUEST_INITRD = "${uploadSelectGuest}/initramfs.cpio.gz";
         };
       };
+      operatorStorageGuest = guest.override {
+        driverNetworkInit = ./guest/selected-driver-network-init;
+      };
+      operatorStorageImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${operatorStorageGuest}/bzImage";
+          SILL_GUEST_INITRD = "${operatorStorageGuest}/initramfs.cpio.gz";
+        };
+      };
       backendStopImage = bootImage.override {
         guestPaths = {
           SILL_GUEST_KERNEL = "${backendStopGuest}/bzImage";
