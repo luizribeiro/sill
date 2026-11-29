@@ -1,9 +1,12 @@
+#[path = "boot_verification/v2.rs"]
+pub(crate) mod v2;
+
 use core::{ops::Range, ptr::addr_of, slice};
 
 use crate::{boot_ram::check_fixed_layout, memory::GuestRole, read_boot_string};
 
 const MBI_PREFIX: usize = 68;
-const MAP_CAPACITY: usize = 0x500;
+pub(crate) const MAP_CAPACITY: usize = 0x500;
 const MEMORY: u32 = 1 << 0;
 const BOOT_DEVICE: u32 = 1 << 1;
 const COMMAND: u32 = 1 << 2;
@@ -61,8 +64,12 @@ pub unsafe fn verify(boot_info: u32, command_length: usize, bound: usize, roles:
     } else {
         3
     };
+    check_layout(&map[..length], &live[..count], roles);
+}
+
+pub(crate) fn check_layout(map: &[u8], live: &[Range<u64>], roles: &[GuestRole]) {
     let monitor = addr_of!(monitor_start) as u64..addr_of!(monitor_end) as u64;
-    check_fixed_layout(&map[..length], monitor, &live[..count], roles)
+    check_fixed_layout(map, monitor, live, roles)
         .unwrap_or_else(|error| panic!("boot RAM verification failed {error:?}"));
 }
 

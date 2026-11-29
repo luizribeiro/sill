@@ -6,6 +6,7 @@ mod boot_ram;
 mod boot_verification;
 mod linux;
 mod memory;
+mod multiboot2;
 mod multiboot_mmap;
 mod serial;
 mod svm;
