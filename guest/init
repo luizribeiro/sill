@@ -43,10 +43,7 @@ if [ "$network" != 1 ] || [ -z "$role" ]; then
     exec halt -f
   fi
   if [ "$serial" = 1 ]; then
-    export TERM=vt100 PS1="$role# "
-    while :; do
-      setsid sh -c 'exec sh -i 0<>/dev/ttyS0 1>&0 2>&0' || sleep 1
-    done
+    exec /console-shell "$role"
   fi
   exec sleep infinity
 fi

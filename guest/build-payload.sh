@@ -31,6 +31,8 @@ else
   fi
 fi
 install -D -m 0755 "$busybox" "$staging/bin/busybox"
+install -D -m 0755 "$source_dir/console-shell" "$staging/console-shell"
+
 if [[ -n ${SILL_DRIVER_NETWORK_INIT:-} ]]; then
   install -D -m 0755 "$SILL_DRIVER_NETWORK_INIT" "$staging/etc/sill-driver-network-init"
 fi
