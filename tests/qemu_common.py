@@ -5,11 +5,12 @@ import sys
 import time
 
 
-def qemu_command(qemu, boot_image, memory, options):
+def qemu_command(qemu, boot_image, memory, options, *, kvm=False):
+    accelerator, cpu = ("kvm", "host,svm=on") if kvm else ("tcg", "max,+svm")
     return [
         qemu,
-        "-accel", "tcg",
-        "-cpu", "max,+svm",
+        "-accel", accelerator,
+        "-cpu", cpu,
         "-m", memory,
         "-smp", "1",
         "-display", "none",

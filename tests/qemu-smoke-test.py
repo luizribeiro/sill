@@ -11,12 +11,16 @@ RUNNER = Path(__file__).with_name("qemu-smoke.py")
 
 
 class MarkerTests(unittest.TestCase):
-    def run_smoke(self, serial_output, *args):
+    def run_smoke(self, serial_output, *args, acceleration=None):
         with tempfile.TemporaryDirectory() as directory:
             qemu = Path(directory) / "fake-qemu"
+            check = ""
+            if acceleration is not None:
+                check = f"assert sys.argv[1:5] == {acceleration!r}\nassert sys.argv.count('-accel') == 1\n"
             qemu.write_text(
                 f"#!{sys.executable}\n"
                 "import sys\n"
+                f"{check}"
                 f"sys.stdout.buffer.write({serial_output!r})\n"
             )
             qemu.chmod(0o755)
@@ -29,6 +33,15 @@ class MarkerTests(unittest.TestCase):
     def test_accepts_default_marker(self):
         result = self.run_smoke(b"Guest output\r\nSILL_LINUX_USERSPACE_READY\r\n")
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_selects_exactly_one_accelerator_and_cpu_profile(self):
+        serial = b"SILL_LINUX_USERSPACE_READY\n"
+        for args, profile in [
+            ((), ["-accel", "tcg", "-cpu", "max,+svm"]),
+            (("--kvm",), ["-accel", "kvm", "-cpu", "host,svm=on"]),
+        ]:
+            result = self.run_smoke(serial, *args, acceleration=profile)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_accepts_both_markers_in_either_order(self):
         result = self.run_smoke(

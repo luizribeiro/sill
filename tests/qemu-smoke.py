@@ -18,6 +18,7 @@ def main():
     parser.add_argument("--ordered", action="store_true", help="require markers in --expect order")
     parser.add_argument("--timeout", type=float, default=90)
     parser.add_argument("--timings", action="store_true", help="report host-observed default Linux boot phases")
+    parser.add_argument("--kvm", action="store_true", help="require KVM with nested AMD SVM")
     arguments = sys.argv[1:]
     qemu_options = []
     if "--" in arguments:
@@ -34,7 +35,7 @@ def main():
     if not markers:
         markers.append("SILL_LINUX_USERSPACE_READY")
 
-    command = qemu_command(args.qemu, args.boot_image, "512M", qemu_options)
+    command = qemu_command(args.qemu, args.boot_image, "512M", qemu_options, kvm=args.kvm)
     try:
         if args.timings:
             launched = time.monotonic()
