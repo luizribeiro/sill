@@ -238,6 +238,14 @@
         .include "${./tests/demand-retirement.S}"
       '';
       demandPendingImage = capsuleImage "sill-demand-pending-capsule" demandPendingSource;
+      firmwareImage =
+        rom:
+        bootImage.override {
+          cargoFeatures = [ "firmware-image" ];
+          guestPaths = guestPaths // {
+            SILL_GUEST_FIRMWARE = rom;
+          };
+        };
       firmwareResetImage =
         alias:
         let
@@ -247,12 +255,15 @@
             objcopy -O binary -j .text firmware.o "$out"
           '';
         in
-        bootImage.override {
-          cargoFeatures = [ "firmware-image" ];
-          guestPaths = guestPaths // {
-            SILL_GUEST_FIRMWARE = rom;
-          };
-        };
+        firmwareImage rom;
+      edk2Image = firmwareImage (
+        pkgs.runCommand "sill-qemu-edk2-rom" { } ''
+          cd ${pkgs.qemu}/share/qemu
+          test "$(wc -c < edk2-i386-vars.fd)" -eq 540672
+          test "$(wc -c < edk2-x86_64-code.fd)" -eq 3653632
+          cat edk2-i386-vars.fd edk2-x86_64-code.fd > "$out"
+        ''
+      );
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
       };
@@ -452,6 +463,12 @@
             ${bootImage}/sill-monitor.bin
           touch "$out"
         '';
+        firmware-edk2-pci =
+          pkgs.runCommand "sill-firmware-edk2-pci" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-firmware-edk2-pci.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin
+              touch "$out"
+            '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
         management-upload =
           pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }
