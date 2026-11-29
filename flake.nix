@@ -369,6 +369,7 @@
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
       };
+      linuxUefiBootDisk = pkgs.callPackage ./nix/linux-uefi-boot-disk.nix { inherit guest; };
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -551,6 +552,7 @@
         multiboot2-boot-image = multiboot2BootImage;
         multiboot2-dual-boot-image = multiboot2DualBootImage;
         uefi-boot-disk = uefiBootDisk;
+        linux-uefi-boot-disk = linuxUefiBootDisk;
         boot-image-sizes = bootImageSizes;
         linux-smp-image = linuxSmpImage;
         guest = guest;
@@ -735,6 +737,10 @@
               touch "$out"
             '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
+        linux-uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix {
+          disk = linuxUefiBootDisk;
+          linuxWitness = true;
+        };
         management-upload =
           pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
