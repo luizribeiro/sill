@@ -4,9 +4,10 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from appliance_bundle import Bundle
-from appliance_state import lock_state, selected
+from appliance_state import SelectionSyncError, lock_state, select, selected
 
 
 def fixtures(directory, release):
@@ -34,6 +35,15 @@ class ApplianceSelector(unittest.TestCase):
             with self.assertRaises(BlockingIOError), lock_state(self.state):
                 pass
 
+    def test_selection_identity_changes_are_rejected(self):
+        with lock_state(self.state) as fd:
+            select(fd, self.stable)
+            (self.stable.root / "manifest.json").write_text(
+                '{"schema": 1, "release": "replacement", "persistentRoot": null}'
+            )
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                selected(fd)
+
     def test_rejects_missing_artifacts_and_invalid_manifest(self):
         (self.stable.root / "sill-monitor.bin").unlink()
         with self.assertRaisesRegex(ValueError, "artifact is missing"):
@@ -43,6 +53,23 @@ class ApplianceSelector(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "invalid initramfs appliance manifest"):
             Bundle.load(self.candidate.root)
+
+    def test_failed_atomic_replace_preserves_selection_and_cleans_stage(self):
+        with lock_state(self.state) as fd:
+            select(fd, self.stable)
+            with patch("appliance_state.os.replace", side_effect=OSError("rename failed")):
+                with self.assertRaisesRegex(OSError, "rename failed"):
+                    select(fd, self.candidate)
+            self.assertEqual(selected(fd), self.stable)
+        self.assertEqual(list(self.state.iterdir()), [self.state / "selected.json"])
+
+    def test_directory_sync_failure_reports_new_visible_selection(self):
+        with lock_state(self.state) as fd:
+            select(fd, self.stable)
+            with patch("appliance_state.os.fsync", side_effect=[None, OSError("sync failed")]):
+                with self.assertRaisesRegex(SelectionSyncError, "release second became visible"):
+                    select(fd, self.candidate)
+            self.assertEqual(selected(fd), self.candidate)
 
 if __name__ == "__main__":
     unittest.main()

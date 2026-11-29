@@ -4,8 +4,13 @@ import json
 import os
 from pathlib import Path
 import stat
+import tempfile
 
 from appliance_bundle import Bundle
+
+
+class SelectionSyncError(OSError):
+    pass
 
 
 @contextmanager
@@ -50,3 +55,26 @@ def selected(fd):
     if str(bundle.root) != entry["root"] or bundle.release != entry.get("release"):
         raise ValueError("selected appliance identity changed")
     return bundle
+
+
+def select(fd, bundle):
+    # Use the locked directory even if its path moves during an update.
+    with tempfile.NamedTemporaryFile(mode="w", dir=f"/proc/self/fd/{fd}",
+                                     prefix=".selected-", delete=False) as handle:
+        stage = Path(handle.name).name
+        try:
+            json.dump({"root": str(bundle.root), "release": bundle.release}, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+            os.replace(stage, "selected.json", src_dir_fd=fd, dst_dir_fd=fd)
+            try:
+                os.fsync(fd)
+            except OSError as error:
+                raise SelectionSyncError(
+                    f"appliance release {bundle.release} became visible. State directory sync failed ({error})"
+                ) from error
+        finally:
+            try:
+                os.unlink(stage, dir_fd=fd)
+            except FileNotFoundError:
+                pass
