@@ -2,6 +2,7 @@ mod block;
 mod block_request;
 mod dma;
 mod packet;
+pub(crate) mod pci_layout;
 mod split;
 mod storage_block;
 mod storage_mailbox;

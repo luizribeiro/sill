@@ -1,4 +1,5 @@
 mod mmio;
+mod pci;
 #[cfg(test)]
 mod tests;
 
