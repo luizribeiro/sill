@@ -28,7 +28,7 @@ impl DiskGeometry {
 
 pub(crate) fn block_geometry(
     arguments: &[u8],
-    manual_profile: bool,
+    storage_profile: bool,
     paired: bool,
 ) -> Option<[DiskGeometry; 2]> {
     let primary = geometry(arguments, PRIMARY);
@@ -37,8 +37,8 @@ pub(crate) fn block_geometry(
         return None;
     }
     assert!(
-        manual_profile,
-        "custom disk capacity requires fixed sill.block.ready with sill.serial"
+        storage_profile,
+        "custom disk capacity requires sill.block.ready with sill.serial"
     );
     assert!(
         paired || peer.is_none(),

@@ -126,6 +126,8 @@ fn load_linux(
             profile.storage_ready,
             profile.storage_select,
             profile.storage_manual,
+            (role == GuestRole::Driver && profile.storage_geometry[0] != DiskGeometry::DEFAULT)
+                .then(|| profile.storage_geometry[0].bytes()),
             profile.persistent_store,
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
@@ -252,11 +254,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.smp requires eager CPU-only dual guests"
     );
     let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
-    let custom_geometry = block_geometry(
-        arguments,
-        storage_ready && !storage_select && guest_serial,
-        storage_pair,
-    );
+    let custom_geometry = block_geometry(arguments, storage_ready && guest_serial, storage_pair);
     assert!(
         !guest_serial
             || (preemption
@@ -353,7 +351,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_read_only,
         peer_storage_read_only: storage_read_only || peer_storage_read_only,
         storage_geometry: custom_geometry.unwrap_or([DiskGeometry::DEFAULT; 2]),
-        storage_manual: custom_geometry.is_some() && !storage_pair,
+        storage_manual: custom_geometry.is_some() && !storage_pair && !storage_select,
         disk_smoke,
         preemption,
         demand,

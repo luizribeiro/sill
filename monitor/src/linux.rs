@@ -59,6 +59,7 @@ pub fn load(
     storage_ready: bool,
     storage_select: bool,
     storage_manual: bool,
+    configured_disk_bytes: Option<u64>,
     persistent_store: bool,
     guest_serial: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
@@ -112,6 +113,10 @@ pub fn load(
     }
     if storage_select {
         write!(command, " sill.block.select=1").map_err(|_| "Linux command line overflow")?;
+        if let Some(bytes) = configured_disk_bytes {
+            write!(command, " sill.block.bytes={bytes}")
+                .map_err(|_| "Linux command line overflow")?;
+        }
     }
     if persistent_store {
         write!(command, " sill.block.store=1").map_err(|_| "Linux command line overflow")?;

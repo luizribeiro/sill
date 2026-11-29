@@ -12,11 +12,13 @@ test "$(stat -c %s /run/sill/upload-token)" -eq 32
 exec 3>&-
 
 images=/run/sill/images
+capacity=
 set --
 read -r cmdline </proc/cmdline
 for argument in $cmdline; do
   case "$argument" in
     sill.block.ro=1) set -- --read-only ;;
+    sill.block.bytes=*) capacity=${argument#*=} ;;
     sill.block.store=1) images=/store/attachments ;;
   esac
 done
@@ -26,4 +28,7 @@ if [ "$images" = /store/attachments ]; then
   mount_persistent_store /store
 fi
 mkdir -p "$images"
+if [ -n "$capacity" ]; then
+  set -- "$@" --bytes "$capacity"
+fi
 exec /bin/sill-storage --upload-select-server 10.0.2.15:8081 "$images" /run/sill/upload-token "$@"
