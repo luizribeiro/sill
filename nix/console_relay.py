@@ -7,8 +7,85 @@ BUFFER_BYTES = 64 * 1024
 CHUNK_BYTES = 4096
 
 
-class _RelayEvents:
+class Relay:
     """Own one backend and one replaceable terminal on a shared selector."""
+
+    def __init__(self, selector, path: Path, backend: socket.socket):
+        self._selector = selector
+        self._path = path
+        self._terminal = None
+        self._to_backend = bytearray()
+        self._to_terminal = bytearray()
+        with ExitStack() as rollback:
+            listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            rollback.callback(listener.close)
+            listener.bind(str(path))
+            rollback.callback(path.unlink, missing_ok=True)
+            path.chmod(0o600)
+            listener.listen(1)
+            listener.setblocking(False)
+            selector.register(listener, EVENT_READ, self._accept)
+            rollback.callback(selector.unregister, listener)
+            rollback.callback(backend.settimeout, backend.gettimeout())
+            backend.setblocking(False)
+            selector.register(backend, EVENT_READ, self._backend_ready)
+            rollback.callback(selector.unregister, backend)
+            self._listener = listener
+            self._backend = backend
+            rollback.pop_all()
+
+    def close(self):
+        listener, backend = self._listener, self._backend
+        if listener is None:
+            return
+        self._listener = self._backend = None
+        self._close_socket(listener)
+        try:
+            self._path.unlink(missing_ok=True)
+        finally:
+            self._detach_terminal()
+            self._close_socket(backend)
+
+    def _close_socket(self, port):
+        with suppress(KeyError):
+            self._selector.unregister(port)
+        port.close()
+
+    def _detach_terminal(self):
+        terminal, self._terminal = self._terminal, None
+        self._to_backend.clear()
+        self._to_terminal.clear()
+        if terminal is not None:
+            self._close_socket(terminal)
+
+    def _accept(self, _events):
+        if self._listener is None:
+            return
+        try:
+            terminal, _ = self._listener.accept()
+        except BlockingIOError:
+            return
+
+        current = self._terminal
+        if current is not None:
+            # A reconnect can become ready before the old descriptor's EOF.
+            try:
+                if current.recv(1, socket.MSG_PEEK) == b"":
+                    self._detach_terminal()
+            except BlockingIOError:
+                pass
+            except OSError:
+                self._detach_terminal()
+        if self._terminal is not None:
+            terminal.close()
+            return
+        self._terminal = terminal
+        try:
+            terminal.setblocking(False)
+            self._refresh()
+        except (OSError, KeyError, ValueError):
+            self._detach_terminal()
+            raise
 
     def _backend_ready(self, events):
         backend = self._backend
