@@ -45,6 +45,7 @@ mod upstream;
 pub(crate) mod vmcb;
 mod xstate;
 use demand::{eager_retirement::EagerRetirement, shared::Shared};
+pub(crate) use tables::FirmwareRom;
 use vmcb::Vmcb;
 use xstate::{GuestXstate, XstatePolicy};
 
@@ -81,9 +82,14 @@ unsafe extern "C" {
     fn enter_vm(vmcb: u64, host_aux: u64, registers: *mut Registers);
 }
 
+pub(crate) enum GuestBoot {
+    Linux([u64; MAX_GUESTS]),
+    Firmware(FirmwareRom),
+}
+
 pub fn run(
     roles: &[GuestRole],
-    entries: [u64; MAX_GUESTS],
+    boot: GuestBoot,
     tsc_khz: Option<u64>,
     networking: bool,
     storage_mailbox: Option<MailboxLayout>,
@@ -114,7 +120,7 @@ pub fn run(
         );
     }
     initialize_svm();
-    let virtual_legacy = roles.len() > 1;
+    let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
     let mut network = networking.then(|| {
@@ -151,7 +157,19 @@ pub fn run(
     let mut registers = core::array::from_fn::<_, MAX_GUESTS, _>(|_| Registers::default());
     let mut lifecycle = managed.then(|| lifecycle::Slots::new(concurrent_applications));
     let mut replacement = managed_reuse.then(replacement::Replacement::new);
-    for (&role, entry) in roles.iter().zip(entries) {
+    for (index, &role) in roles.iter().enumerate() {
+        // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
+        let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
+        let entry = match &boot {
+            GuestBoot::Linux(entries) => entries[index],
+            GuestBoot::Firmware(rom) => {
+                assert_eq!(roles, &[GuestRole::Single]);
+                let tables = tables::initialize_firmware(*rom);
+                vmcb.initialize_reset(tables.io, tables.msrs, tables.nested);
+                registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);
+                continue;
+            }
+        };
         if entry == 0
             && let Some(device) = application_lifecycle(&mut lifecycle, role)
         {
@@ -186,8 +204,6 @@ pub fn run(
                 tables.nested
             );
         }
-        // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
-        let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
         vmcb.initialize(
             tables.io,
             tables.msrs,

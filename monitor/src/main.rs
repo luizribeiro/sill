@@ -16,8 +16,9 @@ use core::{
     arch::{asm, global_asm},
     fmt::Write,
     panic::PanicInfo,
+    ptr::write_bytes,
 };
-use memory::storage_layout::MailboxLayout;
+use memory::{GUEST_SIZE, GuestRam, GuestRole, MAX_GUESTS, storage_layout::MailboxLayout};
 use serial::Serial;
 
 global_asm!(include_str!("boot.S"));
@@ -26,7 +27,8 @@ const KERNEL: &[u8] = include_bytes!(env!("SILL_GUEST_KERNEL"));
 const INITRD: &[u8] = include_bytes!(env!("SILL_GUEST_INITRD"));
 
 struct BootProfile<'a> {
-    roles: &'static [memory::GuestRole],
+    roles: &'static [GuestRole],
+    firmware: Option<svm::FirmwareRom>,
     networking: bool,
     storage_mailbox: Option<MailboxLayout>,
     storage_read_only: bool,
@@ -55,7 +57,8 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     let mut command = [0; 1024];
     let profile = boot_selection(boot_magic, boot_info, &mut command);
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
-    let tsc_khz = (profile.roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
+    let tsc_khz =
+        (profile.roles.len() > 1 || profile.firmware.is_some()).then(svm::clock::calibrate_tsc_khz);
     if profile.demand {
         // SAFETY: Boot selection verified the exclusive App window before any guest runs.
         unsafe { svm::demand::prepare(profile.max_app_pages) };
@@ -64,17 +67,25 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         // SAFETY: Boot verified the arena and excluded DMA, devices, and other sparse ownership.
         unsafe { svm::demand::shared::Shared::prepare(profile.max_app_pages) }
     });
-    let entries = load_linux(&profile, tsc_khz, shared.as_ref());
-    if profile.smp {
-        svm::smp_run::run(
-            [entries[0], entries[1]],
-            tsc_khz.expect("sill.smp requires dual guests"),
-            profile.linux_smp,
-        );
-    }
+    let boot = if let Some(rom) = profile.firmware {
+        let ram = GuestRam::for_role(GuestRole::Single);
+        // SAFETY: Boot selection verified this exclusive eager RAM window before VMRUN.
+        unsafe { write_bytes(ram.base as *mut u8, 0, GUEST_SIZE) };
+        svm::GuestBoot::Firmware(rom)
+    } else {
+        let entries = load_linux(&profile, tsc_khz, shared.as_ref());
+        if profile.smp {
+            svm::smp_run::run(
+                [entries[0], entries[1]],
+                tsc_khz.expect("sill.smp requires dual guests"),
+                profile.linux_smp,
+            );
+        }
+        svm::GuestBoot::Linux(entries)
+    };
     svm::run(
         profile.roles,
-        entries,
+        boot,
         tsc_khz,
         profile.networking,
         profile.storage_mailbox,
@@ -97,8 +108,8 @@ fn load_linux(
     profile: &BootProfile<'_>,
     tsc_khz: Option<u64>,
     shared: Option<&svm::demand::shared::Shared>,
-) -> [u64; memory::MAX_GUESTS] {
-    let mut entries = [0; memory::MAX_GUESTS];
+) -> [u64; MAX_GUESTS] {
+    let mut entries = [0; MAX_GUESTS];
     for (&role, entry) in profile.roles.iter().zip(&mut entries) {
         let loaded = linux::load(
             KERNEL,
@@ -118,11 +129,11 @@ fn load_linux(
             profile.persistent_store,
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
-            profile.linux_smp && role == memory::GuestRole::Application,
+            profile.linux_smp && role == GuestRole::Application,
             shared
                 .and_then(|sparse| sparse.writer(role))
                 .or_else(|| {
-                    (profile.demand && role == memory::GuestRole::Application)
+                    (profile.demand && role == GuestRole::Application)
                         .then_some(svm::demand::write as linux::BootWrite)
                 }),
         );
@@ -162,6 +173,13 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     };
     let arguments = &command[..length];
     let roles = boot_options::roles(arguments);
+    let firmware = boot_options::has_argument(arguments, b"sill.firmware").then(|| {
+        assert!(
+            roles == [GuestRole::Single],
+            "firmware requires one CPU-only guest"
+        );
+        svm::FirmwareRom::embedded().expect("firmware ROM unavailable in this monitor image")
+    });
     let shared_demand = boot_options::has_argument(arguments, b"sill.demand.shared");
     assert!(
         !shared_demand || roles.len() == memory::MAX_GUESTS,
@@ -296,7 +314,8 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         !managed_reuse || (roles.len() == 2 && !networking && !storage_mailbox),
         "sill.manage.reuse requires one CPU-only Application slot"
     );
-    if smp
+    if firmware.is_some()
+        || smp
         || locked_application_io
         || demand
         || guest_serial
@@ -305,7 +324,9 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         assert!(
             svm::platform::is_qemu_tcg(),
             "{}",
-            if locked_application_io {
+            if firmware.is_some() {
+                "sill.firmware requires QEMU TCG"
+            } else if locked_application_io {
                 "sill.app.lock-io requires QEMU TCG"
             } else {
                 "boot RAM verification requires QEMU TCG"
@@ -324,6 +345,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     }
     BootProfile {
         roles,
+        firmware,
         networking,
         storage_mailbox: storage_mailbox.then_some(if storage_pair {
             MailboxLayout::Pair
