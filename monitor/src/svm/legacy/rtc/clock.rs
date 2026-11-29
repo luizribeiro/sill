@@ -50,12 +50,40 @@ impl Clock {
         Some(value)
     }
 
+    pub(super) fn write(&mut self, index: u8, value: u8, now: u64) {
+        match index {
+            1 | 3 | 5 => self.alarm[usize::from(index / 2)] = value,
+            0x0a if value & 0x70 == DIVIDER => self.rate_select = value & 0x0f,
+            0x0b => self.write_control(value, now),
+            _ => {}
+        }
+    }
+
     fn ticks(&self, now: u64) -> u64 {
         now.wrapping_sub(self.origin)
     }
 
     fn seconds(&self, now: u64) -> u64 {
         (self.seconds + (self.ticks(now) / self.rate.get()) % CYCLE_SECONDS) % CYCLE_SECONDS
+    }
+
+    fn write_control(&mut self, value: u8, now: u64) {
+        match (self.pending.is_some(), value & SET != 0) {
+            (false, true) => {
+                self.seconds = self.seconds(now);
+                self.pending = Some(Date::at(self.seconds));
+            }
+            (true, false) => {
+                self.seconds = self
+                    .pending
+                    .take()
+                    .and_then(Date::seconds)
+                    .unwrap_or(self.seconds);
+                self.origin = now;
+            }
+            _ => {}
+        }
+        self.control = value & (SET | BINARY | HOUR_24);
     }
 
     fn read_date(&self, index: u8, now: u64) -> u8 {
@@ -101,7 +129,7 @@ mod tests {
     #[test]
     fn calendar_ticks_in_binary_or_bcd_with_an_update_window() {
         let origin = u64::MAX - HZ + 100;
-        let clock = Clock::new(NonZeroU64::new(HZ).unwrap(), origin);
+        let mut clock = Clock::new(NonZeroU64::new(HZ).unwrap(), origin);
         let now = |delta| origin.wrapping_add(delta);
         assert_eq!(clock.read(0x0d, now(0)), Some(0x80));
         assert_eq!(clock.read(0x09, now(0)), Some(0x24));
@@ -111,5 +139,9 @@ mod tests {
         assert_eq!(clock.read(0x00, now(HZ - 1)), Some(0));
         assert_eq!(clock.read(0x00, now(HZ)), Some(1));
         assert_eq!(clock.read(0x00, now(12 * HZ)), Some(0x12));
+        clock.write(0x0b, 0x76, now(12 * HZ));
+        assert_eq!(clock.read(0x0b, now(12 * HZ)), Some(6));
+        assert_eq!(clock.read(0x00, now(12 * HZ)), Some(12));
+        assert_eq!(clock.read(0x32, now(12 * HZ)), Some(20));
     }
 }
