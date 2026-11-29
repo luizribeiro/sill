@@ -103,7 +103,7 @@ impl Startup {
 
 pub(super) fn poll(device: &mut BlockMailbox<'_>, legacy: &mut Legacy) {
     // SAFETY: This loop owns the application's stopped guest RAM.
-    let ram = unsafe { guest_ram(GuestRole::Application, true) };
+    let ram = unsafe { guest_ram(GuestRole::Application, None) };
     if let Err(error) = device.poll(ram, timestamp()) {
         let _ = writeln!(Serial, "SILL_STORAGE_ERROR {error:?}");
     }
@@ -120,6 +120,6 @@ pub(super) fn handle(
         return false;
     }
     // SAFETY: MMIO decoding uses the stopped application's RAM.
-    let ram = unsafe { guest_ram(role, true) };
+    let ram = unsafe { guest_ram(role, None) };
     mmio::handle(vmcb, registers, ram, device).is_some()
 }

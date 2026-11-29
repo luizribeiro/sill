@@ -49,7 +49,7 @@ impl Replacement {
         }
         if let Phase::Preparing(preparation) = &mut self.0 {
             // SAFETY: Retirement yielded this exclusive, detached App window once.
-            let ram = unsafe { guest_ram(GuestRole::Application, false) };
+            let ram = unsafe { guest_ram(GuestRole::Application, None) };
             match preparation.step(ram) {
                 Ok(Some(entry)) => {
                     self.0 = Phase::Ready(entry);

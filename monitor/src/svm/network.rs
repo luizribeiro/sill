@@ -1,7 +1,7 @@
 use core::fmt::Write;
 
 use crate::{
-    memory::GuestRole,
+    memory::{GuestRole, storage_layout::MailboxLayout},
     serial::Serial,
     virtio::{NET_MMIO_BASE, Net},
 };
@@ -13,7 +13,7 @@ use super::{
 pub(super) struct Network {
     link: NetLink,
     upstream: upstream::Upstream,
-    storage_mailbox: bool,
+    storage_mailbox: Option<MailboxLayout>,
     concurrent_applications: bool,
 }
 
@@ -30,7 +30,10 @@ impl mmio::Device for Net {
 }
 
 impl Network {
-    pub fn discover(storage_mailbox: bool, concurrent_applications: bool) -> Option<Self> {
+    pub fn discover(
+        storage_mailbox: Option<MailboxLayout>,
+        concurrent_applications: bool,
+    ) -> Option<Self> {
         let upstream = upstream::Upstream::discover(virtual_irq(GuestRole::Driver))?;
         Some(Self {
             link: NetLink::new(),

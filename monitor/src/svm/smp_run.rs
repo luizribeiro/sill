@@ -84,7 +84,7 @@ pub(crate) fn run(entries: [u64; 2], tsc_khz: u64, linux: bool) -> ! {
                     continue;
                 }
                 // SAFETY: Both App vCPUs are stopped during the monitor's MMIO access.
-                let ram = unsafe { guest_ram(role, false) };
+                let ram = unsafe { guest_ram(role, None) };
                 if let Some(effect) = smp_mmio::handle(&mut lapic, cpu, vmcb, &mut regs[slot], ram)
                 {
                     if let Effect::LaunchAp { vector } = effect {

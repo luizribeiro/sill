@@ -9,7 +9,7 @@ use core::{
 
 use crate::{
     linux,
-    memory::{GuestRam, GuestRole, MAX_GUESTS},
+    memory::{GuestRam, GuestRole, MAX_GUESTS, storage_layout::MailboxLayout},
     serial::{ConsolePort, Serial},
 };
 
@@ -114,8 +114,11 @@ pub fn run(
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
     let mut network = networking.then(|| {
-        network::Network::discover(storage_mailbox, concurrent_applications)
-            .expect("missing QEMU upstream NIC at 00:05.0")
+        network::Network::discover(
+            storage_mailbox.then_some(MailboxLayout::Single),
+            concurrent_applications,
+        )
+        .expect("missing QEMU upstream NIC at 00:05.0")
     });
     let mut storage = storage_mailbox.then(|| {
         storage::initialize(
@@ -494,8 +497,13 @@ fn initialize_svm() {
     }
 }
 
-unsafe fn guest_ram(role: GuestRole, storage_mailbox: bool) -> &'static mut [u8] {
+unsafe fn guest_ram(role: GuestRole, storage_mailbox: Option<MailboxLayout>) -> &'static mut [u8] {
     let base = GuestRam::for_role(role).base;
     // SAFETY: The caller owns this RAM range while the guest is stopped.
-    unsafe { slice::from_raw_parts_mut(base as *mut u8, role.boot_ram_size(storage_mailbox)) }
+    unsafe {
+        slice::from_raw_parts_mut(
+            base as *mut u8,
+            role.ram_size_with_mailboxes(storage_mailbox),
+        )
+    }
 }
