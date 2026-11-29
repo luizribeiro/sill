@@ -33,3 +33,43 @@ fn malformed_accesses_cannot_read_or_modify_configuration() {
     assert_eq!(pci.access(port, width, Some(kani::any())), None);
     assert_eq!(pci.access(0xcf8, 4, None), Some(address));
 }
+
+#[kani::proof]
+fn pm_base_writes_merge_only_the_selected_lanes() {
+    let prior: u16 = kani::any();
+    let value: u32 = kani::any();
+    let (port, width): (u16, u8) = kani::any_where(|access| {
+        matches!(access, (0xcfc..=0xcff, 1) | (0xcfc | 0xcfe, 2) | (0xcfc, 4))
+    });
+    let mut pci = PciConfig::default();
+    pci.access(0xcf8, 4, Some(0x8000_0b80));
+    pci.access(0xcfc, 1, Some(1));
+    pci.access(0xcf8, 4, Some(0x8000_0b40));
+    pci.access(0xcfc, 4, Some(u32::from(prior)));
+    pci.access(port, width, Some(value));
+
+    let offset = usize::from(port - 0xcfc);
+    let count = usize::from(width);
+    let mut bytes = u32::from(prior).to_le_bytes();
+    bytes[offset..offset + count].copy_from_slice(&value.to_le_bytes()[..count]);
+    let base = u32::from_le_bytes(bytes) & 0xffc0;
+    assert_eq!(pci.access(0xcfc, 4, None), Some(base | 1));
+    assert_eq!(pci.pm_timer_port(), (base == 0xb000).then_some(0xb008));
+}
+
+#[kani::proof]
+fn unsupported_pci_writes_cannot_move_or_disable_the_pm_timer() {
+    let address: u32 = kani::any();
+    kani::assume(!matches!(address, 0x8000_0b40 | 0x8000_0b80));
+    let port = kani::any();
+    let width = kani::any();
+    kani::assume(port != 0xcf8);
+    let mut pci = PciConfig::default();
+    pci.access(0xcf8, 4, Some(0x8000_0b40));
+    pci.access(0xcfc, 4, Some(0xb000));
+    pci.access(0xcf8, 4, Some(0x8000_0b80));
+    pci.access(0xcfc, 1, Some(1));
+    pci.access(0xcf8, 4, Some(address));
+    pci.access(port, width, Some(kani::any()));
+    assert_eq!(pci.pm_timer_port(), Some(0xb008));
+}
