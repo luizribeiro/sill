@@ -31,6 +31,7 @@ mod pata;
 mod pic;
 pub(crate) mod platform;
 mod quantum;
+mod replacement;
 mod smp;
 mod smp_mmio;
 pub(crate) mod smp_run;
@@ -91,6 +92,7 @@ pub fn run(
     guest_serial: bool,
     managed: bool,
     locked_application_io: bool,
+    managed_reuse: bool,
 ) -> ! {
     assert!(
         !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
@@ -126,6 +128,7 @@ pub fn run(
     }
     let mut registers = [Registers::default(), Registers::default()];
     let mut lifecycle = managed.then(lifecycle::Lifecycle::new);
+    let mut replacement = managed_reuse.then(replacement::Replacement::new);
     for (&role, entry) in roles.iter().zip(entries) {
         if role == GuestRole::Application
             && entry == 0
@@ -137,6 +140,14 @@ pub fn run(
         let leaf_tables =
             (demand_application && role == GuestRole::Application).then(demand::leaf_tables);
         let tables = tables::initialize_guest(role, leaf_tables);
+        if managed_reuse && role == GuestRole::Application {
+            let _ = writeln!(
+                Serial,
+                "SILL_MANAGED_ORIGINAL_SELECTED asid={} root={:#x}",
+                Vmcb::DEFAULT_ASID.get(),
+                tables.nested
+            );
+        }
         // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
         let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
         vmcb.initialize(
@@ -180,6 +191,11 @@ pub fn run(
             {
                 let _ = writeln!(Serial, "\nSILL_MANAGED_APPLICATION_SCRUBBED pages={pages}");
             }
+            if role == GuestRole::Driver
+                && let Some(next) = &mut replacement
+            {
+                next.prepare(&mut managed_retirement, tsc_khz.expect("managed TSC rate"));
+            }
             if role == GuestRole::Application
                 && let Some(gate) = &startup
             {
@@ -196,8 +212,18 @@ pub fn run(
                     }
                 }
             }
+            let selected_replacement = replacement
+                .as_ref()
+                .is_some_and(replacement::Replacement::selected);
+            let second_app = role == GuestRole::Application && selected_replacement;
             // SAFETY: The monitor is the unique owner of each VMCB slot.
-            let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
+            let vmcb = unsafe {
+                if second_app {
+                    &mut *addr_of_mut!(replacement::VMCB.0)
+                } else {
+                    &mut *addr_of_mut!(VMCBS[role.slot()].0)
+                }
+            };
             let role_regs = &mut registers[role.slot()];
             let role_legacy = &mut legacy[role.slot()];
             // SAFETY: VMCB and host save state have fixed, aligned identity-mapped addresses.
@@ -224,7 +250,11 @@ pub fn run(
                         role_legacy.pic.raise(pata::DRIVER_IRQ);
                     }
                     role_legacy.poll(vmcb);
-                    let guest = &mut *addr_of_mut!(GUEST_XSTATE[role.slot()]);
+                    let guest = if second_app {
+                        &mut *addr_of_mut!(replacement::XSTATE)
+                    } else {
+                        &mut *addr_of_mut!(GUEST_XSTATE[role.slot()])
+                    };
                     xstate.load(guest);
                     if let Some(quantum) = &mut quantum {
                         quantum.arm();
@@ -257,8 +287,28 @@ pub fn run(
                 }
             }
             if let Some(device) = &mut lifecycle
-                && handle_lifecycle_access(vmcb, role, device, &mut managed_retirement)
+                && handle_lifecycle_access(
+                    vmcb,
+                    role,
+                    device,
+                    &mut managed_retirement,
+                    replacement.as_mut(),
+                )
             {
+                if !selected_replacement
+                    && replacement
+                        .as_ref()
+                        .is_some_and(replacement::Replacement::selected)
+                {
+                    let slot = GuestRole::Application.slot();
+                    registers[slot] = Registers {
+                        rsi: linux::BOOT_PARAMS as u64,
+                        ..Registers::default()
+                    };
+                    legacy[slot] = legacy::Legacy::new(tsc_khz.unwrap_or(0));
+                    legacy[slot].attach_console(ConsolePort::REPLACEMENT);
+                    stopped[slot] = false;
+                }
                 continue;
             }
             if demand_application && demand::handle(role, vmcb) {
@@ -281,7 +331,7 @@ pub fn run(
                     && let Some(device) = &mut lifecycle
                 {
                     device.record_exit(matches!(reason, exits::GuestExit::Shutdown));
-                    retire_managed_app(&mut managed_retirement);
+                    retire_managed_app(&mut managed_retirement, second_app);
                 }
                 let _ = writeln!(Serial, "SILL_GUEST_STOPPED {role:?} {reason:?}");
                 let (code, rip) = (vmcb.exit_code(), vmcb.rip());
@@ -312,6 +362,7 @@ fn handle_lifecycle_access(
     role: GuestRole,
     device: &mut lifecycle::Lifecycle,
     app_retirement: &mut EagerRetirement,
+    mut replacement: Option<&mut replacement::Replacement>,
 ) -> bool {
     if vmcb.exit_code() != 0x7b {
         return false;
@@ -319,24 +370,32 @@ fn handle_lifecycle_access(
     let Some(io) = io::IoExit::decode(vmcb.exit_info1()) else {
         return false;
     };
+    let driver = role == GuestRole::Driver;
+    let word = vmcb.rax() as u32;
+    if device.wants_replacement(driver, io.port, io.width, io.input, word)
+        && replacement.as_mut().is_some_and(|next| next.select())
+    {
+        *device = lifecycle::Lifecycle::replacement();
+    }
     let was_runnable = device.runnable();
-    let Some(value) = device.access(
-        role == GuestRole::Driver,
-        io.port,
-        io.width,
-        io.input,
-        vmcb.rax() as u32,
-    ) else {
+    let Some(value) = device.access(driver, io.port, io.width, io.input, word) else {
         return false;
     };
     if was_runnable && !device.runnable() {
-        retire_managed_app(app_retirement);
+        retire_managed_app(
+            app_retirement,
+            replacement.is_some_and(|next| next.selected()),
+        );
     }
     vmcb.finish_io(io, value);
     true
 }
 
-fn retire_managed_app(app_retirement: &mut EagerRetirement) {
+fn retire_managed_app(app_retirement: &mut EagerRetirement, second_app: bool) {
+    if second_app {
+        tables::detach_replacement();
+        return;
+    }
     tables::detach_application();
     app_retirement.detached();
     let _ = writeln!(Serial, "\nSILL_MANAGED_APPLICATION_DETACHED");

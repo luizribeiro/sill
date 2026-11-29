@@ -37,6 +37,7 @@ struct BootProfile<'a> {
     guest_serial: bool,
     managed: bool,
     locked_application_io: bool,
+    managed_reuse: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -96,6 +97,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.guest_serial,
         profile.managed,
         profile.locked_application_io,
+        profile.managed_reuse,
     )
 }
 
@@ -184,6 +186,11 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         arguments,
         roles.len() == 2 && !networking && !storage_mailbox && !demand && !smp,
     );
+    let managed_reuse = boot_options::has_argument(arguments, b"sill.manage.reuse");
+    assert!(
+        !managed_reuse || managed,
+        "sill.manage.reuse requires sill.manage"
+    );
     if smp
         || locked_application_io
         || demand
@@ -219,6 +226,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         guest_serial,
         managed,
         locked_application_io,
+        managed_reuse,
     }
 }
 
