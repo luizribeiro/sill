@@ -71,37 +71,3 @@ fn checksum(bytes: &[u8]) -> Result<(), AcpiError> {
         Err(AcpiError::Checksum)
     }
 }
-
-#[cfg(test)]
-#[test]
-fn finds_the_signed_ivrs_table_in_a_complete_root() {
-    let mut root = [0u8; 40];
-    root[..4].copy_from_slice(b"RSDT");
-    root[4] = 40;
-    root[8] = 1;
-    root[36..].copy_from_slice(&4096u32.to_le_bytes());
-    root[9] = 0u8.wrapping_sub(root.iter().copied().fold(0, u8::wrapping_add));
-    let mut rsdp = [0u8; 20];
-    rsdp[..8].copy_from_slice(b"RSD PTR ");
-    rsdp[16] = 1;
-    rsdp[8] = 0u8.wrapping_sub(rsdp.iter().copied().fold(0, u8::wrapping_add));
-    let regions = [
-        Region {
-            address: 1,
-            bytes: &root,
-        },
-        Region {
-            address: 4096,
-            bytes: &crate::discovery::TABLE,
-        },
-    ];
-    let memory = FirmwareMemory::new(&regions).unwrap();
-    assert_eq!(
-        find_ivrs(&rsdp, &memory)
-            .unwrap()
-            .unwrap()
-            .descriptors()
-            .count(),
-        2
-    );
-}

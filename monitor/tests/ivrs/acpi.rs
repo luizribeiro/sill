@@ -7,6 +7,7 @@ use crate::{
 const ROOT: u64 = 0x10000;
 const IVRS: u64 = 0x20000;
 const HIGH_IVRS: u64 = (1 << 32) | IVRS;
+const OTHER: u64 = 0x30000;
 
 fn checksum(bytes: &mut [u8], offset: usize) {
     bytes[offset] = 0;
@@ -70,6 +71,7 @@ fn selects_rsdt_for_legacy_and_xsdt_for_a_nonzero_extended_address() {
         );
     }
 }
+
 #[test]
 fn rejects_bad_rsdp_signature_lengths_revision_and_either_checksum() {
     let valid = rsdp(ROOT as u32, Some(ROOT));
@@ -128,6 +130,7 @@ fn rejects_short_overlapping_unsorted_or_wrapping_memory_spans() {
         assert_eq!(memory.read(address, length), Err(AcpiError::MissingSpan));
     }
 }
+
 #[test]
 fn requires_the_selected_root_and_full_ivrs_to_fit_checked_spans() {
     let rsdp = rsdp(1, Some(ROOT));
@@ -191,4 +194,39 @@ fn requires_the_selected_root_and_full_ivrs_to_fit_checked_spans() {
     ];
     let result = find_ivrs(&rsdp, &FirmwareMemory::new(&regions).unwrap());
     assert_eq!(result.err(), Some(AcpiError::Ivrs(ParseError::Checksum)));
+}
+
+#[test]
+fn only_reports_absence_after_reading_every_header_and_rejects_duplicates() {
+    let rsdp = rsdp(1, Some(ROOT));
+    let non_ivrs = table(b"APIC", &[]);
+    for (addresses, duplicate_bytes, error) in [
+        ([IVRS, IVRS], &TABLE[..], Some(AcpiError::DuplicateIvrs)),
+        ([IVRS, OTHER], &TABLE[..], Some(AcpiError::DuplicateIvrs)),
+        ([IVRS, OTHER], &TABLE[..35], Some(AcpiError::MissingSpan)),
+        ([IVRS, 0], &TABLE[..], Some(AcpiError::MissingSpan)),
+        ([OTHER, OTHER], &non_ivrs[..], None),
+    ] {
+        let payload = addresses.map(u64::to_le_bytes).concat();
+        let root = table(b"XSDT", &payload);
+        let regions = [
+            Region {
+                address: ROOT,
+                bytes: &root,
+            },
+            Region {
+                address: IVRS,
+                bytes: &TABLE,
+            },
+            Region {
+                address: OTHER,
+                bytes: duplicate_bytes,
+            },
+        ];
+        let result = find_ivrs(&rsdp, &FirmwareMemory::new(&regions).unwrap());
+        match error {
+            Some(error) => assert_eq!(result.err(), Some(error)),
+            None => assert!(result.unwrap().is_none()),
+        }
+    }
 }
