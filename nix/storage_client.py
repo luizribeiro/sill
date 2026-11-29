@@ -28,11 +28,16 @@ def read_image(path):
 
 
 def exchange(port, deadline, header, data=b""):
+    return _exchange(port, deadline, header, (data,))
+
+
+def _exchange(port, deadline, header, chunks):
     with socket.create_connection((HOST, port), timeout=remaining(deadline)) as connection:
         connection.settimeout(remaining(deadline))
         connection.sendall(header)
-        connection.settimeout(remaining(deadline))
-        connection.sendall(data)
+        for chunk in chunks:
+            connection.settimeout(remaining(deadline))
+            connection.sendall(chunk)
         connection.shutdown(socket.SHUT_WR)
         reply = bytearray()
         while len(reply) < 9:
