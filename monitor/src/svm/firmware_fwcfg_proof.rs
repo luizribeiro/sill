@@ -2,9 +2,10 @@ use super::{FwCfg, RepInput};
 
 #[kani::proof]
 #[kani::unwind(7)]
-fn selector_resets_the_fifo_and_only_fixed_items_supply_bytes() {
+fn selector_resets_the_fifo_for_legacy_and_unsupported_items() {
     let selector: u32 = kani::any();
     let value = selector as u16 & 0xbfff;
+    kani::assume(!matches!(value, 0x19 | 0x20));
     let expected = match value {
         0 => [0x51, 0x45, 0x4d, 0x55, 0, 0],
         1 => [1, 0, 0, 0, 0, 0],

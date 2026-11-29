@@ -1,4 +1,4 @@
-use crate::memory::GuestRole;
+use crate::memory::{GUEST_SIZE, GuestRole};
 
 use super::{
     FirmwareRom, Registers, Vmcb,
@@ -23,7 +23,7 @@ pub(super) struct FirmwareConfig {
 impl FirmwareConfig {
     pub(super) fn new(rom: FirmwareRom) -> Self {
         Self {
-            device: FwCfg::default(),
+            device: FwCfg::with_guest_ram(GUEST_SIZE as u64),
             rom,
         }
     }
