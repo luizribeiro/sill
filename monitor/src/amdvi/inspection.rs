@@ -2,6 +2,10 @@ use core::ops::Range;
 
 use crate::amdvi_pci::Capability;
 
+#[cfg(kani)]
+#[path = "inspection/proof.rs"]
+mod proof;
+
 const Q35_PAGE: u64 = 0xfed8_0000;
 const PAGE_BYTES: u64 = 4096;
 

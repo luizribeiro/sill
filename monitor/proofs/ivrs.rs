@@ -8,3 +8,6 @@ mod acpi;
 
 #[path = "../src/amdvi/pci.rs"]
 mod amdvi_pci;
+
+#[path = "../src/amdvi/inspection.rs"]
+mod inspection;
