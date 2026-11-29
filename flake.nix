@@ -367,6 +367,7 @@
         boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         virtqueue-layout-proof = rustProof "sill-virtqueue-layout-proof" "virtqueue_layout";
+        virtqueue-proof = rustProof "sill-virtqueue-proof" "virtqueue";
         lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
         smp-interrupt-proof = rustProof "sill-smp-interrupt-proof" "smp_interrupts";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
