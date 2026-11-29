@@ -17,14 +17,14 @@ case "$1" in
     case " $command " in
       *' sill.block.ready=1 '*)
         mkdir -m 0700 /imported
-        /bin/sill-storage --import "$volume" /imported attachment-1.raw
-        cmp "$volume" /imported/attachment-1.raw
+        /bin/sill-storage --import-attachment 1 "$volume" /imported attachment-1.raw
+        cmp "$volume" /imported/attachment-1/attachment-1.raw
         rm "$volume"
-        volume=/imported/attachment-1.raw
+        volume=/imported/attachment-1/attachment-1.raw
         printf '\nSILL_DRIVER_IMAGE_IMPORTED\n'
         printf '\nSILL_STORAGE_DRIVER_DELAYING\n'
         sleep 3
-        set -- --attachment-id 1 "$volume"
+        set -- --attach-manifest 1 /imported
         ;;
     esac
     /bin/sill-storage "$@" &

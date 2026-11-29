@@ -122,6 +122,32 @@ fn rejects_corrupt_or_mismatched_manifest_records() {
 }
 
 #[test]
+fn cli_imports_a_read_only_bundle_and_the_open_volume_pins_the_image() {
+    let size = 1024 * 1024;
+    let (scratch, directory) = ScratchDirectory::create();
+    let (source, file) = ScratchFile::create(size);
+    file.write_all_at(&[0x54], 0).unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_sill-storage"))
+        .args(["--import-attachment", "1"])
+        .arg(&source.0)
+        .arg(&scratch.0)
+        .args(["disk.raw", "--read-only"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{:?}", result.stderr);
+    let id = NonZeroU64::new(1).unwrap();
+    let mut volume = open_attachment(&directory, id, size).unwrap();
+
+    let image = scratch.0.join("attachment-1/disk.raw");
+    fs::rename(&image, image.with_extension("old")).unwrap();
+    File::create_new(&image).unwrap().set_len(size).unwrap();
+    let mut byte = [0];
+    volume.read(0, &mut byte).unwrap();
+    assert_eq!(byte, [0x54]);
+    assert_error(volume.write(0, &[0xff]), ErrorKind::PermissionDenied);
+}
+
+#[test]
 fn opening_rejects_replaced_lengths_and_symlinked_bundle_members() {
     let (scratch, directory) = ScratchDirectory::create();
     let (_source, source) = ScratchFile::create(512);
@@ -173,29 +199,4 @@ fn opening_rejects_replaced_lengths_and_symlinked_bundle_members() {
         open_attachment(&directory, spec.id, 512),
         ErrorKind::PermissionDenied,
     );
-}
-#[test]
-fn cli_imports_a_read_only_bundle_and_the_open_volume_pins_the_image() {
-    let size = 1024 * 1024;
-    let (scratch, directory) = ScratchDirectory::create();
-    let (source, file) = ScratchFile::create(size);
-    file.write_all_at(&[0x54], 0).unwrap();
-    let result = Command::new(env!("CARGO_BIN_EXE_sill-storage"))
-        .args(["--import-attachment", "1"])
-        .arg(&source.0)
-        .arg(&scratch.0)
-        .args(["disk.raw", "--read-only"])
-        .output()
-        .unwrap();
-    assert!(result.status.success(), "{:?}", result.stderr);
-    let id = NonZeroU64::new(1).unwrap();
-    let mut volume = open_attachment(&directory, id, size).unwrap();
-
-    let image = scratch.0.join("attachment-1/disk.raw");
-    fs::rename(&image, image.with_extension("old")).unwrap();
-    File::create_new(&image).unwrap().set_len(size).unwrap();
-    let mut byte = [0];
-    volume.read(0, &mut byte).unwrap();
-    assert_eq!(byte, [0x54]);
-    assert_error(volume.write(0, &[0xff]), ErrorKind::PermissionDenied);
 }

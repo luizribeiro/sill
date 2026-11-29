@@ -44,15 +44,9 @@ fn parse_args(
 ) -> io::Result<(OsString, bool, Option<u64>)> {
     let mut first = args.next();
     let attachment = if first.as_deref().is_some_and(|arg| arg == "--attachment-id") {
-        let id = args
-            .next()
-            .and_then(|arg| arg.to_str()?.parse::<u64>().ok())
-            .filter(|id| *id != 0)
-            .ok_or_else(|| {
-                io::Error::new(ErrorKind::InvalidInput, "invalid attachment image ID")
-            })?;
+        let id = manifest_command::attachment_id(args.next())?;
         first = args.next();
-        Some(id)
+        Some(id.get())
     } else {
         None
     };
@@ -75,8 +69,12 @@ fn main() -> io::Result<()> {
     if args.next_if(|arg| arg == "--import-attachment").is_some() {
         return manifest_command::import(args);
     }
-    let (image, read_only, attachment) = parse_args(args)?;
-    let volume = image::open_volume(&image, read_only)?;
+    let (volume, attachment) = if args.next_if(|arg| arg == "--attach-manifest").is_some() {
+        manifest_command::open(args)?
+    } else {
+        let (image, read_only, attachment) = parse_args(args)?;
+        (image::open_volume(&image, read_only)?, attachment)
+    };
 
     let device = File::options()
         .read(true)

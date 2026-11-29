@@ -5,7 +5,7 @@ use std::{
 };
 
 use sill_storage::{
-    AttachmentManifest, AttachmentPublication, image, import_attachment,
+    AttachmentManifest, AttachmentPublication, Volume, image, import_attachment, open_attachment,
 };
 
 use super::import_command::IMAGE_SIZE;
@@ -43,6 +43,18 @@ pub(super) fn import(mut args: impl Iterator<Item = OsString>) -> io::Result<()>
             format!("attachment {id} is visible but parent directory sync failed: {error}"),
         )),
     }
+}
+
+pub(super) fn open(mut args: impl Iterator<Item = OsString>) -> io::Result<(Volume, Option<u64>)> {
+    let (id, Some(directory), None) = (args.next(), args.next(), args.next()) else {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "usage: sill-storage --attach-manifest ID DIRECTORY",
+        ));
+    };
+    let id = attachment_id(id)?;
+    let directory = image::pin(&directory)?;
+    Ok((open_attachment(&directory, id, IMAGE_SIZE)?, Some(id.get())))
 }
 
 fn import_usage() -> io::Error {
