@@ -4,7 +4,7 @@ use std::{
     num::NonZeroU64,
     os::unix::{
         ffi::OsStringExt,
-        fs::FileExt,
+        fs::{FileExt, symlink},
     },
     sync::Barrier,
 };
@@ -121,13 +121,55 @@ fn rejects_corrupt_or_mismatched_manifest_records() {
 }
 
 #[test]
-fn opening_checks_the_id_and_configured_capacity() {
-    let (_scratch, directory) = ScratchDirectory::create();
-    let (_source, file) = ScratchFile::create(512);
+fn opening_rejects_replaced_lengths_and_symlinked_bundle_members() {
+    let (scratch, directory) = ScratchDirectory::create();
+    let (_source, source) = ScratchFile::create(512);
     let spec = manifest("disk.raw".into(), false);
-    assert!(import_attachment(&directory, &file, &spec, 512).is_ok());
-    let wrong_id = NonZeroU64::new(2).unwrap();
-    assert_error(open_attachment(&directory, wrong_id, 512), ErrorKind::NotFound);
-    assert_error(open_attachment(&directory, spec.id, 1024), ErrorKind::InvalidData);
-    assert!(open_attachment(&directory, spec.id, 512).is_ok());
+    assert!(matches!(
+        import_attachment(&directory, &source, &spec, 512).unwrap(),
+        AttachmentPublication::Synced
+    ));
+    assert_error(
+        open_attachment(&directory, spec.id, 1024),
+        ErrorKind::InvalidData,
+    );
+
+    let bundle = scratch.0.join("attachment-1");
+    let raw = bundle.join("disk.raw");
+    let enlarged = File::options().write(true).open(&raw).unwrap();
+    enlarged.set_len(513).unwrap();
+    assert_error(
+        open_attachment(&directory, spec.id, 512),
+        ErrorKind::InvalidData,
+    );
+    enlarged.set_len(512).unwrap();
+
+    let target = bundle.join("disk-other.raw");
+    fs::rename(&raw, &target).unwrap();
+    symlink(&target, &raw).unwrap();
+    assert_error(
+        open_attachment(&directory, spec.id, 512),
+        ErrorKind::InvalidInput,
+    );
+    fs::remove_file(&raw).unwrap();
+    fs::rename(&target, &raw).unwrap();
+
+    let record = bundle.join(MANIFEST_NAME);
+    let target = bundle.join("other.meta");
+    fs::rename(&record, &target).unwrap();
+    symlink(&target, &record).unwrap();
+    assert_error(
+        open_attachment(&directory, spec.id, 512),
+        ErrorKind::InvalidInput,
+    );
+    fs::remove_file(&record).unwrap();
+    fs::rename(&target, &record).unwrap();
+
+    let target = scratch.0.join("other-bundle");
+    fs::rename(&bundle, &target).unwrap();
+    symlink(&target, &bundle).unwrap();
+    assert_error(
+        open_attachment(&directory, spec.id, 512),
+        ErrorKind::PermissionDenied,
+    );
 }
