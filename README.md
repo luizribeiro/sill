@@ -19,6 +19,15 @@ On an AMD Linux host with KVM access and nested SVM enabled, add `--kvm` to run 
 
 Append `--timings` to report the intervals from QEMU launch to monitor readiness, guest start, and Linux userspace. Compare measurements taken with the same accelerator, CPU profile, and host load.
 
+To verify the opt-in AMD KVM timer for the trusted eager CPU-only Driver and Application pair, use the same AMD Linux host with KVM access.
+
+```sh
+nix build .#kvm-preemption-image
+nix develop --command python3 tests/qemu-preemption-smoke.py result/sill-monitor.bin qemu-system-x86_64 --kvm
+```
+
+The runner uses QEMU's PC machine with one outer vCPU and the in-kernel IRQ chip. The active profile is `sill.dual sill.preempt sill.preempt.kvm`. The check verifies peer progress after a timer preempts a spinning guest and verifies the cooperative starvation control.
+
 ## Try two Linux guests
 
 ```sh
