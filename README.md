@@ -58,7 +58,18 @@ To run two Application VMs at once, keep the same console launcher and give QEMU
 
 The `application` and `peer` sockets each lead to an independent `application#` shell. Both Applications start at boot with their own RAM. This trusted QEMU profile provides CPU and serial access. Run `nix build -L .#checks.x86_64-linux.concurrent-apps` to verify that one Application can crash while the Driver and the other Application keep responding.
 
+Add `sill.net` and the following QEMU options to give each Application a virtio-net device. The Driver proxies port `8080` to the first Application and `8082` to the peer.
+
+```sh
+  -netdev 'user,id=uplink,restrict=on,hostfwd=tcp:127.0.0.1:8080-10.0.2.15:8080,hostfwd=tcp:127.0.0.1:8082-10.0.2.15:8082' \
+  -device 'ne2k_pci,netdev=uplink,addr=0x05' \
+```
+
+Run `nix build -L .#checks.x86_64-linux.concurrent-apps-network` to verify distinct HTTP responses over the two loopback ports and a successful peer response after the first Application panics.
+
 To start the two Applications on demand, run `nix build .#managed-image` and add `sill.manage` to the three-console launch command. In the Driver shell, run `sillctl create 1` or `sillctl create 2`. ID 1 uses the `application` socket and ID 2 uses `peer`. Check each with `sillctl status ID`, and stop it with `sillctl stop ID`. Each slot stays reserved after stop. Run `nix build -L .#checks.x86_64-linux.concurrent-managed` to verify the two-slot lifecycle in QEMU.
+
+Keep the network options when launching the managed image to enable HTTP after each Create. Run `nix build -L .#checks.x86_64-linux.concurrent-managed-network` to check that the remaining Application still serves after an operator stops its peer.
 
 ## Start and stop the Application VM
 
