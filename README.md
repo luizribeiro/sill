@@ -87,6 +87,8 @@ The opt-in `sill.block.ready` profile holds the Application until the Driver cla
 
 The Driver can also import a local raw image with `sill-storage --import SOURCE DIRECTORY BASENAME`. The current block profile accepts an exact 1 MiB file that stays unchanged during import. The destination directory must be owned by the Driver user with group and other writes disabled. Import publishes the complete file atomically and preserves existing destination entries.
 
+Use `sill-storage --import-attachment 1 SOURCE DIRECTORY disk.raw` to publish an image and its attachment metadata together. Add `--read-only` to create a read-only attachment. Start the Driver service with `sill-storage --attach-manifest 1 DIRECTORY`. The `sill.block.ready` profile offers attachment ID `1`, and the Driver checks its size and access mode against that offer before serving requests. Import syncs the image and metadata before publication, then syncs the destination directory.
+
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. Run the emulated IDE persistence profile separately because it needs the outer PIC.
