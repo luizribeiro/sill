@@ -27,6 +27,54 @@ pub(super) struct Window {
 }
 
 impl Window {
+    /// The boot CPU must own the paging tables with NXE and PAT already admitted.
+    pub(super) unsafe fn install(aperture: &Aperture) -> Result<Self, Error> {
+        let entry = aperture.read_only_uc_leaf();
+        // Index 1 lies between the identity map at 0 and the APIC tree at 3.
+        let top = unsafe { addr_of_mut!(boot_pdpt).cast::<u64>().add(1) };
+        // SAFETY: The single boot CPU owns the aligned probe table storage.
+        let (directory, leaf) = unsafe {
+            (
+                addr_of_mut!(DIRECTORY_TABLE.0).cast::<u64>(),
+                addr_of_mut!(PAGE_TABLE.0).cast::<u64>(),
+            )
+        };
+        // SAFETY: These aligned bootstrap pages are initialized and CPU-owned.
+        if unsafe {
+            [
+                read_volatile(top),
+                read_volatile(directory),
+                read_volatile(leaf),
+            ]
+        } != [0; 3]
+        {
+            return Err(Error::Mapping);
+        }
+        let cr0 = read_cr0();
+        unsafe { write_cr0(cr0 | WRITE_PROTECT) };
+        if read_cr0() & WRITE_PROTECT == 0 {
+            unsafe { write_cr0(cr0) };
+            return Err(Error::Mapping);
+        }
+        let window = Self {
+            top,
+            directory,
+            leaf,
+            cr0,
+        };
+        // SAFETY: Checked empty slots install exactly one supervisor-only page.
+        unsafe {
+            write_volatile(leaf, entry);
+            write_volatile(directory, leaf as u64 | DIRECTORY);
+            write_volatile(top, directory as u64 | DIRECTORY);
+            invalidate();
+        }
+        if window.leaf() != entry {
+            return Err(Error::Mapping);
+        }
+        Ok(window)
+    }
+
     pub(super) fn leaf(&self) -> u64 {
         // SAFETY: The scoped mapping pins this aligned paging entry.
         unsafe { read_volatile(self.leaf) }
@@ -35,6 +83,20 @@ impl Window {
     pub(super) unsafe fn read(&self, offset: u64) -> u64 {
         // SAFETY: The aperture contract bounds each aligned eight-byte read to this UC page.
         unsafe { read_volatile((ALIAS + offset) as *const u64) }
+    }
+
+    pub(super) fn finish(self) -> Result<(), Error> {
+        let entries = [self.top, self.directory, self.leaf];
+        let cr0 = self.cr0;
+        drop(self);
+        // SAFETY: The cleared entries remain pinned in the monitor's boot tables.
+        let cleared = entries
+            .into_iter()
+            .all(|entry| unsafe { read_volatile(entry) } == 0);
+        if !cleared || read_cr0() != cr0 {
+            return Err(Error::Mapping);
+        }
+        Ok(())
     }
 }
 
