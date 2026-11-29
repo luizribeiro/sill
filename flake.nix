@@ -324,6 +324,12 @@
       );
 
       checks.${system} = {
+        appliance-selector =
+          pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              PYTHONPATH=${./nix}:${./tests} python3 ${./tests}/appliance-selector-test.py
+              touch "$out"
+            '';
         boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
