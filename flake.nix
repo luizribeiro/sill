@@ -307,15 +307,23 @@
         {
           rom,
           vars ? null,
+          driverStorage ? false,
         }:
+        let
+          linuxGuest = if driverStorage then operatorStorageGuest else guest;
+        in
         bootImage.override {
-          cargoFeatures = [ "firmware-image" ] ++ pkgs.lib.optional (vars != null) "firmware-vars";
-          guestPaths =
-            guestPaths
-            // {
-              SILL_GUEST_FIRMWARE = rom;
-            }
-            // pkgs.lib.optionalAttrs (vars != null) { SILL_GUEST_FIRMWARE_VARS = vars; };
+          cargoFeatures = [
+            "firmware-image"
+          ]
+          ++ pkgs.lib.optional (vars != null) "firmware-vars"
+          ++ pkgs.lib.optional driverStorage "firmware-disk";
+          guestPaths = {
+            SILL_GUEST_KERNEL = "${linuxGuest}/bzImage";
+            SILL_GUEST_INITRD = "${linuxGuest}/initramfs.cpio.gz";
+            SILL_GUEST_FIRMWARE = rom;
+          }
+          // pkgs.lib.optionalAttrs (vars != null) { SILL_GUEST_FIRMWARE_VARS = vars; };
         };
       firmwareResetImage =
         alias:
@@ -371,6 +379,11 @@
       edk2Image = firmwareImage {
         rom = "${edk2Firmware}/code.fd";
         vars = "${edk2Firmware}/vars.fd";
+      };
+      edk2DiskImage = firmwareImage {
+        rom = "${edk2Firmware}/code.fd";
+        vars = "${edk2Firmware}/vars.fd";
+        driverStorage = true;
       };
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
@@ -545,6 +558,7 @@
     {
       packages.${system} = {
         firmware-image = edk2Image;
+        firmware-disk-image = edk2DiskImage;
         appliance-bundle = appliance;
         appliance-storage-bundle = storageAppliance;
         appliance-paired-storage-bundle = pairedStorageAppliance;
