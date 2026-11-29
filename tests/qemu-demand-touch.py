@@ -1,20 +1,30 @@
+import re
 import subprocess
 import sys
 import time
 
 from qemu_common import qemu_command, serial_lines, stop
-from sparse_boot import COUNTS, SAMPLE
+from sparse_boot import APP_CAPACITY, COUNTS, SAMPLE
 
 
 DONE = b"SILL_DEMAND_TOUCH_DONE"
 TOUCHES = 8
+BACKING = re.compile(rb"SILL_DEMAND_GUEST_BACKING driver=(\d+) application=(\d+) total=(\d+)")
 
 
 def verify_touch(lines):
     initial = None
     faults = 0
     completed = 0
+    pending_backing = None
     for line in lines:
+        if pending_backing is not None:
+            match = BACKING.fullmatch(line)
+            expected = (APP_CAPACITY, pending_backing, APP_CAPACITY + pending_backing)
+            if match is None or tuple(map(int, match.groups())) != expected:
+                raise RuntimeError(f"Expected guest backing {expected}, observed {line!r}")
+            pending_backing = None
+            continue
         if line == b"SILL_DEMAND_TOUCH_DATA_ERROR":
             raise RuntimeError("Demand capsule observed incorrect page contents")
         if line.startswith(SAMPLE):
@@ -28,6 +38,7 @@ def verify_touch(lines):
                 faults = count
             else:
                 raise RuntimeError(f"Unexpected demand count: {line!r}")
+            pending_backing = resident
         if line == DONE:
             completed += 1
             if completed == 2:

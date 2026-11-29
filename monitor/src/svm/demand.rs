@@ -9,7 +9,10 @@ use core::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
-use crate::{memory::GuestRole, serial::Serial};
+use crate::{
+    memory::{GUEST_SIZE, GuestRole},
+    serial::Serial,
+};
 
 use super::{PAGE_SIZE, Vmcb};
 
@@ -71,6 +74,12 @@ pub(super) fn report() {
     let _ = writeln!(
         Serial,
         "\nSILL_DEMAND_APPLICATION_PAGES resident={resident} faults={faults}"
+    );
+    let driver = GUEST_SIZE / PAGE_SIZE;
+    let total = driver + resident;
+    let _ = writeln!(
+        Serial,
+        "SILL_DEMAND_GUEST_BACKING driver={driver} application={resident} total={total}"
     );
 }
 
