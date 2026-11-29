@@ -1,5 +1,7 @@
 mod rtc;
 
+use core::num::NonZeroU64;
+
 use crate::serial::{ConsolePort, Serial};
 
 use super::{
@@ -36,8 +38,8 @@ impl Legacy {
         }
     }
 
-    pub(super) fn describe_firmware_ram(&mut self, bytes: usize) {
-        self.rtc = rtc::Rtc::firmware(bytes as u64);
+    pub(super) fn configure_firmware_rtc(&mut self, bytes: usize, rate: NonZeroU64) {
+        self.rtc = rtc::Rtc::firmware(bytes as u64, rate, timestamp());
     }
 
     pub fn attach_console(&mut self, port: ConsolePort) {

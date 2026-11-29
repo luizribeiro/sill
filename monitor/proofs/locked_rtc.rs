@@ -35,7 +35,7 @@ fn each_guest_owns_an_inert_rtc_index() {
 #[kani::proof]
 fn firmware_high_memory_registers_preserve_the_guest_extent() {
     let bytes = u64::from(kani::any::<u32>());
-    let mut firmware = Rtc::firmware(bytes);
+    let mut firmware = Rtc::firmware(bytes, core::num::NonZeroU64::MIN, 0);
     let mut peer = Rtc::unavailable();
     let read = |rtc: &mut Rtc, index: u8| {
         assert!(rtc.write(0x70, index | 0x80, || 0));

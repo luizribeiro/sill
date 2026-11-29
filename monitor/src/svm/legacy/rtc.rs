@@ -1,6 +1,7 @@
+use core::num::NonZeroU64;
+
 #[path = "rtc/calendar.rs"]
 mod calendar;
-
 #[path = "rtc/clock.rs"]
 mod clock;
 
@@ -11,43 +12,59 @@ const MIB: u64 = 1 << 20;
 
 pub(super) struct Rtc {
     index: u8,
-    firmware_ram: Option<u64>,
+    firmware: Option<FirmwareRtc>,
+}
+
+struct FirmwareRtc {
+    ram_bytes: u64,
+    clock: clock::Clock,
 }
 
 impl Rtc {
     pub(super) const fn unavailable() -> Self {
         Self {
             index: 0,
-            firmware_ram: None,
+            firmware: None,
         }
     }
 
-    pub(super) const fn firmware(ram_bytes: u64) -> Self {
+    pub(super) fn firmware(ram_bytes: u64, rate: NonZeroU64, now: u64) -> Self {
         Self {
             index: 0,
-            firmware_ram: Some(ram_bytes),
+            firmware: Some(FirmwareRtc {
+                ram_bytes,
+                clock: clock::Clock::new(rate, now),
+            }),
         }
     }
 
-    pub(super) fn read(&self, port: u16, _now: impl FnOnce() -> u64) -> Option<u8> {
+    pub(super) fn read(&self, port: u16, now: impl FnOnce() -> u64) -> Option<u8> {
         match port {
             INDEX => Some(self.index),
-            // Status A reports no update in progress. Status D reports invalid time.
-            DATA => Some(match self.index & 0x7f {
-                0x0a..=0x0d => 0,
-                index => self
-                    .firmware_ram
-                    .and_then(|bytes| memory_byte(bytes, index))
-                    .unwrap_or(u8::MAX),
-            }),
+            DATA => {
+                let index = self.index & 0x7f;
+                Some(match &self.firmware {
+                    Some(firmware) => firmware
+                        .clock
+                        .read(index, now())
+                        .or_else(|| memory_byte(firmware.ram_bytes, index))
+                        .unwrap_or(0xff),
+                    None if matches!(index, 0x0a..=0x0d) => 0,
+                    None => 0xff,
+                })
+            }
             _ => None,
         }
     }
 
-    pub(super) fn write(&mut self, port: u16, value: u8, _now: impl FnOnce() -> u64) -> bool {
+    pub(super) fn write(&mut self, port: u16, value: u8, now: impl FnOnce() -> u64) -> bool {
         match port {
             INDEX => self.index = value,
-            DATA => {}
+            DATA => {
+                if let Some(firmware) = &mut self.firmware {
+                    firmware.clock.write(self.index & 0x7f, value, now());
+                }
+            }
             _ => return false,
         }
         true
@@ -94,7 +111,7 @@ fn firmware_memory_fields_are_read_only_and_match_the_guest_extent() {
         (20 * MIB, 640, 19 * 1024, 64),
         (256 * MIB, 640, u16::MAX, 0x0f00),
     ] {
-        let mut rtc = Rtc::firmware(bytes);
+        let mut rtc = Rtc::firmware(bytes, NonZeroU64::MIN, 0);
         for (index, expected) in [
             (0x15, base),
             (0x17, extended),

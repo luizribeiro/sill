@@ -154,11 +154,13 @@ pub fn run(
         GuestBoot::Firmware(rom) => Some(firmware_fwcfg_io::FirmwareConfig::new(*rom)),
         GuestBoot::Linux(_) => None,
     };
-    let mut firmware_pci = matches!(boot, GuestBoot::Firmware(_)).then(|| {
-        let rate = tsc_khz
+    let firmware_rate = matches!(boot, GuestBoot::Firmware(_)).then(|| {
+        tsc_khz
             .and_then(|khz| khz.checked_mul(1000))
             .and_then(NonZeroU64::new)
-            .expect("firmware PM timer requires a calibrated TSC");
+            .expect("firmware requires a calibrated TSC")
+    });
+    let mut firmware_pci = firmware_rate.map(|rate| {
         (
             firmware_pci::PciConfig::default(),
             firmware_pm_timer::Timer::new(clock::timestamp(), rate),
@@ -208,7 +210,10 @@ pub fn run(
             GuestBoot::Linux(entries) => entries[index],
             GuestBoot::Firmware(rom) => {
                 assert_eq!(roles, &[GuestRole::Single]);
-                legacy[role.slot()].describe_firmware_ram(crate::memory::GUEST_SIZE);
+                legacy[role.slot()].configure_firmware_rtc(
+                    crate::memory::GUEST_SIZE,
+                    firmware_rate.expect("firmware requires a calibrated TSC"),
+                );
                 let tables = tables::initialize_firmware(*rom);
                 #[cfg(feature = "firmware-vars")]
                 if let Some(flash) = &firmware_flash {
