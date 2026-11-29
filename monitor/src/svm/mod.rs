@@ -351,6 +351,7 @@ pub fn run(
     let schedule = turns::schedule(roles, reserve_driver);
     loop {
         for &role in schedule {
+            let firmware_target = boot.firmware.filter(|(owner, _)| owner.owns(role));
             // A Driver can claim an attachment before the operator creates its guest.
             if role.is_application() {
                 let peer = role == GuestRole::ApplicationPeer;
@@ -455,7 +456,9 @@ pub fn run(
                     {
                         role_legacy.pic.raise(pata::DRIVER_IRQ);
                     }
-                    if let Some(apic) = &mut firmware_apic {
+                    if firmware_target.is_some()
+                        && let Some(apic) = &mut firmware_apic
+                    {
                         apic.poll(vmcb);
                     }
                     role_legacy.poll(vmcb);
@@ -554,7 +557,7 @@ pub fn run(
             }
             if direct_ram
                 && !second_app
-                && boot.firmware.is_none()
+                && firmware_target.is_none()
                 && amd_chipset::handle(vmcb, role_regs, || {
                     // SAFETY: Guest physical addresses index this stopped guest's private eager RAM.
                     unsafe { guest_ram(role, storage_mailbox) }
@@ -565,47 +568,50 @@ pub fn run(
             if network
                 .as_mut()
                 .is_some_and(|network| network.handle(role, vmcb, role_regs))
-                || storage
+                || (firmware_target.is_none()
+                    && storage
+                        .as_mut()
+                        .is_some_and(|storage| storage::handle(storage, role, vmcb, role_regs)))
+            {
+                continue;
+            }
+            let firmware_result = if let Some((owner, rom)) = firmware_target {
+                if let Some((pci, timer)) = &mut firmware_pci
+                    && vmcb.exit_code() == 0x7b
+                    && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
+                    && let Some(value) = pci
+                        .access(io.port, io.width, (!io.input).then(|| vmcb.rax() as u32))
+                        .or_else(|| {
+                            (io.input && io.width == 4 && pci.pm_timer_port() == Some(io.port))
+                                .then(|| timer.read(clock::timestamp()))
+                        })
+                {
+                    vmcb.finish_io(io, value);
+                    continue;
+                }
+                #[cfg(feature = "firmware-vars")]
+                if let Some(flash) = &mut firmware_flash
+                    && flash.handle(vmcb, role_regs).is_some()
+                {
+                    continue;
+                }
+                if firmware_tpm::handle(vmcb, role_regs, owner, rom) {
+                    continue;
+                }
+                let configuration = firmware_cfg
                     .as_mut()
-                    .is_some_and(|storage| storage::handle(storage, role, vmcb, role_regs))
-            {
-                continue;
-            }
-            if let Some((pci, timer)) = &mut firmware_pci
-                && vmcb.exit_code() == 0x7b
-                && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
-                && let Some(value) = pci
-                    .access(io.port, io.width, (!io.input).then(|| vmcb.rax() as u32))
-                    .or_else(|| {
-                        (io.input && io.width == 4 && pci.pm_timer_port() == Some(io.port))
-                            .then(|| timer.read(clock::timestamp()))
-                    })
-            {
-                vmcb.finish_io(io, value);
-                continue;
-            }
-            #[cfg(feature = "firmware-vars")]
-            if let Some(flash) = &mut firmware_flash
-                && flash.handle(vmcb, role_regs).is_some()
-            {
-                continue;
-            }
-            if let Some((owner, rom)) = boot.firmware
-                && firmware_tpm::handle(vmcb, role_regs, owner, rom)
-            {
-                continue;
-            }
-            let configuration = firmware_cfg
-                .as_mut()
-                .map_or(Ok(false), |cfg| cfg.handle(vmcb, role_regs));
-            if matches!(configuration, Ok(true)) {
-                continue;
-            }
-            let firmware_result = configuration.and_then(|_| {
-                firmware_apic
-                    .as_mut()
-                    .map_or(Ok(false), |apic| apic.handle(vmcb, role_regs))
-            });
+                    .map_or(Ok(false), |cfg| cfg.handle(vmcb, role_regs));
+                if matches!(configuration, Ok(true)) {
+                    continue;
+                }
+                configuration.and_then(|_| {
+                    firmware_apic
+                        .as_mut()
+                        .map_or(Ok(false), |apic| apic.handle(vmcb, role_regs))
+                })
+            } else {
+                Ok(false)
+            };
             if matches!(firmware_result, Ok(true)) {
                 continue;
             }
