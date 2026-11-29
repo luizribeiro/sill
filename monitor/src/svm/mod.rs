@@ -164,7 +164,7 @@ pub fn run(
     });
     let mut firmware_pci = firmware_rate.map(|rate| {
         (
-            firmware_pci::PciConfig::default(),
+            firmware_pci::PciConfig::new(guest_serial),
             firmware_pm_timer::Timer::new(clock::timestamp(), rate),
         )
     });
@@ -197,7 +197,9 @@ pub fn run(
     }
     let mut legacy =
         core::array::from_fn::<_, MAX_GUESTS, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
-    if guest_serial {
+    if guest_serial && matches!(boot, GuestBoot::Firmware(_)) {
+        legacy[GuestRole::Single.slot()].attach_console(ConsolePort::FIRMWARE);
+    } else if guest_serial {
         legacy[GuestRole::Driver.slot()].attach_console(ConsolePort::DRIVER);
         legacy[GuestRole::Application.slot()].attach_console(ConsolePort::APPLICATION);
         if concurrent_applications {

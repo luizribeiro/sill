@@ -275,13 +275,14 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     let custom_geometry = block_geometry(arguments, storage_ready && guest_serial, storage_pair);
     assert!(
         !guest_serial
+            || firmware.is_some()
             || (preemption
                 && !demand
                 && (!storage_mailbox
                     || storage_select
                     || storage_pair
                     || custom_geometry.is_some())),
-        "sill.serial requires preemptive eager guests with a supported storage profile"
+        "sill.serial requires a firmware guest or preemptive eager guests with a supported storage profile"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     let watchdog_ib700 = boot_options::watchdog_ib700(
@@ -295,6 +296,10 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
             && !managed,
     );
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
+    assert!(
+        !managed || firmware.is_none(),
+        "sill.manage requires sill.dual"
+    );
     assert!(
         !managed || !storage_select,
         "sill.manage and sill.block.select use separate Application startup gates"

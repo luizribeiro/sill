@@ -28,6 +28,7 @@ pub(crate) struct ConsolePort(u16);
 
 impl ConsolePort {
     pub(crate) const DRIVER: Self = Self(COM2);
+    pub(crate) const FIRMWARE: Self = Self(COM2);
     pub(crate) const APPLICATION: Self = Self(COM3);
     // The mutually exclusive reuse and concurrent profiles share the fourth UART.
     pub(crate) const REPLACEMENT: Self = Self(COM4);
