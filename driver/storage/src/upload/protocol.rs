@@ -40,6 +40,14 @@ pub(super) fn header(input: &mut impl Read, token: &[u8; TOKEN_SIZE]) -> Result<
     }
 }
 
+pub(super) fn end(input: &mut impl Read) -> Result<(), Status> {
+    match input.read_exact(&mut [0]) {
+        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(()),
+        Ok(()) => Err(Status::Invalid),
+        Err(error) => Err(input_error(error)),
+    }
+}
+
 pub(super) fn input_error(error: io::Error) -> Status {
     match error.kind() {
         io::ErrorKind::UnexpectedEof | io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => {

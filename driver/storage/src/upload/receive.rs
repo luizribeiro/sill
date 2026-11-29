@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use super::protocol::{Status, input_error};
+use super::protocol::{Status, end, input_error};
 use crate::IMAGE_SIZE;
 
 const MFD_CLOEXEC: c_uint = 1;
@@ -46,9 +46,6 @@ pub(super) fn image(input: &mut impl Read) -> Result<File, Status> {
             .map_err(|_| Status::Unavailable)?;
         remaining -= bytes;
     }
-    match input.read_exact(&mut [0]) {
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(file),
-        Ok(()) => Err(Status::Invalid),
-        Err(error) => Err(input_error(error)),
-    }
+    end(input)?;
+    Ok(file)
 }
