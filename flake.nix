@@ -648,6 +648,12 @@
               python3 ${./tests}/qemu-independent-disks.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --network --managed
               touch "$out"
             '';
+        independent-disk-capacities =
+          pkgs.runCommand "sill-independent-disk-capacities" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-independent-disks.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --managed --vary-capacity
+              touch "$out"
+            '';
         concurrent-managed = pkgs.runCommand "sill-manage2" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-concurrent-managed.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
