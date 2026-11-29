@@ -1,4 +1,6 @@
 mod chain;
+#[cfg(kani)]
+mod layout_proofs;
 #[cfg(test)]
 mod tests;
 
