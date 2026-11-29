@@ -24,13 +24,14 @@ static FAULTS: AtomicUsize = AtomicUsize::new(0);
 /// # Safety
 /// The admitted Application window and leaf tables must be exclusive to this
 /// profile on the monitor's single CPU, with the vCPU stopped for every update.
-pub(crate) unsafe fn prepare() {
+pub(crate) unsafe fn prepare(limit: usize) {
     assert!(super::platform::is_qemu_tcg());
-    frames::prepare();
+    frames::prepare(limit);
     let layout = APP.boot_ram_layout(false);
     // Linux reads the legacy firmware area even though E820 reserves it.
     for page in layout.low.end / PAGE_SIZE..layout.high.start / PAGE_SIZE {
-        assert!(frames::map(page, frames::FIRMWARE).is_some());
+        frames::map(page, frames::FIRMWARE)
+            .expect("Application backing limit cannot hold firmware probe pages");
     }
 }
 
@@ -44,7 +45,10 @@ pub(crate) fn write(gpa: usize, data: &[u8]) -> Result<(), &'static str> {
     let mut data = data;
     for chunk in chunks {
         let (frame, _) =
-            frames::map(chunk.page_index, frames::RAM).ok_or("invalid Application RAM leaf")?;
+            frames::map(chunk.page_index, frames::RAM).map_err(|error| match error {
+                frames::MapError::Invalid => "invalid Application RAM leaf",
+                frames::MapError::Limit => "Application backing limit cannot hold Linux boot data",
+            })?;
         let (piece, rest) = data.split_at(chunk.len);
         // SAFETY: The admitted frame is uniquely owned and the chunk fits within its page.
         unsafe { copy_nonoverlapping(piece.as_ptr(), frame.add(chunk.page_offset), piece.len()) };
@@ -59,7 +63,7 @@ pub(super) fn handle(role: GuestRole, vmcb: &Vmcb) -> bool {
     else {
         return false;
     };
-    if !frames::map(fault.page_index, frames::RAM).is_some_and(|(_, newly_mapped)| newly_mapped) {
+    if !frames::map(fault.page_index, frames::RAM).is_ok_and(|(_, newly_mapped)| newly_mapped) {
         return false;
     }
     let faults = FAULTS.fetch_add(1, Ordering::Relaxed) + 1;

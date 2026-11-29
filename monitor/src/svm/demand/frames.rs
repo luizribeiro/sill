@@ -7,17 +7,17 @@ use core::{
 
 use super::super::{Aligned, PAGE_SIZE};
 use super::revocation::Revocation;
-pub(super) use pool::{FIRMWARE, RAM};
+pub(super) use pool::{FIRMWARE, MapError, RAM};
 use pool::{PAGE_COUNT, Pool};
 
 static mut LEAVES: Aligned<[u64; PAGE_COUNT]> = Aligned([0; PAGE_COUNT]);
 static mut POOL: Pool = Pool::new();
 static PREPARED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn prepare() {
+pub(super) fn prepare(limit: usize) {
     assert!(!PREPARED.swap(true, Ordering::Relaxed));
     // SAFETY: Only the monitor's boot path initializes the pool.
-    unsafe { (*addr_of_mut!(POOL)).set_limit(PAGE_COUNT) };
+    unsafe { (*addr_of_mut!(POOL)).set_limit(limit) };
 }
 
 pub(super) fn leaf_tables() -> usize {
@@ -44,23 +44,21 @@ pub(super) fn scrub(revocation: &Revocation) -> Option<usize> {
     }
 }
 
-pub(super) fn map(index: usize, flags: u64) -> Option<(*mut u8, bool)> {
+pub(super) fn map(index: usize, flags: u64) -> Result<(*mut u8, bool), MapError> {
     assert!(PREPARED.load(Ordering::Relaxed));
     if index >= PAGE_COUNT {
-        return None;
+        return Err(MapError::Invalid);
     }
     // SAFETY: Only this CPU accesses the pool, and the vCPU is stopped.
     unsafe {
         let entry = addr_of_mut!(LEAVES.0).cast::<u64>().add(index);
-        let mapping = (*addr_of_mut!(POOL))
-            .map(read_volatile(entry), flags)
-            .ok()?;
+        let mapping = (*addr_of_mut!(POOL)).map(read_volatile(entry), flags)?;
         let frame = mapping.frame as *mut u8;
         if mapping.newly_mapped {
             write_bytes(frame, 0, PAGE_SIZE);
             compiler_fence(Ordering::Release);
             write_volatile(entry, mapping.entry);
         }
-        Some((frame, mapping.newly_mapped))
+        Ok((frame, mapping.newly_mapped))
     }
 }

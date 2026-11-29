@@ -31,6 +31,7 @@ struct BootProfile<'a> {
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
     demand: bool,
+    max_app_pages: usize,
     storage_ready: bool,
     smp: bool,
     linux_smp: bool,
@@ -49,7 +50,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     let tsc_khz = (profile.roles.len() > 1).then(svm::clock::calibrate_tsc_khz);
     if profile.demand {
         // SAFETY: Boot selection verified the exclusive App window before any guest runs.
-        unsafe { svm::demand::prepare() };
+        unsafe { svm::demand::prepare(profile.max_app_pages) };
     }
     let mut entries = [0; 2];
     for (&role, entry) in profile.roles.iter().zip(&mut entries) {
@@ -161,6 +162,11 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         roles.len() == 2,
         networking || storage_mailbox,
     );
+    let max_app_pages = boot_options::demand_budget::app_backing_limit(
+        arguments,
+        demand,
+        memory::GUEST_SIZE / svm::PAGE_SIZE,
+    );
     let storage_ready = boot_options::block_ready(
         arguments,
         storage_mailbox && disk_smoke.is_none() && preemption,
@@ -220,6 +226,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         disk_smoke,
         preemption,
         demand,
+        max_app_pages,
         storage_ready,
         smp,
         linux_smp,

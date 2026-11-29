@@ -47,7 +47,7 @@ use xstate::{GuestXstate, XstatePolicy};
 
 global_asm!(include_str!("entry.S"));
 
-const PAGE_SIZE: usize = 4096;
+pub(crate) const PAGE_SIZE: usize = 4096;
 const EFER: u32 = 0xc0000080;
 const VM_HSAVE_PA: u32 = 0xc0010117;
 const SVME: u64 = 1 << 12;

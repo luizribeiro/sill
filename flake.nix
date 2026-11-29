@@ -184,6 +184,11 @@
       };
       demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
       demandRetirementImage = capsuleImage "sill-demand-retirement-capsule" ./tests/demand-retirement.S;
+      demandBudgetSource = pkgs.writeText "sill-demand-budget.S" ''
+        .set SILL_RETIRE_EXHAUST_APP, 1
+        .include "${./tests/demand-retirement.S}"
+      '';
+      demandBudgetImage = capsuleImage "sill-demand-budget-capsule" demandBudgetSource;
       demandPendingSource = pkgs.writeText "sill-demand-pending.S" ''
         .set SILL_RETIRE_NO_DRIVER, 1
         .include "${./tests/demand-retirement.S}"
@@ -585,6 +590,19 @@
           python3 ${./tests}/qemu-demand-touch.py ${demandTouchImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        demand-budget-gate = qemuCheck "sill-demand-budget-gate" "${demandBudgetImage}/sill-monitor.bin" [
+          "--expect"
+          "requested guest backing exceeds the total budget"
+          "--reject"
+          "SILL_MONITOR_READY"
+          "--reject"
+          "SILL_GUEST_START"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.demand sill.demand.app-pages=104 sill.demand.total-pages=65639"
+        ];
         demand-retirement = qemuCheck "sill-demand-retirement" "${demandRetirementImage}/sill-monitor.bin" [
           "--ordered"
           "--expect"
