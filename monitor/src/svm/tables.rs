@@ -13,6 +13,8 @@ mod firmware;
 mod firmware_rom;
 use firmware::FirmwareTables;
 pub(crate) use firmware_rom::FirmwareRom;
+#[cfg(any(test, feature = "firmware-vars"))]
+pub(super) use firmware_rom::VariableWindow;
 
 const DEVICE_PORTS: &[(u16, u16)] = &[
     (0x20, 0x21),
@@ -150,6 +152,13 @@ pub(super) fn initialize_firmware(rom: FirmwareRom) -> TableAddresses {
     let addresses = initialize_tables(tables, role, None);
     firmware.install(tables, GuestRam::for_role(role), rom);
     addresses
+}
+
+#[cfg(feature = "firmware-vars")]
+pub(super) fn set_firmware_variable_pages(window: VariableWindow, visible: bool) {
+    // SAFETY: The sole firmware vCPU is stopped and the scheduler owns these tables.
+    let tables = unsafe { &mut *addr_of_mut!(FIRMWARE_NPT.0) };
+    tables.set_variable_pages(window, visible);
 }
 
 fn initialize_tables(

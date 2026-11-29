@@ -70,3 +70,39 @@ fn installed_pages_protect_both_rom_addresses_without_mapping_gaps() {
         );
     }
 }
+
+#[test]
+fn variable_array_visibility_preserves_code_and_legacy_aliases() {
+    let host = 0x20_0000;
+    let code = FirmwareRom::new(host, (2 << 20) - PAGE_SIZE).unwrap();
+    let var_host = 0x40_0000;
+    let window = code.variable_window(var_host, 2 * PAGE_SIZE).unwrap();
+    assert_eq!(window.guest(), 0xffdf_f000);
+    assert_eq!(window.offset(window.guest() - 1), None);
+    assert_eq!(window.offset(window.guest()), Some(0));
+    assert_eq!(window.offset(window.guest() + window.bytes()), None);
+
+    let mut root = NestedTables::zero();
+    let mut tables = Aligned(FirmwareTables::zero());
+    tables
+        .0
+        .install(&mut root, GuestRam { base: GUEST_BASE }, code);
+    let low = tables.0.low;
+    let high = tables.0.high;
+    let directory = tables.0.high_directory;
+    tables.0.set_variable_pages(window, true);
+    assert_eq!(tables.0.low, low);
+    assert_eq!(tables.0.high[0][..511], high[0][..511]);
+    assert_eq!(tables.0.high[1][1..], high[1][1..]);
+    assert_eq!(tables.0.high[0][511], (1 << 63) | var_host as u64 | 5);
+    assert_eq!(
+        tables.0.high[1][0],
+        (1 << 63) | (var_host + PAGE_SIZE) as u64 | 5
+    );
+    assert_ne!(tables.0.high_directory[510], 0);
+
+    tables.0.set_variable_pages(window, false);
+    assert_eq!(tables.0.low, low);
+    assert_eq!(tables.0.high, high);
+    assert_eq!(tables.0.high_directory, directory);
+}
