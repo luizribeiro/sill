@@ -79,9 +79,7 @@ def exercise(qemu, paths, qmp, deadline):
             port = ports[APPLICATION]
             selector.unregister(port)
             try:
-                flood_reply = send(
-                    APPLICATION, b"469307", prepare=b"yes X | head -c 65536; printf '\\n'; ",
-                )
+                write_console(port, b"yes X | head -c 65536; printf '\\n'\n", deadline)
                 while (remaining := deadline - time.monotonic()) > 0:
                     if select([port], [], [], 0)[0]:
                         queued = port.recv(8192, MSG_PEEK)
@@ -96,7 +94,7 @@ def exercise(qemu, paths, qmp, deadline):
                 wait_for({DRIVER: send(DRIVER, b"316845")})
             finally:
                 selector.register(port, selectors.EVENT_READ, APPLICATION)
-            wait_for({APPLICATION: flood_reply})
+            wait_for({APPLICATION: send(APPLICATION, b"469307")})
             drain_pending(read_console, deadline)
         except (OSError, RuntimeError, ValueError):
             for name, received in output.items():
