@@ -26,8 +26,9 @@ def probe_driver(qemu, bundle, timeout):
         raise BootFailure(str(error)) from error
 
 
-def wait_for_driver(process, selector, driver, release, deadline):
-    output = {name: bytearray() for name in ("driver", "application", "monitor")}
+def wait_for_driver(process, selector, driver, release, deadline, *, output=None):
+    if output is None:
+        output = {name: bytearray() for name in ("driver", "application", "monitor")}
     expected_release = f"SILL_APPLIANCE_RELEASE {release}".encode()
     explicit_failure = f"SILL_APPLIANCE_INIT_FAILED {release}".encode()
     response_start = None
