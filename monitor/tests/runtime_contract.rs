@@ -15,6 +15,8 @@ mod firmware_cpuid;
 mod io;
 #[path = "../src/svm/lifecycle/mod.rs"]
 mod lifecycle;
+#[path = "../src/svm/exits/cpuid.rs"]
+mod linux_cpuid;
 #[path = "../src/svm/locked_iopm.rs"]
 mod locked_iopm;
 #[path = "../src/memory.rs"]
