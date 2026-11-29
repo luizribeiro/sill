@@ -69,6 +69,68 @@ impl Shared {
             _ => Ok(false),
         }
     }
+
+    pub(in crate::svm) fn retire(&mut self, role: GuestRole) {
+        let Some(owner) = Owner::for_role(role) else {
+            return;
+        };
+        tables::detach_guest(role);
+        if let Some(pages) = mapping::retire(owner) {
+            self.retirements[owner.slot()].cpu.detached();
+            let _ = writeln!(Serial, "\nSILL_SHARED_RETIRED {role:?} pages={pages}");
+        }
+    }
+
+    pub(in crate::svm) fn request(&self, role: GuestRole) -> Option<Flush> {
+        let requests = self
+            .retirements
+            .each_ref()
+            .map(|retirement| retirement.cpu.request(role));
+        requests
+            .iter()
+            .any(Option::is_some)
+            .then_some(Flush(requests))
+    }
+
+    pub(in crate::svm) fn observe(&mut self, requests: Flush, exit: u64) {
+        for (owner, request) in Owner::ALL.into_iter().zip(requests.0) {
+            let retirement = &mut self.retirements[owner.slot()];
+            if retirement.cpu.observe(request, exit) {
+                let _ = writeln!(Serial, "\nSILL_SHARED_FLUSH_CONFIRMED {:?}", owner.role());
+            }
+        }
+    }
+
+    pub(in crate::svm) fn scrub(&mut self) {
+        for owner in Owner::ALL {
+            let retirement = &mut self.retirements[owner.slot()];
+            let (released, remaining) = mapping::reclaim(owner, &retirement.cpu);
+            if released == 0 {
+                continue;
+            }
+            retirement.scrubbed += released;
+            if remaining == 0 {
+                let _ = writeln!(
+                    Serial,
+                    "\nSILL_SHARED_SCRUBBED {:?} pages={}",
+                    owner.role(),
+                    retirement.scrubbed,
+                );
+            }
+            break;
+        }
+    }
+
+    pub(in crate::svm) fn report(&self) {
+        let driver = GUEST_SIZE / PAGE_SIZE;
+        let application = mapping::resident(Owner::Application);
+        let peer = mapping::resident(Owner::Peer);
+        let total = driver + application + peer;
+        let _ = writeln!(
+            Serial,
+            "\nSILL_SHARED_BACKING driver={driver} application={application} peer={peer} total={total}",
+        );
+    }
 }
 
 impl Owner {
@@ -77,6 +139,13 @@ impl Owner {
             GuestRole::Application => Some(Self::Application),
             GuestRole::ApplicationPeer => Some(Self::Peer),
             _ => None,
+        }
+    }
+
+    fn role(self) -> GuestRole {
+        match self {
+            Self::Application => GuestRole::Application,
+            Self::Peer => GuestRole::ApplicationPeer,
         }
     }
 }
