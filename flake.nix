@@ -286,6 +286,13 @@
           ./monitor/src/multiboot_mmap.rs
         ];
       };
+      proofSources.locked_rtc = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/locked_rtc.rs
+          ./monitor/src/svm/legacy/rtc.rs
+        ];
+      };
       rustProof =
         name: proof:
         pkgs.runCommandCC name { nativeBuildInputs = [ kani ]; } ''
@@ -445,6 +452,7 @@
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";
         frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
+        locked-rtc-proof = rustProof "sill-locked-rtc-proof" "locked_rtc";
         revocation-proof = rustProof "sill-revocation-proof" "revocation";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
         storage-persistence =
