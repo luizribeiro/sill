@@ -91,6 +91,7 @@ We will use a custom hypervisor to measure what this design actually requires. F
 - Kani checks the state transitions for an emulated local flush. Only a recognized instruction exit after a requested Driver entry can mark the pending observation complete.
 - The prospective frame-retirement model covers one frame under sequential consistency. It separates NPT removal from CPU translation revocation, DMA drain, and software borrow release. Its negative controls demonstrate early CPU or DMA reuse and cross-generation data exposure when zeroing is skipped. Monitor behavior and hardware invalidation remain outside this model.
 - The storage readiness model checks two attachment epochs under sequential consistency. It permits a stalled Driver and assumes the monitor clock keeps ticking. A stale acknowledgment cannot enable submissions, and fencing cannot free an occupied slot before draining its response. Startup has a separate deadline. This model describes the planned handshake.
+- The fixed startup model checks the implemented single epoch. It verifies expiry wins at the deadline and a replacement cannot claim the same offer. Rust contracts call the production gate and Driver attachment binding with synthetic clock ticks. After a successful claim, the service owns the same opened volume for all requests in the session.
 - Record each proof's input bounds and hardware assumptions. Extend checks as guest memory becomes dynamic and devices gain DMA access. Use QEMU and hardware tests for guest boot, interrupt delivery, and device behavior.
 
 ## Subagent work
