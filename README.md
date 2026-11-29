@@ -58,6 +58,10 @@ To run two Application VMs at once, keep the same console launcher and give QEMU
 
 The `application` and `peer` sockets each lead to an independent `application#` shell. Both Applications start at boot with their own RAM. This trusted QEMU profile provides CPU and serial access. Run `nix build -L .#checks.x86_64-linux.concurrent-apps` to verify that one Application can crash while the Driver and the other Application keep responding.
 
+For shared sparse backing in the CPU-only launcher, add `sill.demand.shared` to that profile and use `-m 768M`. The Driver keeps its eager RAM and the two Applications allocate from a shared 256 MiB arena on first touch. Each Application can use up to 32,768 pages by default. Set `sill.demand.app-pages=<pages>` to lower the per-Application cap and `sill.demand.total-pages=<pages>` to bound the eager Driver plus both configured caps. When an Application stops, its scrubbed pages become available to the surviving Application after an observed Driver-entry flush. This profile provides CPU and serial access.
+
+Run `nix build -L .#checks.x86_64-linux.shared-reclamation .#checks.x86_64-linux.shared-linux` to check physical frame reassignment and the Linux profile.
+
 To launch the two managed Application slots with private consoles, run `nix run .#managed-launch`. Connect to the `driver`, `application`, or `peer` socket in the directory the launcher prints. In the Driver shell, use `sillctl create 1` or `sillctl create 2` to boot each Application. A `sillctl stop ID` closes that guest's console and removes its socket while the other consoles stay available. Run `nix build -L .#checks.x86_64-linux.managed-console-closure` to verify this workflow.
 
 For the manual QEMU launch above, add `sill.net` and the following QEMU options to give each Application a virtio-net device. The Driver proxies port `8080` to the first Application and `8082` to the peer.
