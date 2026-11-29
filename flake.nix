@@ -719,6 +719,22 @@
                 ${makeAppliance "test-v1" null} ${makeAppliance "test-v2" ./tests/appliance-update-failed-init}
               touch "$out"
             '';
+        appliance-storage-rollback =
+          pkgs.runCommand "sill-appliance-storage-rollback"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-appliance-storage.py \
+                ${applianceUpdate}/bin/sill-appliance-update ${applianceRun}/bin/sill-appliance-run \
+                ${storageLaunch}/bin/sill-storage-launch \
+                ${makeStorageAppliance "test-v1" ./guest/selected-driver-network-init} \
+                ${makeStorageAppliance "test-v2" ./tests/appliance-update-failed-init}
+              touch "$out"
+            '';
         boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         net-route-proof = rustProof "sill-net-route-proof" "net_route";

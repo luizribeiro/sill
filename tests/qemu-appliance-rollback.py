@@ -4,9 +4,9 @@ import sys
 import tempfile
 
 
-def run(command, status, expected):
+def run(command, status, expected, *, timeout=450):
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            text=True, timeout=450, check=False)
+                            text=True, timeout=timeout, check=False)
     print(result.stdout, end="", flush=True)
     lines = result.stdout.splitlines()
     if len(expected) > 1:
