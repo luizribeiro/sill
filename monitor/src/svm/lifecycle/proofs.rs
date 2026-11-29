@@ -23,7 +23,18 @@ fn access_requires_the_driver_and_preserves_state_on_rejection() {
     let word: u32 = kani::any();
     let state = any_state();
     let reply: u32 = kani::any();
-    let mut slot = Lifecycle { state, reply };
+    let id = if kani::any() { 1 } else { 2 };
+    let mut slot = Lifecycle { state, reply, id };
+    assert_eq!(
+        slot.wants_replacement(driver, port, width, input, word),
+        driver
+            && width == 4
+            && port == 0x5e0
+            && !input
+            && word == 1
+            && id == 1
+            && matches!(state, State::Stopped(_) | State::Failed(_))
+    );
     let returned = slot.access(driver, port, width, input, word);
 
     let accessible = driver && width == 4 && (port == 0x5e0 || (input && port == 0x5e4));
@@ -33,7 +44,8 @@ fn access_requires_the_driver_and_preserves_state_on_rejection() {
         assert_eq!(slot.reply, reply);
     } else {
         let creates = word == 0x0001 && state == State::Empty;
-        let stops = word == 0x0102 && matches!(state, State::Starting | State::Running);
+        let stop_word = (u32::from(id) << 8) | 2;
+        let stops = word == stop_word && matches!(state, State::Starting | State::Running);
         assert_eq!(slot.state != state, creates || stops);
         assert_eq!(!state.runnable() && slot.state.runnable(), creates);
         if creates {
@@ -43,8 +55,8 @@ fn access_requires_the_driver_and_preserves_state_on_rejection() {
             assert_eq!(slot.state, State::Stopped(StopReason::Operator));
         }
         let expected_reply = if creates || stops {
-            0x0001_0101
-        } else if word == 0x0001 || word == 0x0102 {
+            0x0101 | (u32::from(id) << 16)
+        } else if matches!(word, 0x0001 | 0x0102 | 0x0202) {
             0x0301
         } else {
             0x0201
