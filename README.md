@@ -162,9 +162,28 @@ Run `sha256sum /dev/vda` in the Application to check the attached bytes. To allo
 
 Run `nix build -L .#checks.x86_64-linux.storage-launch` to verify private runtime provisioning, read-only access, and writable flush and readback through the Application shell. It also checks that the original host image keeps its bytes. The separate protocol fixture uses its own test credential.
 
+### Reopen a Driver-stored image
+
+The QEMU launcher can keep numbered attachments on a dedicated ext4 disk image. Create a new store and upload one image.
+
+```sh
+store=$(mktemp ./driver-store.XXXXXX)
+truncate -s 32M "$store"
+nix develop --command mkfs.ext4 -F "$store"
+nix run .#storage-launch -- --driver-store "$store" --writable ./data.raw
+```
+
+The launcher prints the attachment ID. Stop QEMU, then start it again with the same store and attachment ID. Keep the same access mode across boots.
+
+```sh
+nix run .#storage-launch -- --driver-store "$store" --writable --attachment-id ID
+```
+
+Run `nix build -L .#checks.x86_64-linux.storage-reopen` to verify that a fresh QEMU instance reopens the same ID and reads a flushed guest write after the upload source is removed. The store uses the pinned QEMU PIO ATA path. Physical power-loss recovery remains open.
+
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
-Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. Run the emulated IDE persistence profile separately because it needs the outer PIC.
+Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. The legacy `storage-persistence` check uses nonpreemptive outer PIC routing. The selected Driver store polls PATA alongside the quantum timer.
 
 Run `nix build .#checks.x86_64-linux.sparse-boot` to boot both Linux guests with `sill.dual sill.demand` under QEMU TCG. The application guest maps zeroed 4 KiB pages on first touch within its fixed RAM window. This CPU-only profile uses eager RAM for the driver and excludes virtio network and block devices. All application backing frames remain reserved for the application, so this check measures mappings within its window.
 
