@@ -1,3 +1,4 @@
+mod slots;
 mod state;
 mod wire;
 
@@ -6,6 +7,7 @@ mod proofs;
 
 use self::state::{Event, Failure, State, StopReason};
 use self::wire::{Access, Command, REPLACEMENT_ID, VM_ID};
+pub(super) use slots::Slots;
 
 const ABI_VERSION: u32 = 1;
 const ACCEPTED: u32 = 1;
