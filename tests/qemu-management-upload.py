@@ -13,6 +13,8 @@ HTTP = runpy.run_path(Path(__file__).with_name("qemu-http-smoke.py"))
 HOST = "127.0.0.1"
 SIZE = 1024 * 1024
 TOKEN = b"0" * 32
+UPLOAD_CHUNK_SIZE = 8 * 1024
+UPLOAD_CHUNK_INTERVAL = 0.1
 
 
 def upload(port, deadline, token=TOKEN, size=SIZE, body=b""):
@@ -20,14 +22,25 @@ def upload(port, deadline, token=TOKEN, size=SIZE, body=b""):
     return exchange(port, deadline, header, body)
 
 
-def exchange(port, deadline, header, body=b""):
+def time_remaining(deadline):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise RuntimeError("management upload deadline elapsed")
-    with socket.create_connection((HOST, port), timeout=remaining) as connection:
+    return remaining
+
+
+def exchange(port, deadline, header, body=b""):
+    with socket.create_connection((HOST, port), timeout=time_remaining(deadline)) as connection:
+        connection.settimeout(time_remaining(deadline))
         connection.sendall(header)
-        connection.sendall(body)
+        # Give the emulated NE2000 receive ring time to drain between bursts.
+        for offset in range(0, len(body), UPLOAD_CHUNK_SIZE):
+            if offset:
+                time.sleep(min(UPLOAD_CHUNK_INTERVAL, time_remaining(deadline)))
+            connection.settimeout(time_remaining(deadline))
+            connection.sendall(body[offset:offset + UPLOAD_CHUNK_SIZE])
         connection.shutdown(socket.SHUT_WR)
+        connection.settimeout(time_remaining(deadline))
         with connection.makefile("rb") as reader:
             reply = reader.read(10)
     if len(reply) != 9:
