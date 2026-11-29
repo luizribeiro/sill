@@ -88,6 +88,13 @@
           install -m 0755 ${./nix/backend-stop-smoke.sh} storage-smoke
         '';
       });
+      uploadGuest = guest.override { driverNetworkInit = ./tests/upload-driver-network-init; };
+      uploadImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${uploadGuest}/bzImage";
+          SILL_GUEST_INITRD = "${uploadGuest}/initramfs.cpio.gz";
+        };
+      };
       backendStopImage = bootImage.override {
         guestPaths = {
           SILL_GUEST_KERNEL = "${backendStopGuest}/bzImage";
@@ -338,6 +345,12 @@
       );
 
       checks.${system} = {
+        management-upload =
+          pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-management-upload.py ${uploadImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              touch "$out"
+            '';
         appliance-selector =
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
