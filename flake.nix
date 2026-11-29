@@ -277,6 +277,12 @@
           '';
         in
         firmwareImage { inherit rom; };
+      firmwareRtcFixture = firmwareImage {
+        rom = pkgs.runCommand "sill-firmware-rtc-rom" { nativeBuildInputs = [ pkgs.binutils ]; } ''
+          as --32 ${./tests/firmware-rtc.S} -o rtc.o
+          objcopy -O binary -j .text rtc.o "$out"
+        '';
+      };
       firmwareVarsFixture =
         execute:
         let
