@@ -187,11 +187,16 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
     assert!(
-        !guest_serial || (preemption && !networking && !storage_mailbox && !demand),
-        "sill.serial requires preemptive eager CPU-only dual guests"
+        !guest_serial
+            || (preemption && !demand && ((!networking && !storage_mailbox) || storage_select)),
+        "sill.serial requires preemptive eager CPU-only guests or selected storage"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
+    assert!(
+        !managed || !storage_select,
+        "sill.manage and sill.block.select use separate Application startup gates"
+    );
     let locked_application_io = boot_options::locked_application_io(
         arguments,
         roles.len() >= 2 && !networking && !storage_mailbox && !demand && !smp,

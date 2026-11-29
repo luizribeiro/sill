@@ -5,6 +5,7 @@ disk=
 read_only=
 readiness=
 selection=
+serial=
 phase=
 nonce=
 read -r cmdline </proc/cmdline
@@ -14,6 +15,7 @@ for argument in $cmdline; do
     sill.block.ro=*) read_only=${argument#*=} ;;
     sill.block.ready=*) readiness=${argument#*=} ;;
     sill.block.select=*) selection=${argument#*=} ;;
+    sill.serial) serial=1 ;;
     sill.block.phase=*) phase=${argument#*=} ;;
     sill.block.nonce=*) nonce=${argument#*=} ;;
   esac
@@ -126,6 +128,9 @@ case "$1" in
     done < /modules/load
     wait_for_block /dev/vda
     if [ "$selection" = 1 ]; then
+      if [ "$serial" = 1 ]; then
+        exec /console-shell "$1"
+      fi
       exec sleep infinity
     fi
     if [ "$read_only" = 1 ]; then
