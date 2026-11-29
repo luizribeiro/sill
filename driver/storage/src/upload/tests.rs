@@ -31,7 +31,9 @@ fn process(
     entropy: &mut impl Read,
 ) -> (Status, u64) {
     match protocol::request(input, token) {
-        Ok(Request::Upload { read_only }) => upload(input, directory, read_only, entropy),
+        Ok(Request::Upload { read_only }) => {
+            upload(input, directory, read_only, IMAGE_SIZE, entropy)
+        }
         Ok(Request::Select(_)) => (Status::Unavailable, 0),
         Err(status) => (status, 0),
     }
@@ -81,6 +83,27 @@ impl Drop for Directory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn publishes_only_the_declared_attachment_length() {
+    let (scratch, directory) = Directory::new("capacity");
+    let id = NonZeroU64::new(12).unwrap();
+    let body = [0x31; 512];
+    let mut entropy = Cursor::new(id.get().to_be_bytes());
+    assert_eq!(
+        upload(&mut &body[..511], &directory, true, 512, &mut entropy),
+        (Status::Invalid, 0)
+    );
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
+    assert_eq!(
+        upload(&mut &body[..], &directory, true, 512, &mut entropy),
+        (Status::Success, id.get())
+    );
+    let mut volume = select::load(&directory, id, true, 512).unwrap();
+    let mut tail = [0; 512];
+    volume.read(0, &mut tail).unwrap();
+    assert_eq!(tail, body);
 }
 
 #[test]

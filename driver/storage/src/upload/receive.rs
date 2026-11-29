@@ -5,7 +5,6 @@ use std::{
 };
 
 use super::protocol::{Status, end, input_error};
-use crate::IMAGE_SIZE;
 
 pub(super) struct DeadlineRead<'a>(pub &'a TcpStream, pub Instant);
 
@@ -20,16 +19,20 @@ impl Read for DeadlineRead<'_> {
     }
 }
 
-pub(super) fn image(input: &mut impl Read, output: &mut impl Write) -> Result<(), Status> {
+pub(super) fn image(
+    input: &mut impl Read,
+    output: &mut impl Write,
+    bytes: u64,
+) -> Result<(), Status> {
     let mut block = [0; 16 * 1024];
-    let mut remaining = IMAGE_SIZE as usize;
+    let mut remaining = bytes;
     while remaining != 0 {
-        let bytes = remaining.min(block.len());
+        let bytes = remaining.min(block.len() as u64) as usize;
         input.read_exact(&mut block[..bytes]).map_err(input_error)?;
         output
             .write_all(&block[..bytes])
             .map_err(|_| Status::Unavailable)?;
-        remaining -= bytes;
+        remaining -= bytes as u64;
     }
     end(input)
 }

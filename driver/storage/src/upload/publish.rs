@@ -5,7 +5,7 @@ use std::{
     num::NonZeroU64,
 };
 
-use crate::{AttachmentManifest, AttachmentPublication, IMAGE_SIZE, attachment::StagedAttachment};
+use crate::{AttachmentManifest, AttachmentPublication, attachment::StagedAttachment};
 
 use super::{protocol::Status, receive};
 
@@ -13,6 +13,7 @@ pub(super) fn attachment(
     input: &mut impl Read,
     directory: &File,
     read_only: bool,
+    bytes: u64,
     entropy: &mut impl Read,
 ) -> (Status, u64) {
     const BASENAME: &str = "disk.raw";
@@ -22,7 +23,7 @@ pub(super) fn attachment(
     let Ok(mut image) = staged.create_image(OsStr::new(BASENAME)) else {
         return (Status::Unavailable, 0);
     };
-    if let Err(status) = receive::image(input, &mut image) {
+    if let Err(status) = receive::image(input, &mut image, bytes) {
         return (status, 0);
     }
     if image.sync_all().is_err() {
@@ -30,17 +31,17 @@ pub(super) fn attachment(
     }
     drop(image);
     for _ in 0..4 {
-        let mut bytes = [0; 8];
-        if entropy.read_exact(&mut bytes).is_err() {
+        let mut id_bytes = [0; 8];
+        if entropy.read_exact(&mut id_bytes).is_err() {
             break;
         }
-        let Some(id) = NonZeroU64::new(u64::from_be_bytes(bytes)) else {
+        let Some(id) = NonZeroU64::new(u64::from_be_bytes(id_bytes)) else {
             continue;
         };
         let manifest = AttachmentManifest {
             id,
             basename: BASENAME.into(),
-            length: IMAGE_SIZE,
+            length: bytes,
             read_only,
         };
         match staged.publish(&manifest) {
