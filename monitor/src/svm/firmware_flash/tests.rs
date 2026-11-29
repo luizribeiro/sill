@@ -63,3 +63,22 @@ fn programs_only_zeroes_and_reports_illegal_set_bits() {
     assert_eq!(flash.write(0, 0xff), Some(()));
     assert_eq!(flash.read(13), Some(0xff));
 }
+
+#[test]
+fn erases_only_the_prepared_sector_after_matching_confirmation() {
+    let mut array = [0x44; SECTOR_BYTES * 2];
+    let mut flash = Flash::new(&mut array).unwrap();
+    assert_eq!(flash.write(1, 0x20), Some(()));
+    assert_eq!(flash.write(SECTOR_BYTES, 0xd0), Some(()));
+    assert_eq!(flash.read(0), Some(READY | ERASE_ERROR));
+    assert_eq!(flash.write(0, 0x50), Some(()));
+    assert!(flash.array.iter().all(|byte| *byte == 0x44));
+
+    assert_eq!(flash.write(SECTOR_BYTES + 4, 0x20), Some(()));
+    assert!(flash.array.iter().all(|byte| *byte == 0x44));
+    assert_eq!(flash.write(SECTOR_BYTES + 8, 0xd0), Some(()));
+    assert_eq!(flash.read(0), Some(READY));
+    assert_eq!(flash.write(0, 0xff), Some(()));
+    assert!(flash.array[..SECTOR_BYTES].iter().all(|byte| *byte == 0x44));
+    assert!(flash.array[SECTOR_BYTES..].iter().all(|byte| *byte == 0xff));
+}

@@ -1,9 +1,12 @@
+use core::ops::Range;
+
 #[cfg(test)]
 #[path = "firmware_flash/tests.rs"]
 mod tests;
 
 const SECTOR_BYTES: usize = 4096;
 const READY: u8 = 0x80;
+const ERASE_ERROR: u8 = 0x20;
 const PROGRAM_ERROR: u8 = 0x10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,6 +15,7 @@ enum Mode {
     Status,
     Query,
     Program(usize),
+    Erase(usize),
 }
 
 pub(super) struct Flash<'a> {
@@ -44,7 +48,7 @@ impl<'a> Flash<'a> {
         Some(match self.mode {
             Mode::Array => array,
             Mode::Query => self.query(offset),
-            Mode::Status | Mode::Program(_) => self.status,
+            Mode::Status | Mode::Program(_) | Mode::Erase(_) => self.status,
         })
     }
 
@@ -63,6 +67,17 @@ impl<'a> Flash<'a> {
                 self.status |= READY;
                 Mode::Status
             }
+            Mode::Erase(_) if value == 0xff => Mode::Array,
+            Mode::Erase(sector) => {
+                let span = sector_span(offset);
+                if value == 0xd0 && span.start == sector {
+                    self.array[span].fill(0xff);
+                } else {
+                    self.status |= ERASE_ERROR;
+                }
+                self.status |= READY;
+                Mode::Status
+            }
             _ => match value {
                 0xff => Mode::Array,
                 0x50 => {
@@ -72,6 +87,7 @@ impl<'a> Flash<'a> {
                 0x70 => Mode::Status,
                 0x98 => Mode::Query,
                 0x10 | 0x40 => Mode::Program(offset),
+                0x20 => Mode::Erase(sector_span(offset).start),
                 _ => return None,
             },
         };
@@ -94,4 +110,9 @@ impl<'a> Flash<'a> {
             _ => 0,
         }
     }
+}
+
+fn sector_span(offset: usize) -> Range<usize> {
+    let start = offset / SECTOR_BYTES * SECTOR_BYTES;
+    start..start + SECTOR_BYTES
 }
