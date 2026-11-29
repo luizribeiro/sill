@@ -1,4 +1,5 @@
 mod import_command;
+mod manifest_command;
 
 use std::{
     env,
@@ -70,6 +71,9 @@ fn main() -> io::Result<()> {
     let mut args = env::args_os().skip(1).peekable();
     if args.next_if(|arg| arg == "--import").is_some() {
         return import_command::run(args);
+    }
+    if args.next_if(|arg| arg == "--import-attachment").is_some() {
+        return manifest_command::import(args);
     }
     let (image, read_only, attachment) = parse_args(args)?;
     let volume = image::open_volume(&image, read_only)?;
