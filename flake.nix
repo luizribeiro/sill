@@ -480,6 +480,14 @@
           ./monitor/src/svm/exits/cpuid.rs
         ];
       };
+      proofSources.firmware_role = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/firmware_role.rs
+          ./monitor/src/svm/firmware_role.rs
+          monitorMemorySources
+        ];
+      };
       proofSources.firmware_pm_timer = pkgs.lib.fileset.toSource {
         root = ./monitor;
         fileset = pkgs.lib.fileset.unions [
@@ -936,6 +944,7 @@
         shared-frame-proof = rustProof "sill-shared-frame-proof" "shared_frames";
         frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
         firmware-rom-proof = rustProof "sill-firmware-rom-proof" "firmware_rom";
+        firmware-role-proof = rustProof "sill-firmware-role-proof" "firmware_role";
         firmware-flash-model =
           pkgs.runCommandCC "sill-firmware-flash-model" { nativeBuildInputs = [ toolchain ]; }
             ''
