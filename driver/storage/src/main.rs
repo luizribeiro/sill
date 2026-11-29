@@ -39,13 +39,14 @@ fn main() -> io::Result<()> {
     if args.next_if(|arg| arg == "--import-attachment").is_some() {
         return manifest_command::import(args);
     }
-    if args.next_if(|arg| arg == "--upload-server").is_some() {
-        let (Some(address), Some(directory), Some(token), None) =
-            (args.next(), args.next(), args.next(), args.next())
+    if let Some(server) =
+        args.next_if(|arg| arg == "--upload-server" || arg == "--upload-select-server")
+    {
+        let (Some(address), Some(directory), Some(token)) = (args.next(), args.next(), args.next())
         else {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
-                "usage: sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE",
+                "storage upload requires ADDRESS DIRECTORY TOKEN_FILE",
             ));
         };
         let address = address
@@ -57,7 +58,17 @@ fn main() -> io::Result<()> {
                     "invalid numeric upload listener address",
                 )
             })?;
-        return upload::serve(address, &directory, &token);
+        return match (server == "--upload-select-server", args.next()) {
+            (false, None) => upload::serve(address, &directory, &token),
+            (true, None) => upload::serve_selecting(address, &directory, &token, false),
+            (true, Some(mode)) if mode == "--read-only" && args.next().is_none() => {
+                upload::serve_selecting(address, &directory, &token, true)
+            }
+            _ => Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "usage: sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE or --upload-select-server ADDRESS DIRECTORY TOKEN_FILE [--read-only]",
+            )),
+        };
     }
     let (volume, attachment) = if args.next_if(|arg| arg == "--attach-manifest").is_some() {
         manifest_command::open(args)?
