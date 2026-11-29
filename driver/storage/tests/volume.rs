@@ -6,6 +6,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+#[path = "volume/attachment.rs"]
+mod attachment;
 #[path = "volume/import.rs"]
 mod import;
 #[path = "../src/mailbox/operation.rs"]

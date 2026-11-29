@@ -4,10 +4,12 @@ use std::{
     os::{fd::AsRawFd, unix::fs::FileExt},
 };
 
+mod attachment;
 pub mod image;
 mod import;
 mod mailbox;
 
+pub use attachment::{AttachmentManifest, MANIFEST_NAME};
 pub use import::import_raw;
 pub use mailbox::{MAILBOX_SIZE, Mailbox, MailboxSession};
 
