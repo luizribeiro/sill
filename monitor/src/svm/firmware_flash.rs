@@ -9,10 +9,12 @@ const READY: u8 = 0x80;
 enum Mode {
     Array,
     Status,
+    Query,
 }
 
 pub(super) struct Flash<'a> {
     array: &'a mut [u8],
+    last_sector: u16,
     mode: Mode,
     status: u8,
 }
@@ -23,9 +25,9 @@ impl<'a> Flash<'a> {
         if !array.len().is_multiple_of(SECTOR_BYTES) {
             return None;
         }
-        u16::try_from(sectors).ok()?;
         Some(Self {
             array,
+            last_sector: u16::try_from(sectors).ok()?,
             mode: Mode::Array,
             status: READY,
         })
@@ -39,6 +41,7 @@ impl<'a> Flash<'a> {
         let array = *self.array.get(offset)?;
         Some(match self.mode {
             Mode::Array => array,
+            Mode::Query => self.query(offset),
             Mode::Status => self.status,
         })
     }
@@ -52,8 +55,26 @@ impl<'a> Flash<'a> {
                 Mode::Array
             }
             0x70 => Mode::Status,
+            0x98 => Mode::Query,
             _ => return None,
         };
         Some(())
+    }
+
+    fn query(&self, offset: usize) -> u8 {
+        let [sectors_low, sectors_high] = self.last_sector.to_le_bytes();
+        match offset & 0xff {
+            0x10 => b'Q',
+            0x11 => b'R',
+            0x12 => b'Y',
+            0x13 => 1,
+            // Match the size code reported by QEMU for non-power-of-two firmware banks.
+            0x27 => self.array.len().trailing_zeros() as u8,
+            0x2c => 1,
+            0x2d => sectors_low,
+            0x2e => sectors_high,
+            0x2f => (SECTOR_BYTES / 256) as u8,
+            _ => 0,
+        }
     }
 }
