@@ -1,5 +1,6 @@
 import argparse
 from contextlib import ExitStack
+import re
 import selectors
 import time
 
@@ -7,6 +8,7 @@ from qemu_serial_transport import connect, drain_pending, guest, read_output, re
 
 DRIVER, APP, PEER = "driver", "application", "peer"
 VALUES = {DRIVER: b"681204", APP: b"192473", PEER: b"748215"}
+ADMISSION = re.compile(rb"SILL_CONCURRENT_GUEST (\w+) asid=(\d+) root=0x([0-9a-f]+)")
 PANIC = (b"mkdir -p /sys && mount -t sysfs sysfs /sys && printf 'triple\\n' >/sys/kernel/reboot/type && "
          b"printf '1\\n' >/proc/sys/kernel/panic && printf 'c\\n' >/proc/sysrq-trigger\n")
 
@@ -53,6 +55,16 @@ def exercise(process, paths, qmp, deadline):
         try:
             resume(qmp, process, deadline)
             wait("monitor", b"SILL_APPLICATION_IO_LOCKED")
+            wait("monitor", b"SILL_GUEST_START")
+            admissions = [match.groups() for line in lines("monitor")
+                          if (match := ADMISSION.fullmatch(line))]
+            asids = {role: int(asid) for role, asid, _ in admissions}
+            roots = {int(root, 16) for _, _, root in admissions}
+            if len(admissions) != 3 or asids != {b"Driver": 1, b"Application": 2, b"ApplicationPeer": 3}:
+                raise RuntimeError(f"Unexpected concurrent guest ASIDs {asids!r}")
+            if len(roots) != 3 or any(root == 0 or root % 4096 for root in roots):
+                raise RuntimeError(f"Unexpected concurrent guest NPT roots {roots!r}")
+            print("Verified distinct ASIDs and NPT roots for all three guests.", flush=True)
             for name in ports:
                 role = b"driver" if name == DRIVER else b"application"
                 wait(name, b"SILL_" + role.upper() + b"_USERSPACE_READY")
