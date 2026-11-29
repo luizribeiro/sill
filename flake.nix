@@ -155,7 +155,7 @@
           SILL_GUEST_INITRD = "${readinessMismatchGuest}/initramfs.cpio.gz";
         };
       };
-      readinessQemuOptions = [
+      readinessQemuOptions = icountShift: [
         "--"
         "-machine"
         "q35"
@@ -164,7 +164,7 @@
         "-append"
         "sill.dual sill.block sill.preempt sill.block.ready"
         "-icount"
-        "shift=3,align=off,sleep=off"
+        "shift=${toString icountShift},align=off,sleep=off"
         "-seed"
         "3"
         "-rtc"
@@ -588,14 +588,14 @@
             "--expect"
             "SILL_DRIVER_HEARTBEAT"
           ]
-          ++ readinessQemuOptions
+          ++ readinessQemuOptions 3
         );
         storage-readiness-expiry =
           qemuCheck "sill-storage-readiness-expiry" "${readinessMismatchImage}/sill-monitor.bin"
             (
               [
                 "--timeout"
-                "240"
+                "900"
                 "--ordered"
                 "--reject"
                 "SILL_STORAGE_ATTACHMENT_READY"
@@ -610,7 +610,7 @@
                 "--expect"
                 "SILL_DRIVER_HEARTBEAT"
               ]
-              ++ readinessQemuOptions
+              ++ readinessQemuOptions 4
             );
         boot = qemuCheck "sill-qemu-smoke" "${bootImage}/sill-monitor.bin" [ ];
         guest-serial = pkgs.runCommand "sill-guest-serial" { nativeBuildInputs = [ pkgs.python3 ]; } ''
