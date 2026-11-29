@@ -137,6 +137,18 @@
         };
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
       smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
+      linuxSmpAcpi = pkgs.runCommand "sill-linux-smp-acpi" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+        python3 ${./tests/linux-smp-acpi.py} "$out"
+      '';
+      linuxSmpGuest = guest.override { customInit = ./tests/linux-smp-init; };
+      linuxSmpImage = bootImage.override {
+        cargoFeatures = [ "linux-smp-fixture" ];
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${linuxSmpGuest}/bzImage";
+          SILL_GUEST_INITRD = "${linuxSmpGuest}/initramfs.cpio.gz";
+          SILL_LINUX_SMP_ACPI = linuxSmpAcpi;
+        };
+      };
       demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
       demandRetirementImage = capsuleImage "sill-demand-retirement-capsule" ./tests/demand-retirement.S;
       demandPendingSource = pkgs.writeText "sill-demand-pending.S" ''
@@ -220,6 +232,7 @@
         default = bootImage;
         boot-image = bootImage;
         boot-image-sizes = bootImageSizes;
+        linux-smp-image = linuxSmpImage;
         guest = guest;
         storage-service = storageService;
         backend-stop-smoke = qemuCheck "sill-backend-stop-smoke" "${backendStopImage}/sill-monitor.bin" [
@@ -483,6 +496,28 @@
           python3 ${./tests}/qemu-smp-smoke.py ${smpImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
         '';
+        linux-smp = qemuCheck "sill-linux-smp" "${linuxSmpImage}/sill-monitor.bin" [
+          "--ordered"
+          "--timeout"
+          "240"
+          "--expect"
+          "SILL_LINUX_SMP_CPU0"
+          "--expect"
+          "SILL_LINUX_SMP_CPU1"
+          "--expect"
+          "SILL_LINUX_SMP_DRIVER_HEARTBEAT"
+          "--"
+          "-m"
+          "768M"
+          "-icount"
+          "shift=3,align=off,sleep=off"
+          "-seed"
+          "3"
+          "-rtc"
+          "base=2026-01-01T00:00:00,clock=vm"
+          "-append"
+          "sill.dual sill.smp.linux"
+        ];
         preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"

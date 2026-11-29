@@ -1,0 +1,30 @@
+#!/bin/busybox sh
+set -eu
+
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+
+read -r cmdline </proc/cmdline
+case " $cmdline " in
+  *" sill.role=driver "*)
+    while :; do
+      printf '\nSILL_LINUX_SMP_DRIVER_HEARTBEAT\n'
+      sleep 1
+    done
+    ;;
+  *" sill.role=application "*)
+    mount -t sysfs sysfs /sys
+    read -r online </sys/devices/system/cpu/online
+    [ "$online" = 0-1 ]
+    for cpu in 0 1; do
+      actual=$(taskset -c "$cpu" awk '{ print $39 }' /proc/self/stat)
+      [ "$actual" = "$cpu" ]
+      printf '\nSILL_LINUX_SMP_CPU%s\n' "$actual"
+    done
+    exec sleep infinity
+    ;;
+  *)
+    exit 1
+    ;;
+esac
