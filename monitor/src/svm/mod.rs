@@ -20,6 +20,7 @@ mod gpr;
 mod io;
 mod legacy;
 mod lifecycle;
+mod locked_iopm;
 mod mmio;
 mod mmio_decode;
 mod msr;
@@ -88,6 +89,7 @@ pub fn run(
     storage_ready: bool,
     guest_serial: bool,
     managed: bool,
+    locked_application_io: bool,
 ) -> ! {
     assert!(
         !demand_application || (roles.len() == 2 && !networking && !storage_mailbox && !disk_smoke),
@@ -112,6 +114,10 @@ pub fn run(
         network.as_ref().map(network::Network::upstream_ports),
         pata.is_some(),
     );
+    if locked_application_io {
+        tables::lock_application_io();
+        let _ = writeln!(Serial, "SILL_APPLICATION_IO_LOCKED");
+    }
     let mut legacy = core::array::from_fn::<_, 2, _>(|_| legacy::Legacy::new(tsc_khz.unwrap_or(0)));
     if guest_serial {
         legacy[GuestRole::Driver.slot()].attach_console(ConsolePort::DRIVER);

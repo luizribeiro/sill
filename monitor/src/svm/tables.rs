@@ -99,6 +99,12 @@ pub fn set_driver_ports(ports: (u16, u16), enabled: bool) {
     set_ports(io, ports, enabled);
 }
 
+pub fn lock_application_io() {
+    // SAFETY: The monitor initializes the App bitmap before guest entry.
+    let io = unsafe { &mut *addr_of_mut!(IOPM[GuestRole::Application.slot()].0) };
+    super::locked_iopm::lock_application_iopm(io);
+}
+
 fn set_ports(io: &mut [u8], (first, last): (u16, u16), enabled: bool) {
     for port in usize::from(first)..=usize::from(last) {
         let mask = 1 << (port % 8);
@@ -154,4 +160,20 @@ fn detach_disables_reachability_and_preserves_retired_table_contents() {
     assert_eq!(tables.root, [0; 512]);
     assert_eq!(tables.pdpt[0], 0x20007);
     assert_eq!(tables.pd[0], 0x30007);
+}
+
+#[cfg(test)]
+#[test]
+fn locks_only_application_io() {
+    initialize_permissions(true, None, false);
+    // SAFETY: This contract is the sole test using the permission-table statics.
+    let driver_before = unsafe { (*addr_of!(IOPM))[GuestRole::Driver.slot()].0 };
+    lock_application_io();
+    // SAFETY: The lock has completed and no test mutates these statics concurrently.
+    let iopm = unsafe { &*addr_of!(IOPM) };
+    assert_eq!(iopm[GuestRole::Driver.slot()].0, driver_before);
+    assert_eq!(
+        iopm[GuestRole::Application.slot()].0,
+        [u8::MAX; 3 * PAGE_SIZE]
+    );
 }

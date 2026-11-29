@@ -36,6 +36,7 @@ struct BootProfile<'a> {
     linux_smp: bool,
     guest_serial: bool,
     managed: bool,
+    locked_application_io: bool,
 }
 
 #[unsafe(no_mangle)]
@@ -94,6 +95,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.storage_ready,
         profile.guest_serial,
         profile.managed,
+        profile.locked_application_io,
     )
 }
 
@@ -178,14 +180,24 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
+    let locked_application_io = boot_options::locked_application_io(
+        arguments,
+        roles.len() == 2 && !networking && !storage_mailbox && !demand && !smp && !guest_serial,
+    );
     if smp
+        || locked_application_io
         || demand
         || guest_serial
         || boot_options::has_argument(arguments, b"sill.boot.verify-ram")
     {
         assert!(
             svm::platform::is_qemu_tcg(),
-            "boot RAM verification requires QEMU TCG"
+            "{}",
+            if locked_application_io {
+                "sill.app.lock-io requires QEMU TCG"
+            } else {
+                "boot RAM verification requires QEMU TCG"
+            }
         );
         // SAFETY: The direct QEMU Multiboot loader supplies the bounded boot objects.
         unsafe {
@@ -206,6 +218,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         linux_smp,
         guest_serial,
         managed,
+        locked_application_io,
     }
 }
 

@@ -34,6 +34,15 @@ pub(crate) fn demand_application(arguments: &[u8], dual: bool, devices: bool) ->
     demand
 }
 
+pub(crate) fn locked_application_io(arguments: &[u8], supported_profile: bool) -> bool {
+    let locked = has_argument(arguments, b"sill.app.lock-io");
+    assert!(
+        !locked || supported_profile,
+        "sill.app.lock-io requires eager CPU-only dual guests without serial management"
+    );
+    locked
+}
+
 pub(crate) fn block_read_only(arguments: &[u8], ram_storage: bool) -> bool {
     let read_only = has_argument(arguments, b"sill.block.ro");
     assert!(
@@ -82,7 +91,23 @@ pub(crate) fn disk_smoke(arguments: &[u8]) -> Option<DiskSmoke<'_>> {
 
 #[cfg(test)]
 mod disk_tests {
-    use super::{block_read_only, block_ready, demand_application, disk_smoke};
+    use super::{
+        block_read_only, block_ready, demand_application, disk_smoke, locked_application_io,
+    };
+
+    #[test]
+    fn locked_io_requires_an_exact_opt_in() {
+        assert!(!locked_application_io(b"sill.app.lock-io=1", false));
+        assert!(locked_application_io(b"sill.dual sill.app.lock-io", true));
+    }
+
+    #[test]
+    #[should_panic(
+        expected = "sill.app.lock-io requires eager CPU-only dual guests without serial management"
+    )]
+    fn locked_io_rejects_unsupported_profiles() {
+        locked_application_io(b"sill.app.lock-io", false);
+    }
 
     #[test]
     fn block_readiness_requires_an_exact_opt_in() {
