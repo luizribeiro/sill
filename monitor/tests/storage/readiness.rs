@@ -1,7 +1,7 @@
 #[path = "../../src/svm/storage/startup.rs"]
 mod startup;
 
-use super::{Guest, MAILBOX_SIZE, Mailbox, MailboxMemory, NonNull, SECTOR, STATUS, connect};
+use super::{Guest, MailboxMemory, SECTOR, STATUS, connect};
 
 const IMAGE: u64 = 7;
 const LIMIT: u64 = 2;
@@ -35,10 +35,11 @@ fn the_startup_gate_admits_only_a_claim_observed_before_the_deadline() {
                 let now = start.wrapping_add(elapsed);
                 let memory = MailboxMemory::new();
                 memory.offer_attachment(startup::EPOCH, IMAGE, 1024, false);
-                let (mut driver, volume) = connect(&memory);
-                if claim_first {
-                    driver.claim_attachment(Some(IMAGE), &volume).unwrap();
-                }
+                let claim = || {
+                    let (driver, volume, _) = connect(&memory);
+                    driver.bind_attachment(Some(IMAGE), volume).unwrap()
+                };
+                let early = claim_first.then(&claim);
                 let first = Admission::Pending.sample(start, now, &memory);
                 let terminal = if elapsed < LIMIT {
                     Admission::Admitted
@@ -55,9 +56,7 @@ fn the_startup_gate_admits_only_a_claim_observed_before_the_deadline() {
                     "elapsed={elapsed} claim_first={claim_first}"
                 );
 
-                if !claim_first {
-                    driver.claim_attachment(Some(IMAGE), &volume).unwrap();
-                }
+                let _session = early.unwrap_or_else(claim);
                 assert_eq!(memory.acknowledged_epoch(), startup::EPOCH);
                 let latched = first.sample(start, now, &memory);
                 assert_eq!(latched, terminal);
@@ -74,8 +73,8 @@ fn the_startup_gate_admits_only_a_claim_observed_before_the_deadline() {
 fn a_replacement_cannot_take_over_the_claim_or_answer_an_old_request() {
     let memory = MailboxMemory::new();
     memory.offer_attachment(startup::EPOCH, IMAGE, 1024, false);
-    let (mut driver, mut volume) = connect(&memory);
-    driver.claim_attachment(Some(IMAGE), &volume).unwrap();
+    let (driver, volume, _) = connect(&memory);
+    let session = driver.bind_attachment(Some(IMAGE), volume).unwrap();
     assert_eq!(
         Admission::Pending.sample(0, LIMIT - 1, &memory),
         Admission::Admitted
@@ -84,28 +83,24 @@ fn a_replacement_cannot_take_over_the_claim_or_answer_an_old_request() {
     guest.block.set_timeout_ticks(LIMIT);
     guest.request(0, 0, SECTOR);
     guest.block.poll(&mut guest.ram, 10).unwrap();
-    drop(driver);
+    drop(session);
 
-    // SAFETY: The original endpoint has exited and the mapping still lives.
-    let mut replacement =
-        unsafe { Mailbox::from_mapping(NonNull::from(&memory).cast(), MAILBOX_SIZE).unwrap() };
-    assert!(replacement.claim_attachment(Some(IMAGE), &volume).is_err());
+    let (replacement, volume, _) = connect(&memory);
+    assert!(replacement.bind_attachment(Some(IMAGE), volume).is_err());
     assert_eq!(memory.acknowledged_epoch(), startup::EPOCH);
-    assert!(!replacement.poll(&mut volume));
     guest.block.poll(&mut guest.ram, 10 + LIMIT - 1).unwrap();
     assert_eq!(guest.used(), 0);
     guest.block.poll(&mut guest.ram, 10 + LIMIT).unwrap();
     assert_eq!((guest.used(), guest.ram[STATUS]), (1, 1));
-    assert!(!replacement.poll(&mut volume));
 }
 
 #[test]
 fn acknowledgement_survives_service_exit_before_admission() {
     let memory = MailboxMemory::new();
     memory.offer_attachment(startup::EPOCH, IMAGE, 1024, false);
-    let (mut driver, volume) = connect(&memory);
-    driver.claim_attachment(Some(IMAGE), &volume).unwrap();
-    drop(driver);
+    let (driver, volume, _) = connect(&memory);
+    let session = driver.bind_attachment(Some(IMAGE), volume).unwrap();
+    drop(session);
     assert_eq!(
         Admission::Pending.sample(0, LIMIT - 1, &memory),
         Admission::Admitted
