@@ -23,6 +23,30 @@ impl Date {
         second: 0,
     };
 
+    pub(super) fn at(seconds: u64) -> Self {
+        let seconds = seconds % CYCLE_SECONDS;
+        let days = seconds / DAY_SECONDS;
+        let mut year = FIRST_YEAR + (days / 366) as u16;
+        let mut day = days - (days_before(year) - days_before(FIRST_YEAR));
+        while day >= year_days(year) {
+            day -= year_days(year);
+            year += 1;
+        }
+        let mut month = 1;
+        while day >= month_days(year, month) {
+            day -= month_days(year, month);
+            month += 1;
+        }
+        Self {
+            year,
+            month,
+            day: day as u8 + 1,
+            hour: (seconds / 3600 % 24) as u8,
+            minute: (seconds / 60 % 60) as u8,
+            second: (seconds % 60) as u8,
+        }
+    }
+
     pub(super) fn seconds(self) -> Option<u64> {
         let days = self.days()?;
         if self.hour >= 24 || self.minute >= 60 || self.second >= 60 {
@@ -78,4 +102,44 @@ fn month_days(year: u16, month: u8) -> u64 {
 fn epoch_matches_2024_january_first_and_its_weekday() {
     assert_eq!(Date::EPOCH.seconds(), Some((24 * 365 + 6) * DAY_SECONDS));
     assert_eq!(Date::EPOCH.weekday(), Some(2));
+}
+
+#[cfg(test)]
+#[test]
+fn date_round_trips_every_day_in_a_gregorian_cycle() {
+    for day in 0..146_097 {
+        let seconds = day * DAY_SECONDS + 12 * 3600 + 13 * 60 + 14;
+        assert_eq!(Date::at(seconds).seconds(), Some(seconds));
+    }
+    assert_eq!(Date::at(CYCLE_SECONDS).seconds(), Some(0));
+}
+
+#[cfg(test)]
+#[test]
+fn century_rollover_and_non_leap_century_are_gregorian() {
+    let last = Date {
+        year: 2099,
+        month: 12,
+        day: 31,
+        hour: 23,
+        minute: 59,
+        second: 59,
+    };
+    let next = Date::at(last.seconds().unwrap() + 1);
+    assert_eq!(
+        (next.year, next.month, next.day, next.hour),
+        (2100, 1, 1, 0)
+    );
+    let impossible = Date {
+        year: 2100,
+        month: 2,
+        day: 29,
+        ..next
+    };
+    assert_eq!(impossible.seconds(), None);
+    let feb_end = Date {
+        day: 28,
+        ..impossible
+    };
+    assert_eq!(Date::at(feb_end.seconds().unwrap() + DAY_SECONDS).month, 3);
 }
