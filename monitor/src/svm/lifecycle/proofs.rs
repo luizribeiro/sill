@@ -1,4 +1,4 @@
-use super::{Event, Failure, Lifecycle, State, StopReason};
+use super::{Event, Failure, Lifecycle, Slots, State, StopReason};
 
 fn any_state() -> State {
     match kani::any::<u8>() {
@@ -10,6 +10,59 @@ fn any_state() -> State {
         5 => State::Failed(Failure::Prepare),
         6 => State::Failed(Failure::Entry),
         _ => State::Failed(Failure::GuestExit),
+    }
+}
+
+#[kani::proof]
+#[kani::unwind(3)]
+fn concurrent_access_can_only_mutate_the_authorized_target() {
+    let driver = kani::any();
+    let port = kani::any();
+    let width = kani::any();
+    let input = kani::any();
+    let word = kani::any();
+    let mut slots = Slots::new(true);
+    let previous_peer = kani::any();
+    let seed = if previous_peer { 0x0201 } else { 0x0101 };
+    slots.access(true, 0x5e0, 4, false, seed).unwrap();
+    let before = [any_state(), any_state()];
+    let replies = [kani::any(), kani::any()];
+    for peer in [false, true] {
+        let slot = slots.get_mut(peer).unwrap();
+        slot.state = before[usize::from(peer)];
+        slot.reply = replies[usize::from(peer)];
+    }
+
+    let result = slots.access(driver, port, width, input, word);
+    let allowed =
+        driver && width == 4 && (port == 0x5e0 || (input && matches!(port, 0x5e4 | 0x5e8)));
+    assert_eq!(result.is_some(), allowed);
+    let target_peer = matches!(word, 0x0201 | 0x0202);
+    if !allowed || input {
+        let expected = replies[usize::from(previous_peer)];
+        assert_eq!(
+            slots.access(true, 0x5e0, 4, true, 0),
+            Some((expected, None))
+        );
+    }
+    for peer in [false, true] {
+        let index = usize::from(peer);
+        let slot = slots.get(peer).unwrap();
+        assert_eq!(usize::from(slot.id), index + 1);
+        if !allowed || input || peer != target_peer {
+            assert_eq!(slot.state, before[index]);
+            assert_eq!(slot.reply, replies[index]);
+        }
+    }
+    if allowed && !input {
+        let initial = before[usize::from(target_peer)];
+        let target = slots.get(target_peer).unwrap();
+        let creates = matches!(word, 1 | 0x0101 | 0x0201) && initial == State::Empty;
+        let stops = matches!(word, 0x0102 | 0x0202) && initial.runnable();
+        assert_eq!(target.state != initial, creates || stops);
+        assert_eq!(result, Some((0, stops.then_some(target_peer))));
+        let reply = target.reply;
+        assert_eq!(slots.access(true, 0x5e0, 4, true, 0), Some((reply, None)));
     }
 }
 
