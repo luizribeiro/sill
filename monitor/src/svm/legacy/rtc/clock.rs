@@ -55,6 +55,7 @@ impl Clock {
             1 | 3 | 5 => self.alarm[usize::from(index / 2)] = value,
             0x0a if value & 0x70 == DIVIDER => self.rate_select = value & 0x0f,
             0x0b => self.write_control(value, now),
+            0 | 2 | 4 | 7..=9 | 0x32 => self.write_date(index, value),
             _ => {}
         }
     }
@@ -110,6 +111,31 @@ impl Clock {
             self.control,
         )
     }
+
+    fn write_date(&mut self, index: u8, value: u8) {
+        let Some(date) = &mut self.pending else {
+            return;
+        };
+        let hour_12 = index == 4 && self.control & HOUR_24 == 0;
+        let Some(decoded) = decode(if hour_12 { value & 0x7f } else { value }, self.control) else {
+            return;
+        };
+        match index {
+            0 if decoded < 60 => date.second = decoded,
+            2 if decoded < 60 => date.minute = decoded,
+            4 if hour_12 && (1..=12).contains(&decoded) => {
+                date.hour = decoded % 12 + if value & 0x80 != 0 { 12 } else { 0 };
+            }
+            4 if !hour_12 && decoded < 24 => date.hour = decoded,
+            7 if (1..=31).contains(&decoded) => date.day = decoded,
+            8 if (1..=12).contains(&decoded) => date.month = decoded,
+            9 if decoded < 100 => date.year = date.year / 100 * 100 + u16::from(decoded),
+            0x32 if (20..=23).contains(&decoded) => {
+                date.year = u16::from(decoded) * 100 + date.year % 100
+            }
+            _ => {}
+        }
+    }
 }
 
 fn encode(value: u8, control: u8) -> u8 {
@@ -118,6 +144,14 @@ fn encode(value: u8, control: u8) -> u8 {
     } else {
         (value / 10) << 4 | (value % 10)
     }
+}
+
+fn decode(value: u8, control: u8) -> Option<u8> {
+    if control & BINARY != 0 {
+        return Some(value);
+    }
+    let (tens, ones) = (value >> 4, value & 0xf);
+    (tens < 10 && ones < 10).then_some(tens * 10 + ones)
 }
 
 #[cfg(test)]
@@ -144,4 +178,45 @@ mod tests {
         assert_eq!(clock.read(0x00, now(12 * HZ)), Some(12));
         assert_eq!(clock.read(0x32, now(12 * HZ)), Some(20));
     }
+
+    #[test]
+    fn set_latches_time_and_invalid_edits_keep_the_last_valid_date() {
+        let mut clock = Clock::new(NonZeroU64::new(HZ).unwrap(), 0);
+        clock.write(0x08, 2, HZ);
+        assert_eq!(clock.read(0x08, HZ), Some(1));
+        clock.write(0x0b, SET, HZ);
+        clock.write(0x04, 0x89, 2 * HZ);
+        assert_eq!(clock.read(0x04, 9 * HZ), Some(0x89));
+        assert_eq!(clock.read(0x00, 9 * HZ), Some(1));
+        clock.write(0x08, 2, 9 * HZ);
+        clock.write(0x07, 0x30, 9 * HZ);
+        clock.write(0x0b, HOUR_24, 9 * HZ);
+        assert_eq!(clock.read(0x08, 9 * HZ), Some(1));
+        assert_eq!(clock.read(0x04, 9 * HZ), Some(0));
+        assert_eq!(clock.read(0x00, 10 * HZ), Some(2));
+
+        clock.write(0x0b, SET | HOUR_24, 10 * HZ);
+        clock.write(0x08, 2, 10 * HZ);
+        clock.write(0x07, 0x29, 10 * HZ);
+        clock.write(0x04, 0x23, 10 * HZ);
+        clock.write(0x02, 0x59, 10 * HZ);
+        clock.write(0x00, 0x59, 10 * HZ);
+        clock.write(0x0b, HOUR_24, 12 * HZ);
+        assert_eq!(clock.read(0x07, 12 * HZ), Some(0x29));
+        assert_eq!(clock.read(0x08, 13 * HZ), Some(3));
+        assert_eq!(clock.read(0x07, 13 * HZ), Some(1));
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn bcd_decoder_admits_only_two_decimal_digits_and_round_trips_them() {
+    let raw: u8 = kani::any();
+    let decoded = decode(raw, 0);
+    assert_eq!(decoded.is_some(), raw >> 4 <= 9 && raw & 0x0f <= 9);
+    if let Some(decoded) = decoded {
+        assert_eq!(encode(decoded, 0), raw);
+        assert!(decoded < 100);
+    }
+    assert_eq!(decode(raw, BINARY), Some(raw));
 }
