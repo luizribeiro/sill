@@ -8,7 +8,7 @@ use std::{
 
 use crate::{IMAGE_SIZE, open_attachment};
 
-use super::{auth, protocol::Status, publish, receive, process};
+use super::{auth, process, protocol::Status};
 
 const TOKEN: [u8; 32] = [0x71; 32];
 
@@ -79,14 +79,19 @@ fn denies_wrong_token_size_mode_and_incomplete_or_overlong_image() {
 fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
     let (scratch, directory) = Directory::new("published");
     fs::create_dir(scratch.0.join("attachment-7")).unwrap();
-    let body = vec![0x9c; IMAGE_SIZE as usize];
-    let image = receive::image(&mut Cursor::new(body)).unwrap();
+    let mut record = header(TOKEN, 1, IMAGE_SIZE as u32);
+    record.resize(record.len() + IMAGE_SIZE as usize, 0x9c);
     let entropy: Vec<_> = [0u64, 7, 8]
         .into_iter()
         .flat_map(u64::to_be_bytes)
         .collect();
     assert_eq!(
-        publish::attachment(&directory, &image, true, &mut Cursor::new(entropy)),
+        process(
+            &mut Cursor::new(record),
+            &directory,
+            &TOKEN,
+            &mut Cursor::new(entropy)
+        ),
         (Status::Published, 8)
     );
     let mut volume = open_attachment(&directory, NonZeroU64::new(8).unwrap(), IMAGE_SIZE).unwrap();
