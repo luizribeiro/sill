@@ -37,6 +37,7 @@ mod smp;
 mod smp_mmio;
 pub(crate) mod smp_run;
 pub(crate) mod storage;
+mod storage_admission;
 mod tables;
 mod uart;
 mod upstream;
@@ -196,20 +197,53 @@ pub fn run(
     if demand_application {
         demand::report();
     }
-    let mut startup = storage_ready.then(|| {
-        storage::Startup::new(
-            tsc_khz.expect("storage startup requires a TSC rate"),
-            storage_read_only,
-            storage_select,
-        )
-    });
+    let mut startup = [
+        storage_ready.then(|| {
+            storage::Startup::new(
+                tsc_khz.expect("storage startup requires a TSC rate"),
+                storage_read_only,
+                storage_select,
+            )
+        }),
+        None,
+    ];
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; MAX_GUESTS];
     let mut revocation = demand::revocation::Revocation::Dormant;
     let mut managed_retirement = EagerRetirement::new();
     loop {
         for &role in roles {
-            if !runnable(role, &stopped, lifecycle.as_ref()) {
+            // A Driver can claim an attachment before the operator creates its guest.
+            if role.is_application() {
+                let peer = role == GuestRole::ApplicationPeer;
+                match storage_admission::advance(
+                    peer,
+                    &mut startup,
+                    &mut stopped[role.slot()],
+                    lifecycle.as_mut(),
+                    storage::Startup::state,
+                ) {
+                    storage_admission::Update::NoGate => {}
+                    storage_admission::Update::Waiting | storage_admission::Update::Cancelled => {
+                        continue;
+                    }
+                    storage_admission::Update::Ready => {
+                        let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY");
+                    }
+                    storage_admission::Update::Expired => {
+                        let _ = writeln!(Serial, "\nSILL_STORAGE_STARTUP_EXPIRED");
+                        continue;
+                    }
+                }
+                if !storage_admission::entry_allowed(
+                    peer,
+                    stopped[role.slot()],
+                    lifecycle.as_ref(),
+                    &startup,
+                ) {
+                    continue;
+                }
+            } else if !runnable(role, &stopped, lifecycle.as_ref()) {
                 continue;
             }
             if demand_application && role == GuestRole::Driver {
@@ -228,22 +262,6 @@ pub fn run(
                 && let Some(next) = &mut replacement
             {
                 next.prepare(&mut managed_retirement, tsc_khz.expect("managed TSC rate"));
-            }
-            if role == GuestRole::Application
-                && let Some(gate) = &startup
-            {
-                match gate.state() {
-                    storage::StartupState::Waiting => continue,
-                    storage::StartupState::Ready => {
-                        startup = None;
-                        let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY");
-                    }
-                    storage::StartupState::Expired => {
-                        stopped[role.slot()] = true;
-                        let _ = writeln!(Serial, "\nSILL_STORAGE_STARTUP_EXPIRED");
-                        continue;
-                    }
-                }
             }
             let selected_replacement = replacement
                 .as_ref()
@@ -272,6 +290,9 @@ pub fn run(
                     if let Some(network) = &mut network {
                         network.poll(role, role_legacy, |candidate| {
                             runnable(candidate, &stopped, lifecycle.as_ref())
+                                && (!candidate.is_application()
+                                    || startup[candidate.slot() - GuestRole::Application.slot()]
+                                        .is_none())
                         });
                     }
                     if let Some(storage) = &mut storage {
