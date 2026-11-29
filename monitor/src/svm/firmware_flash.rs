@@ -4,6 +4,10 @@ use core::ops::Range;
 #[path = "firmware_flash/tests.rs"]
 mod tests;
 
+#[cfg(kani)]
+#[path = "firmware_flash/proof.rs"]
+mod proof;
+
 const SECTOR_BYTES: usize = 4096;
 const READY: u8 = 0x80;
 const ERASE_ERROR: u8 = 0x20;

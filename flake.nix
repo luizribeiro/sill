@@ -662,6 +662,7 @@
               ./tests
               touch "$out"
             '';
+        firmware-flash-proof = rustProof "sill-firmware-flash-proof" "firmware_flash";
         firmware-pci-proof = rustProof "sill-firmware-pci-proof" "firmware_pci";
         firmware-apic-base-proof = rustProof "sill-firmware-apic-base-proof" "firmware_apic_base";
         firmware-fwcfg-proof = rustProof "sill-firmware-fwcfg-proof" "firmware_fwcfg";
