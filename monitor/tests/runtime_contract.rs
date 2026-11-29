@@ -7,6 +7,8 @@ mod eager_retirement;
 #[path = "../src/svm/demand/revocation.rs"]
 mod revocation;
 
+#[path = "../src/svm/firmware_apic/base.rs"]
+mod firmware_apic_base;
 #[path = "../src/svm/io.rs"]
 mod io;
 #[path = "../src/svm/lifecycle/mod.rs"]

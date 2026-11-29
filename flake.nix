@@ -537,6 +537,7 @@
         frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
         firmware-rom-proof = rustProof "sill-firmware-rom-proof" "firmware_rom";
         firmware-pci-proof = rustProof "sill-firmware-pci-proof" "firmware_pci";
+        firmware-apic-base-proof = rustProof "sill-firmware-apic-base-proof" "firmware_apic_base";
         locked-rtc-proof = rustProof "sill-locked-rtc-proof" "locked_rtc";
         revocation-proof = rustProof "sill-revocation-proof" "revocation";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
