@@ -49,6 +49,19 @@ impl Aperture {
         self.0..self.0 + PAGE_BYTES
     }
 
+    pub(crate) fn read_only_uc_leaf(&self) -> u64 {
+        const PRESENT: u64 = 1;
+        const CACHE_DISABLE: u64 = 1 << 4;
+        const WRITE_THROUGH: u64 = 1 << 3;
+        const NO_EXECUTE: u64 = 1 << 63;
+        self.0 | PRESENT | CACHE_DISABLE | WRITE_THROUGH | NO_EXECUTE
+    }
+
+    pub(crate) fn read_offset(&self, address: u64) -> Option<u64> {
+        let offset = address.checked_sub(self.0)?;
+        (offset.is_multiple_of(8) && offset <= PAGE_BYTES - 8).then_some(offset)
+    }
+
     /// The caller supplies ordered, naturally aligned 64-bit reads of the admitted page.
     pub(crate) fn observe(
         &self,

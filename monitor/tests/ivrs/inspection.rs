@@ -83,3 +83,20 @@ fn aborts_on_the_first_inaccessible_or_configured_register() {
         }
     }
 }
+
+#[test]
+fn authorizes_only_complete_aligned_reads_and_a_supervisor_uc_nx_leaf() {
+    let ap = Aperture::admit(true, &CAPABILITY).unwrap();
+    assert_eq!(ap.read_only_uc_leaf(), 0x8000_0000_fed8_0019);
+    assert_eq!(ap.read_offset(0xfed8_0ff8), Some(0xff8));
+    for address in [
+        0,
+        0xfed7_fff8,
+        0xfed8_0001,
+        0xfed8_0fff,
+        0xfed8_1000,
+        u64::MAX,
+    ] {
+        assert_eq!(ap.read_offset(address), None);
+    }
+}
