@@ -126,3 +126,32 @@ fn an_operator_stop_stays_terminal_after_delayed_storage_and_create() {
         other
     );
 }
+
+#[kani::proof]
+fn a_guest_exit_closes_its_entry_gate_without_blocking_its_peer() {
+    let peer: bool = kani::any();
+    let shutdown: bool = kani::any();
+    let stopped: bool = kani::any();
+    let mut slots = Slots::new(true);
+    let gates: [Option<()>; 2] = [None; 2];
+    command(&mut slots, peer, 1);
+    command(&mut slots, !peer, 1);
+    slots.get_mut(peer).unwrap().record_entry(true);
+    slots.get_mut(!peer).unwrap().record_entry(true);
+    assert!(entry_allowed(peer, false, Some(&slots), &gates));
+    assert!(entry_allowed(!peer, false, Some(&slots), &gates));
+    let other = status(&mut slots, !peer);
+
+    slots.get_mut(peer).unwrap().record_exit(shutdown);
+    let id = u32::from(peer) + 1;
+    let terminal = (if shutdown { 0x0200_0301 } else { 0x0300_0401 }) | (id << 16);
+    assert_eq!(status(&mut slots, peer), terminal);
+    assert!(!entry_allowed(peer, stopped, Some(&slots), &gates));
+    command(&mut slots, peer, 1);
+    assert_eq!(status(&mut slots, peer), terminal);
+    command(&mut slots, peer, 2);
+    assert_eq!(status(&mut slots, peer), terminal);
+    assert!(!entry_allowed(peer, stopped, Some(&slots), &gates));
+    assert_eq!(status(&mut slots, !peer), other);
+    assert!(entry_allowed(!peer, false, Some(&slots), &gates));
+}
