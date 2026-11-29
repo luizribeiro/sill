@@ -86,6 +86,34 @@ mod tables {
     }
 
     #[kani::proof]
+    #[kani::unwind(34)]
+    fn watchdog_ports_intercept_complete_and_crossing_io() {
+        use super::locked_iopm::intercepts;
+
+        // Exercise an entire NE2K-sized grant across the protected ports, even
+        // though the real assignment rejects BAR addresses in this region.
+        let ports = (0x430, 0x44f);
+        initialize_permissions(kani::any(), Some(ports), kani::any());
+        let enabled: bool = kani::any();
+        set_driver_ports(ports, enabled);
+
+        let port: u16 = kani::any();
+        let width: u8 = kani::any();
+        kani::assume(matches!(width, 1 | 2 | 4));
+        kani::assume(port <= 0x444 && u32::from(port) + u32::from(width) > 0x441);
+        // SAFETY: The harness exclusively owns both initialized guest bitmaps.
+        let iopm = unsafe { &*addr_of!(IOPM) };
+        assert!(intercepts(&iopm[GuestRole::Driver.slot()].0, port, width));
+        assert!(intercepts(&iopm[GuestRole::Application.slot()].0, port, width));
+        for adjacent in [0x440, 0x445] {
+            assert_eq!(
+                intercepts(&iopm[GuestRole::Driver.slot()].0, adjacent, 1),
+                !enabled
+            );
+        }
+    }
+
+    #[kani::proof]
     #[kani::unwind(32)]
     fn msr_permissions_match_the_native_guest_allowlist() {
         let slot: u16 = kani::any();

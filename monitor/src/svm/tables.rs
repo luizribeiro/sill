@@ -1,4 +1,7 @@
-use core::ptr::{addr_of, addr_of_mut, write_volatile};
+use core::{
+    ops::RangeInclusive,
+    ptr::{addr_of, addr_of_mut, write_volatile},
+};
 
 use crate::memory::{self, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE, MAX_GUESTS};
 
@@ -20,6 +23,7 @@ const DEVICE_PORTS: &[(u16, u16)] = &[
     (0xa0, 0xa1),
     (0x3f8, 0x3ff),
 ];
+const IB700_PORTS: RangeInclusive<u16> = 0x441..=0x444;
 const GUEST_MSRS: &[u32] = &[
     0x174, 0x175, 0x176, 0x277, 0xc0000080, 0xc0000081, 0xc0000082, 0xc0000083, 0xc0000084,
     0xc0000100, 0xc0000101, 0xc0000102,
@@ -115,12 +119,13 @@ pub fn lock_application_io() {
 }
 
 fn set_ports(io: &mut [u8], (first, last): (u16, u16), enabled: bool) {
-    for port in usize::from(first)..=usize::from(last) {
-        let mask = 1 << (port % 8);
-        if enabled {
-            io[port / 8] &= !mask;
+    for port in first..=last {
+        let bit = usize::from(port);
+        let mask = 1 << (bit % 8);
+        if enabled && !IB700_PORTS.contains(&port) {
+            io[bit / 8] &= !mask;
         } else {
-            io[port / 8] |= mask;
+            io[bit / 8] |= mask;
         }
     }
 }
