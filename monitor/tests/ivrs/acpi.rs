@@ -1,6 +1,7 @@
 use crate::{
     acpi::{AcpiError, FirmwareMemory, Region, find_ivrs},
     discovery::TABLE,
+    ivrs::ParseError,
 };
 
 const ROOT: u64 = 0x10000;
@@ -126,4 +127,68 @@ fn rejects_short_overlapping_unsorted_or_wrapping_memory_spans() {
     ] {
         assert_eq!(memory.read(address, length), Err(AcpiError::MissingSpan));
     }
+}
+#[test]
+fn requires_the_selected_root_and_full_ivrs_to_fit_checked_spans() {
+    let rsdp = rsdp(1, Some(ROOT));
+    let valid = table(b"XSDT", &IVRS.to_le_bytes());
+    let mut bad_checksum = valid.clone();
+    bad_checksum[9] ^= 1;
+    let mut bad_revision = valid.clone();
+    bad_revision[8] = 2;
+    checksum(&mut bad_revision, 9);
+    for (root, ivrs, error) in [
+        (&valid[..35], TABLE.as_slice(), AcpiError::MissingSpan),
+        (&valid[..43], TABLE.as_slice(), AcpiError::MissingSpan),
+        (
+            valid.as_slice(),
+            &TABLE[..TABLE.len() - 1],
+            AcpiError::MissingSpan,
+        ),
+        (
+            table(b"XSDT", &[0]).as_slice(),
+            TABLE.as_slice(),
+            AcpiError::Root,
+        ),
+        (
+            table(b"RSDT", &IVRS.to_le_bytes()).as_slice(),
+            TABLE.as_slice(),
+            AcpiError::Root,
+        ),
+        (bad_revision.as_slice(), TABLE.as_slice(), AcpiError::Root),
+        (
+            bad_checksum.as_slice(),
+            TABLE.as_slice(),
+            AcpiError::Checksum,
+        ),
+    ] {
+        let regions = [
+            Region {
+                address: ROOT,
+                bytes: root,
+            },
+            Region {
+                address: IVRS,
+                bytes: ivrs,
+            },
+        ];
+        assert_eq!(
+            find_ivrs(&rsdp, &FirmwareMemory::new(&regions).unwrap()).err(),
+            Some(error)
+        );
+    }
+    let mut ivrs = TABLE;
+    ivrs[9] ^= 1;
+    let regions = [
+        Region {
+            address: ROOT,
+            bytes: &valid,
+        },
+        Region {
+            address: IVRS,
+            bytes: &ivrs,
+        },
+    ];
+    let result = find_ivrs(&rsdp, &FirmwareMemory::new(&regions).unwrap());
+    assert_eq!(result.err(), Some(AcpiError::Ivrs(ParseError::Checksum)));
 }
