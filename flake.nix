@@ -389,6 +389,14 @@
           ./monitor/src/svm/firmware_pm_timer.rs
         ];
       };
+      proofSources.firmware_flash = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/firmware_flash.rs
+          ./monitor/src/svm/firmware_flash.rs
+          ./monitor/src/svm/firmware_flash
+        ];
+      };
       rustProof =
         name: proof:
         pkgs.runCommandCC name { nativeBuildInputs = [ kani ]; } ''
@@ -647,6 +655,13 @@
         shared-frame-proof = rustProof "sill-shared-frame-proof" "shared_frames";
         frame-pool-proof = rustProof "sill-frame-pool-proof" "frame_pool";
         firmware-rom-proof = rustProof "sill-firmware-rom-proof" "firmware_rom";
+        firmware-flash-model =
+          pkgs.runCommandCC "sill-firmware-flash-model" { nativeBuildInputs = [ toolchain ]; }
+            ''
+              rustc --edition=2024 --test ${proofSources.firmware_flash}/proofs/firmware_flash.rs -o tests
+              ./tests
+              touch "$out"
+            '';
         firmware-pci-proof = rustProof "sill-firmware-pci-proof" "firmware_pci";
         firmware-apic-base-proof = rustProof "sill-firmware-apic-base-proof" "firmware_apic_base";
         firmware-fwcfg-proof = rustProof "sill-firmware-fwcfg-proof" "firmware_fwcfg";
