@@ -1,7 +1,7 @@
+import argparse
 import pathlib
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -31,7 +31,10 @@ def boot(qemu, image, device):
                     line = line.lstrip(b"\r")
                     if line.startswith(b"SILL_MONITOR_ERROR"):
                         raise RuntimeError(line.decode())
-                    if line.startswith((b"SILL_BOOT_MULTIBOOT2_", b"SILL_HOST_IV", b"SILL_MONITOR_READY")):
+                    if line.startswith((
+                        b"SILL_BOOT_MULTIBOOT2_", b"SILL_HOST_IV",
+                        b"SILL_HOST_AMDVI_PCI", b"SILL_MONITOR_READY",
+                    )):
                         events.append(line)
                     if line == b"SILL_LINUX_USERSPACE_READY":
                         return events
@@ -41,19 +44,27 @@ def boot(qemu, image, device):
 
 
 if __name__ == "__main__":
-    qemu, image = sys.argv[1:]
+    parser = argparse.ArgumentParser()
+    parser.add_argument("qemu")
+    parser.add_argument("image")
+    parser.add_argument("--pci", action="store_true")
+    args = parser.parse_args()
+
     identity = b" segment=0000 requester=0010 cap=40 mmio=fed80000"
     for device in [True, False]:
         expected = [b"SILL_BOOT_MULTIBOOT2_RAM_VERIFIED"]
         if device:
-            expected += [
-                b"SILL_HOST_IVRS_PRESENT",
-                b"SILL_HOST_IVHD kind=10" + identity,
-                b"SILL_HOST_IVHD kind=11" + identity,
-            ]
+            expected.append(b"SILL_HOST_IVRS_PRESENT")
+            for kind in [b"10", b"11"]:
+                expected.append(b"SILL_HOST_IVHD kind=" + kind + identity)
+                if args.pci:
+                    expected.append(
+                        b"SILL_HOST_AMDVI_PCI_CORROBORATED kind=" + kind + identity
+                        + b" aperture-enabled=false"
+                    )
         else:
             expected.append(b"SILL_HOST_IVRS_ABSENT")
         expected.append(b"SILL_MONITOR_READY")
-        observed = boot(qemu, image, device)
+        observed = boot(args.qemu, args.image, device)
         if observed != expected:
             raise RuntimeError(f"Unexpected MB2 discovery sequence ({device=}): {observed!r}")

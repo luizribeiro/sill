@@ -274,6 +274,7 @@
       multiboot2Image = pkgs.callPackage ./nix/multiboot2-image.nix {
         monitor = bootImage.override { cargoFeatures = [ "ovmf-boot" ]; };
       };
+      multiboot2PciImage = multiboot2Image.override { pciCorroboration = true; };
       edk2Image = firmwareImage (
         pkgs.runCommand "sill-qemu-edk2-rom" { } ''
           cd ${pkgs.qemu}/share/qemu
@@ -435,6 +436,7 @@
         default = bootImage;
         boot-image = bootImage;
         multiboot2-image = multiboot2Image;
+        multiboot2-pci-image = multiboot2PciImage;
         uefi-boot-disk = uefiBootDisk;
         boot-image-sizes = bootImageSizes;
         linux-smp-image = linuxSmpImage;
@@ -613,6 +615,11 @@
         multiboot2 = pkgs.runCommand "sill-multiboot2" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
             ${multiboot2Image}/sill.iso
+          touch "$out"
+        '';
+        multiboot2-pci = pkgs.runCommand "sill-multiboot2-pci" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            ${multiboot2PciImage}/sill.iso --pci
           touch "$out"
         '';
         multiboot2-contract =

@@ -1,9 +1,11 @@
 {
   grub2_efi,
+  lib,
   mtools,
   runCommand,
   xorriso,
   monitor,
+  pciCorroboration ? false,
 }:
 
 runCommand "sill-multiboot2-image"
@@ -22,7 +24,7 @@ runCommand "sill-multiboot2-image"
     serial --unit=0 --speed=115200
     terminal_output serial
     menuentry Sill {
-      multiboot2 /boot/sill-monitor.bin sill.boot.ivrs
+      multiboot2 /boot/sill-monitor.bin sill.boot.ivrs${lib.optionalString pciCorroboration " sill.boot.ivrs-pci"}
       boot
     }
     GRUB
