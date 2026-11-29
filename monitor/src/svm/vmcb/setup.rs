@@ -29,7 +29,7 @@ impl Vmcb {
         preemption: bool,
         asid: NonZeroU32,
     ) {
-        let cooperative_tsc = virtual_legacy && !preemption;
+        let cooperative = virtual_legacy && !preemption;
         self.write(
             0x0c,
             INTERCEPT_CPUID
@@ -39,12 +39,15 @@ impl Vmcb {
                 | INTERCEPT_MSR
                 | INTERCEPT_SHUTDOWN
                 | if preemption { INTERCEPT_INTR } else { 0 }
-                | if virtual_legacy { INTERCEPT_PAUSE } else { 0 }
-                | if cooperative_tsc { INTERCEPT_RDTSC } else { 0 },
+                | if cooperative {
+                    INTERCEPT_PAUSE | INTERCEPT_RDTSC
+                } else {
+                    0
+                },
         );
         self.write(
             0x10,
-            INTERCEPT_SVM | if cooperative_tsc { INTERCEPT_RDTSCP } else { 0 },
+            INTERCEPT_SVM | if cooperative { INTERCEPT_RDTSCP } else { 0 },
         );
         self.write(0x40, io);
         self.write(0x48, msrs);
@@ -98,5 +101,28 @@ impl Vmcb {
         self.write(offset + 2, flags);
         self.write(offset + 4, limit);
         self.write(offset + 8, base);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn preemptive_guests_yield_to_interrupts_without_trapping_pause() {
+    #[repr(C, align(4096))]
+    struct AlignedVmcb(Vmcb);
+
+    for (legacy, preemptive, expected) in [
+        (false, false, 0),
+        (true, false, INTERCEPT_PAUSE | INTERCEPT_RDTSC),
+        (true, true, INTERCEPT_INTR),
+    ] {
+        let mut storage = AlignedVmcb(Vmcb::zero());
+        let vmcb = &mut storage.0;
+        vmcb.initialize(0, 0, 0, 0, legacy, preemptive, Vmcb::DEFAULT_ASID);
+        let relevant = INTERCEPT_INTR | INTERCEPT_PAUSE | INTERCEPT_RDTSC;
+        assert_eq!((vmcb.read(0x08) >> 32) as u32 & relevant, expected);
+        assert_eq!(
+            vmcb.read(0x10) as u32 & INTERCEPT_RDTSCP != 0,
+            legacy && !preemptive
+        );
     }
 }
