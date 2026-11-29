@@ -182,7 +182,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
     let locked_application_io = boot_options::locked_application_io(
         arguments,
-        roles.len() == 2 && !networking && !storage_mailbox && !demand && !smp && !guest_serial,
+        roles.len() == 2 && !networking && !storage_mailbox && !demand && !smp,
     );
     if smp
         || locked_application_io

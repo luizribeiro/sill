@@ -11,7 +11,7 @@ DRIVER, APP = "driver", "application"
 RESULT = re.compile(rb"(?:^|\n)SILL_CTL_EXIT=(\d+)\n")
 
 
-def exercise(process, paths, qmp, deadline):
+def exercise(process, paths, qmp, deadline, locked_io):
     output = {name: bytearray() for name in (*paths, "monitor")}
     app_may_run = False
 
@@ -51,6 +51,9 @@ def exercise(process, paths, qmp, deadline):
 
         try:
             resume(qmp, process, deadline)
+            if locked_io:
+                wait(lambda data: b"SILL_APPLICATION_IO_LOCKED" in data.splitlines(),
+                     "Application PIO lock", "monitor")
             ready(DRIVER)
             print("Driver Linux shell ready.", flush=True)
             command(DRIVER, b"sillctl status", b"state=empty id=0 reason=0")
@@ -87,13 +90,15 @@ def main():
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
     parser.add_argument("--timeout", type=float, default=600)
     parser.add_argument("--timings", action="store_true", help="report create to first Application shell response")
+    parser.add_argument("--locked-io", action="store_true", help="trap all Application port I/O")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a finite positive number")
 
+    profile = ("sill.manage", "sill.app.lock-io") if args.locked_io else ("sill.manage",)
     try:
-        with guest(args.qemu, args.boot_image, (DRIVER, APP), ("sill.manage",)) as (process, paths, qmp):
-            create_to_response = exercise(process, paths, qmp, time.monotonic() + args.timeout)
+        with guest(args.qemu, args.boot_image, (DRIVER, APP), profile) as (process, paths, qmp):
+            create_to_response = exercise(process, paths, qmp, time.monotonic() + args.timeout, args.locked_io)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified Driver-controlled lifecycle and continuing Driver shell.")
