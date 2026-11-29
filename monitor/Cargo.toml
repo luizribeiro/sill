@@ -10,6 +10,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [features]
 firmware-image = []
+firmware-vars = ["firmware-image"]
 linux-smp-fixture = []
 ovmf-boot = []
 

@@ -52,6 +52,21 @@ impl FirmwareRom {
         }
     }
 
+    #[cfg(any(test, kani, feature = "firmware-vars"))]
+    pub(crate) fn variable_window(self, host: usize, bytes: usize) -> Option<VariableWindow> {
+        let code = ROM_TOP - self.size;
+        let guest = code.checked_sub(bytes)?;
+        let end = host.checked_add(bytes)?;
+        (guest >= ROM_TOP - ROM_MAX
+            && bytes != 0
+            && bytes.is_multiple_of(PAGE_SIZE)
+            && host >= PAGE_SIZE
+            && host.is_multiple_of(PAGE_SIZE)
+            && end <= crate::memory::GUEST_BASE
+            && (end <= self.host || host >= self.host + self.size))
+            .then_some(VariableWindow { guest, host, bytes })
+    }
+
     pub(super) fn page(self, guest: usize) -> Option<u64> {
         Some((self.host + self.offset(guest)?) as u64 | READ_EXECUTE)
     }
@@ -86,6 +101,35 @@ impl FirmwareRom {
         } else {
             None
         }
+    }
+}
+
+#[cfg(any(test, kani, feature = "firmware-vars"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct VariableWindow {
+    guest: usize,
+    host: usize,
+    bytes: usize,
+}
+
+#[cfg(any(test, kani, feature = "firmware-vars"))]
+impl VariableWindow {
+    pub(crate) fn guest(self) -> usize {
+        self.guest
+    }
+
+    pub(crate) fn host(self) -> usize {
+        self.host
+    }
+
+    pub(crate) fn bytes(self) -> usize {
+        self.bytes
+    }
+
+    pub(crate) fn offset(self, address: usize) -> Option<usize> {
+        address
+            .checked_sub(self.guest)
+            .filter(|offset| *offset < self.bytes)
     }
 }
 

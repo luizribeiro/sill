@@ -36,3 +36,38 @@ fn firmware_rom_admission_and_leaf_permissions() {
         }
     }
 }
+
+#[kani::proof]
+fn firmware_variable_window_excludes_rom_and_guest_ram_backing() {
+    let code_host: usize = kani::any();
+    let code_size: usize = kani::any();
+    let Some(rom) = FirmwareRom::new(code_host, code_size) else {
+        return;
+    };
+    let vars_host: usize = kani::any();
+    let vars_size: usize = kani::any();
+    let address: usize = kani::any();
+    let window = rom.variable_window(vars_host, vars_size);
+    let vars_end = vars_host as u128 + vars_size as u128;
+    let code_end = code_host as u128 + code_size as u128;
+    assert_eq!(
+        window.is_some(),
+        vars_size > 0
+            && vars_size % 4096 == 0
+            && vars_host >= 4096
+            && vars_host % 4096 == 0
+            && vars_size as u128 + code_size as u128 <= 0x400000
+            && vars_end <= 0x0800_0000
+            && (vars_end <= code_host as u128 || vars_host as u128 >= code_end)
+    );
+    if let Some(window) = window {
+        assert_eq!(window.host(), vars_host);
+        assert_eq!(window.bytes(), vars_size);
+        assert_eq!(window.guest() + window.bytes() + code_size, 0x1_0000_0000);
+        if let Some(offset) = window.offset(address) {
+            assert!(offset < vars_size);
+            assert_eq!(window.guest() + offset, address);
+            assert!(!rom.contains(address));
+        }
+    }
+}
