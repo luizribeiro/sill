@@ -218,6 +218,10 @@ Keep an output link for each retained release. The updater checks both Linux gue
 
 Run `nix build -L .#checks.x86_64-linux.appliance-paired-storage-rollback` to verify rollback and recovery of both operator disks.
 
+To allow one restart after an activated QEMU process fails, use `nix run .#appliance-run -- --restart-on-failure ./paired-state`. The launcher waits for the old process to exit and holds both leases through replacement. After the new console directory appears, reconnect and issue both Driver Create commands again. A clean exit, operator stop, or failure before both attachments are accepted ends the launch.
+
+Run `nix build -L .#checks.x86_64-linux.appliance-paired-storage-supervisor` to verify the restart and terminal cases.
+
 ## Start and stop the Application VM
 
 Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.
