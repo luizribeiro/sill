@@ -1,7 +1,12 @@
 const APPLICATION: &[u8] = b"sill.demand.app-pages=";
 const TOTAL: &[u8] = b"sill.demand.total-pages=";
 
-pub(crate) fn app_backing_limit(arguments: &[u8], enabled: bool, full_guest: usize) -> usize {
+pub(crate) fn app_backing_limit(
+    arguments: &[u8],
+    enabled: bool,
+    full_guest: usize,
+    applications: usize,
+) -> usize {
     let app = page_count(arguments, APPLICATION);
     let total = page_count(arguments, TOTAL);
     assert!(
@@ -11,10 +16,11 @@ pub(crate) fn app_backing_limit(arguments: &[u8], enabled: bool, full_guest: usi
     let full_total = full_guest
         .checked_mul(2)
         .expect("dual guest backing capacity overflow");
-    let app = app.unwrap_or(full_guest);
+    let per_application = full_guest / applications;
+    let app = app.unwrap_or(per_application);
     let total = total.unwrap_or(full_total);
     assert!(
-        app <= full_guest,
+        app <= per_application,
         "Application backing limit exceeds its arena"
     );
     assert!(
@@ -22,7 +28,7 @@ pub(crate) fn app_backing_limit(arguments: &[u8], enabled: bool, full_guest: usi
         "total guest backing budget exceeds both arenas"
     );
     assert!(
-        full_guest + app <= total,
+        full_guest + app * applications <= total,
         "requested guest backing exceeds the total budget"
     );
     app
@@ -49,16 +55,17 @@ fn page_count(arguments: &[u8], key: &[u8]) -> Option<usize> {
 #[cfg(test)]
 #[test]
 fn retains_default_capacity_and_admits_exact_budget() {
-    assert_eq!(app_backing_limit(b"", false, 65_536), 65_536);
+    assert_eq!(app_backing_limit(b"", false, 65_536, 1), 65_536);
     assert_eq!(
-        app_backing_limit(b"sill.demand.app-pages=104", true, 65_536),
+        app_backing_limit(b"sill.demand.app-pages=104", true, 65_536, 1),
         104
     );
     assert_eq!(
         app_backing_limit(
             b"sill.demand.app-pages=104 sill.demand.total-pages=65640",
             true,
-            65_536
+            65_536,
+            1,
         ),
         104,
     );
@@ -80,12 +87,29 @@ fn rejects_budget_below_the_sum_and_malformed_limits() {
         "sill.demand.app-pages=2 sill.demand.app-pages=3",
     ] {
         assert!(
-            std::panic::catch_unwind(|| app_backing_limit(arguments.as_bytes(), true, 65_536))
+            std::panic::catch_unwind(|| app_backing_limit(arguments.as_bytes(), true, 65_536, 1))
                 .is_err()
         );
     }
     assert!(
-        std::panic::catch_unwind(|| app_backing_limit(b"sill.demand.app-pages=104", false, 65_536))
-            .is_err()
+        std::panic::catch_unwind(|| app_backing_limit(
+            b"sill.demand.app-pages=104",
+            false,
+            65_536,
+            1
+        ))
+        .is_err()
     );
+}
+
+#[cfg(test)]
+#[test]
+fn shared_admission_reserves_both_application_caps() {
+    assert_eq!(app_backing_limit(b"", true, 65_536, 2), 32_768);
+    for (total, admitted) in [(65_744, true), (65_743, false)] {
+        let arguments = format!("sill.demand.app-pages=104 sill.demand.total-pages={total}");
+        let result =
+            std::panic::catch_unwind(|| app_backing_limit(arguments.as_bytes(), true, 65_536, 2));
+        assert_eq!(result.ok(), admitted.then_some(104));
+    }
 }

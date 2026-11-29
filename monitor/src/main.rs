@@ -183,6 +183,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         arguments,
         demand,
         memory::GUEST_SIZE / svm::PAGE_SIZE,
+        1,
     );
     let storage_ready = boot_options::block_ready(
         arguments,
