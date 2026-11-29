@@ -293,13 +293,17 @@
         monitor = bootImage.override { cargoFeatures = [ "ovmf-boot" ]; };
       };
       multiboot2PciImage = multiboot2Image.override { pciCorroboration = true; };
+      edk2Firmware = pkgs.runCommand "sill-qemu-edk2-firmware" { } ''
+        cd ${pkgs.qemu}/share/qemu
+        test "$(wc -c < edk2-i386-vars.fd)" -eq 540672
+        test "$(wc -c < edk2-x86_64-code.fd)" -eq 3653632
+        mkdir -p "$out"
+        ln -s "$PWD/edk2-x86_64-code.fd" "$out/code.fd"
+        ln -s "$PWD/edk2-i386-vars.fd" "$out/vars.fd"
+      '';
       edk2Image = firmwareImage {
-        rom = pkgs.runCommand "sill-qemu-edk2-rom" { } ''
-          cd ${pkgs.qemu}/share/qemu
-          test "$(wc -c < edk2-i386-vars.fd)" -eq 540672
-          test "$(wc -c < edk2-x86_64-code.fd)" -eq 3653632
-          cat edk2-i386-vars.fd edk2-x86_64-code.fd > "$out"
-        '';
+        rom = "${edk2Firmware}/code.fd";
+        vars = "${edk2Firmware}/vars.fd";
       };
       uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
         toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
@@ -587,6 +591,12 @@
           pkgs.runCommand "sill-firmware-edk2-tpm-absent" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
               python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin tpm-absent
+              touch "$out"
+            '';
+        firmware-edk2-flash =
+          pkgs.runCommand "sill-firmware-edk2-flash" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin flash
               touch "$out"
             '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
