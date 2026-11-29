@@ -1,11 +1,60 @@
+use crate::ivrs::Ivhd;
+
 pub(crate) const CONFIG_BYTES: usize = 256;
 const SECURE_DEVICE: u8 = 0x0f;
 const AMDVI_CAP_TYPE: u8 = 3;
+const APERTURE_MASK: u64 = !0x3fff;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Function {
+    pub segment: u16,
+    pub requester: u16,
+}
 
 #[derive(Debug, Eq, PartialEq)]
-enum Error {
+pub(crate) struct Capability {
+    pub function: Function,
+    pub offset: u16,
+    pub mmio_base: u64,
+    pub aperture_enabled: bool,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) enum Error {
+    Identity,
+    MissingFunction,
     Chain,
     Capability,
+    Address,
+}
+
+/// Corroborate one firmware descriptor against the snapshot of its PCI function.
+pub(crate) fn corroborate(
+    unit: &Ivhd<'_>,
+    function: Function,
+    config: &[u8; CONFIG_BYTES],
+) -> Result<Capability, Error> {
+    if (function.segment, function.requester) != (unit.segment, unit.requester) {
+        return Err(Error::Identity);
+    }
+    if config[..2] == [0xff, 0xff] {
+        return Err(Error::MissingFunction);
+    }
+    if config[0x06] & (1 << 4) == 0 || config[0x0e] & 0x7f > 1 {
+        return Err(Error::Chain);
+    }
+
+    let raw_address = find_aperture(config, unit.capability_offset)?;
+    let mmio_base = raw_address & APERTURE_MASK;
+    if mmio_base == 0 || mmio_base != unit.mmio_base {
+        return Err(Error::Address);
+    }
+    Ok(Capability {
+        function,
+        offset: unit.capability_offset,
+        mmio_base,
+        aperture_enabled: raw_address & 1 != 0,
+    })
 }
 
 fn find_aperture(config: &[u8; CONFIG_BYTES], target: u16) -> Result<u64, Error> {
