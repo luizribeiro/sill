@@ -117,6 +117,16 @@
           SILL_GUEST_INITRD = "${operatorStorageGuest}/initramfs.cpio.gz";
         };
       };
+      storageLaunch = pkgs.writeShellApplication {
+        name = "sill-storage-launch";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          export PYTHONPATH=${./tests}
+          exec python3 ${./nix}/storage_launch.py \
+            --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            --monitor ${operatorStorageImage}/sill-monitor.bin "$@"
+        '';
+      };
       backendStopImage = bootImage.override {
         guestPaths = {
           SILL_GUEST_KERNEL = "${backendStopGuest}/bzImage";
@@ -325,6 +335,7 @@
         linux-smp-image = linuxSmpImage;
         guest = guest;
         storage-service = storageService;
+        storage-launch = storageLaunch;
         backend-stop-smoke = qemuCheck "sill-backend-stop-smoke" "${backendStopImage}/sill-monitor.bin" [
           "--timeout"
           "160"
@@ -354,6 +365,11 @@
       apps.${system}.appliance-update = {
         type = "app";
         program = "${applianceUpdate}/bin/sill-appliance-update";
+      };
+
+      apps.${system}.storage-launch = {
+        type = "app";
+        program = "${storageLaunch}/bin/sill-storage-launch";
       };
 
       devShells.${system}.default = pkgs.mkShell (
