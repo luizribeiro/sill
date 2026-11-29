@@ -91,6 +91,35 @@ fn sipi_resets_to_real_mode_with_the_application_tables() {
 }
 
 #[test]
+fn firmware_reset_uses_the_hidden_high_cs_base_and_reset_ip() {
+    #[repr(align(4096))]
+    struct AlignedVmcb(Vmcb);
+    let mut storage = AlignedVmcb(Vmcb::zero());
+    let vmcb = &mut storage.0;
+    vmcb.initialize(0, 0, 0, 0x100000, true, true, Vmcb::DEFAULT_ASID);
+    vmcb.set_rax(93);
+    vmcb.inject_irq(42);
+    vmcb.initialize_reset(0x1000, 0x4000, 0x6000);
+    let bytes = unsafe { std::slice::from_raw_parts(vmcb.address() as *const u8, 4096) };
+    let word = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
+    assert_eq!(
+        (word(0x40), word(0x48), word(0xb0)),
+        (0x1000, 0x4000, 0x6000)
+    );
+    assert_eq!(word(0x410), 0xffff_009b_f000);
+    assert_eq!(word(0x418), 0xffff_0000);
+    assert_eq!(word(0x418) + vmcb.rip(), 0xffff_fff0);
+    assert_eq!(word(0x4d0), 1 << 12);
+    assert_eq!(word(0x558), 0x6000_0010);
+    assert_eq!(word(0x570), 2);
+    assert_eq!(word(0x60) & (1 << 8), 0);
+    assert_eq!(
+        (vmcb.rip(), vmcb.rsp(), vmcb.rax(), vmcb.cr3(), vmcb.cr4()),
+        (0xfff0, 0, 0, 0, 0)
+    );
+}
+
+#[test]
 fn linux_svr_is_per_vcpu_and_init_resets_only_ap() {
     let addr = LAPIC_BASE + 0xf0;
     let mut capsule = GuestLapic::new();
