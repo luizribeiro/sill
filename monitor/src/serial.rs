@@ -3,6 +3,7 @@ use core::{arch::asm, fmt};
 const COM1: u16 = 0x3f8;
 const COM2: u16 = 0x2f8;
 const COM3: u16 = 0x3e8;
+const COM4: u16 = 0x2e8;
 const TX_POLL_LIMIT: usize = 4096;
 
 pub struct Serial;
@@ -28,6 +29,7 @@ pub(crate) struct ConsolePort(u16);
 impl ConsolePort {
     pub(crate) const DRIVER: Self = Self(COM2);
     pub(crate) const APPLICATION: Self = Self(COM3);
+    pub(crate) const REPLACEMENT: Self = Self(COM4);
 
     pub(crate) fn initialize(&self) {
         assert_ne!(input(self.0 + 5), 0xff, "guest serial port absent");
