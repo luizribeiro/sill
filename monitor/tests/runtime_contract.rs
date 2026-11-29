@@ -23,6 +23,8 @@ mod paging;
 mod pata;
 #[path = "../src/svm/pic/mod.rs"]
 mod pic;
+#[path = "../src/svm/legacy/rtc.rs"]
+mod rtc;
 #[path = "../src/serial.rs"]
 mod serial;
 #[path = "../src/svm/tables.rs"]

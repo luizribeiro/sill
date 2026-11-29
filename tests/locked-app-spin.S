@@ -22,6 +22,18 @@ application:
     in al, dx
     cmp al, 0xff
     jne unexpected
+    mov dx, 0x70
+    mov al, 0x8a
+    out dx, al
+    in al, dx
+    cmp al, 0x8a
+    jne unexpected
+    inc dx
+    mov al, 0xff
+    out dx, al
+    in al, dx
+    test al, al
+    jne unexpected
     mov esi, offset spin_entered
     call print
 spin:

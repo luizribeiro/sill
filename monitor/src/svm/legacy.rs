@@ -1,3 +1,5 @@
+mod rtc;
+
 use crate::serial::{ConsolePort, Serial};
 
 use super::{
@@ -14,6 +16,7 @@ pub struct Legacy {
     next_tick: u64,
     tick_cycles: u64,
     uart: Uart,
+    rtc: rtc::Rtc,
     console: Option<(ConsolePort, ConsoleOutput)>,
     serial_line: [u8; 1024],
     serial_len: usize,
@@ -26,6 +29,7 @@ impl Legacy {
             next_tick: 0,
             tick_cycles,
             uart: Uart::new(),
+            rtc: rtc::Rtc::unavailable(),
             console: None,
             serial_line: [0; 1024],
             serial_len: 0,
@@ -87,12 +91,15 @@ impl Legacy {
                 self.send_serial_byte(byte);
             }
         } else if io.input {
-            let Some(byte) = self.pic.read(io.port) else {
+            let Some(byte) = self.pic.read(io.port).or_else(|| self.rtc.read(io.port)) else {
                 return false;
             };
             value = byte;
-        } else if self.pic.write(io.port, vmcb.rax() as u8).is_none() {
-            return false;
+        } else {
+            let byte = vmcb.rax() as u8;
+            if self.pic.write(io.port, byte).is_none() && !self.rtc.write(io.port, byte) {
+                return false;
+            }
         }
         vmcb.finish_io(io, u32::from(value));
         true
