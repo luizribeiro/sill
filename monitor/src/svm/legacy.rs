@@ -95,13 +95,18 @@ impl Legacy {
                 self.send_serial_byte(byte);
             }
         } else if io.input {
-            let Some(byte) = self.pic.read(io.port).or_else(|| self.rtc.read(io.port)) else {
+            let Some(byte) = self
+                .pic
+                .read(io.port)
+                .or_else(|| self.rtc.read(io.port, timestamp))
+            else {
                 return false;
             };
             value = byte;
         } else {
             let byte = vmcb.rax() as u8;
-            if self.pic.write(io.port, byte).is_none() && !self.rtc.write(io.port, byte) {
+            if self.pic.write(io.port, byte).is_none() && !self.rtc.write(io.port, byte, timestamp)
+            {
                 return false;
             }
         }

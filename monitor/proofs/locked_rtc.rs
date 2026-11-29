@@ -13,23 +13,23 @@ fn each_guest_owns_an_inert_rtc_index() {
     let port: u16 = kani::any();
     kani::assume(port != 0x70 && port != 0x71);
 
-    assert!(peer.write(0x70, peer_index));
-    let peer_data = peer.read(0x71);
-    assert!(first.write(0x70, index));
-    assert_eq!(first.read(0x70), Some(index));
+    assert!(peer.write(0x70, peer_index, || 0));
+    let peer_data = peer.read(0x71, || 0);
+    assert!(first.write(0x70, index, || 0));
+    assert_eq!(first.read(0x70, || 0), Some(index));
     let expected = if (0x0a..=0x0d).contains(&(index & 0x7f)) {
         0
     } else {
         0xff
     };
-    assert_eq!(first.read(0x71), Some(expected));
-    assert!(first.write(0x71, data));
-    assert!(!first.write(port, data));
-    assert_eq!(first.read(port), None);
-    assert_eq!(first.read(0x70), Some(index));
-    assert_eq!(first.read(0x71), Some(expected));
-    assert_eq!(peer.read(0x70), Some(peer_index));
-    assert_eq!(peer.read(0x71), peer_data);
+    assert_eq!(first.read(0x71, || 0), Some(expected));
+    assert!(first.write(0x71, data, || 0));
+    assert!(!first.write(port, data, || 0));
+    assert_eq!(first.read(port, || 0), None);
+    assert_eq!(first.read(0x70, || 0), Some(index));
+    assert_eq!(first.read(0x71, || 0), Some(expected));
+    assert_eq!(peer.read(0x70, || 0), Some(peer_index));
+    assert_eq!(peer.read(0x71, || 0), peer_data);
 }
 
 #[kani::proof]
@@ -38,10 +38,10 @@ fn firmware_high_memory_registers_preserve_the_guest_extent() {
     let mut firmware = Rtc::firmware(bytes);
     let mut peer = Rtc::unavailable();
     let read = |rtc: &mut Rtc, index: u8| {
-        assert!(rtc.write(0x70, index | 0x80));
-        assert_eq!(rtc.read(0x70), Some(index | 0x80));
-        assert!(rtc.write(0x71, kani::any()));
-        rtc.read(0x71).unwrap()
+        assert!(rtc.write(0x70, index | 0x80, || 0));
+        assert_eq!(rtc.read(0x70, || 0), Some(index | 0x80));
+        assert!(rtc.write(0x71, kani::any(), || 0));
+        rtc.read(0x71, || 0).unwrap()
     };
     let actual = u64::from(u16::from_le_bytes([
         read(&mut firmware, 0x34),

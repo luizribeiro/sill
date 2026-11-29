@@ -29,7 +29,7 @@ impl Rtc {
         }
     }
 
-    pub(super) fn read(&self, port: u16) -> Option<u8> {
+    pub(super) fn read(&self, port: u16, _now: impl FnOnce() -> u64) -> Option<u8> {
         match port {
             INDEX => Some(self.index),
             // Status A reports no update in progress. Status D reports invalid time.
@@ -44,7 +44,7 @@ impl Rtc {
         }
     }
 
-    pub(super) fn write(&mut self, port: u16, value: u8) -> bool {
+    pub(super) fn write(&mut self, port: u16, value: u8, _now: impl FnOnce() -> u64) -> bool {
         match port {
             INDEX => self.index = value,
             DATA => {}
@@ -72,18 +72,18 @@ fn locked_rtc_reports_no_update_or_valid_time_and_owns_its_index() {
     let mut guest = Rtc::unavailable();
     let peer = Rtc::unavailable();
     for index in 0..=u8::MAX {
-        assert!(guest.write(INDEX, index));
-        assert_eq!(guest.read(INDEX), Some(index));
+        assert!(guest.write(INDEX, index, || 0));
+        assert_eq!(guest.read(INDEX, || 0), Some(index));
         let status = matches!(index & 0x7f, 0x0a..=0x0d);
         let expected = if status { 0 } else { u8::MAX };
-        assert_eq!(guest.read(DATA), Some(expected));
-        assert!(guest.write(DATA, !expected));
-        assert_eq!(guest.read(DATA), Some(expected));
-        assert_eq!(peer.read(INDEX), Some(0));
-        assert_eq!(peer.read(DATA), Some(u8::MAX));
+        assert_eq!(guest.read(DATA, || 0), Some(expected));
+        assert!(guest.write(DATA, !expected, || 0));
+        assert_eq!(guest.read(DATA, || 0), Some(expected));
+        assert_eq!(peer.read(INDEX, || 0), Some(0));
+        assert_eq!(peer.read(DATA, || 0), Some(u8::MAX));
     }
-    assert!(!guest.write(0x72, 0x0a));
-    assert_eq!(guest.read(0x72), None);
+    assert!(!guest.write(0x72, 0x0a, || 0));
+    assert_eq!(guest.read(0x72, || 0), None);
 }
 
 #[cfg(test)]
@@ -102,16 +102,16 @@ fn firmware_memory_fields_are_read_only_and_match_the_guest_extent() {
             (0x34, high),
         ] {
             for (lane, byte) in expected.to_le_bytes().into_iter().enumerate() {
-                assert!(rtc.write(INDEX, (index + lane as u8) | 0x80));
-                assert!(rtc.write(DATA, !byte));
-                assert_eq!(rtc.read(DATA), Some(byte));
+                assert!(rtc.write(INDEX, (index + lane as u8) | 0x80, || 0));
+                assert!(rtc.write(DATA, !byte, || 0));
+                assert_eq!(rtc.read(DATA, || 0), Some(byte));
             }
         }
         for index in 0x5b..=0x5d {
-            assert!(rtc.write(INDEX, index));
-            assert_eq!(rtc.read(DATA), Some(0));
+            assert!(rtc.write(INDEX, index, || 0));
+            assert_eq!(rtc.read(DATA, || 0), Some(0));
         }
-        assert!(rtc.write(INDEX, 0x36));
-        assert_eq!(rtc.read(DATA), Some(0xff));
+        assert!(rtc.write(INDEX, 0x36, || 0));
+        assert_eq!(rtc.read(DATA, || 0), Some(0xff));
     }
 }
