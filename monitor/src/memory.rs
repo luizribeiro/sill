@@ -4,6 +4,7 @@ pub const GUEST_BASE: usize = 128 * 1024 * 1024;
 pub const GUEST_SIZE: usize = 256 * 1024 * 1024;
 pub const GUEST_END: usize = GUEST_BASE + GUEST_SIZE;
 pub const DUAL_GUEST_END: usize = GUEST_END + GUEST_SIZE;
+pub const MAX_GUESTS: usize = 3;
 pub const STORAGE_MAILBOX_SIZE: usize = 0x11000;
 pub const STORAGE_MAILBOX_GPA: usize = GUEST_SIZE - STORAGE_MAILBOX_SIZE;
 
@@ -20,6 +21,7 @@ pub enum GuestRole {
     Single,
     Driver,
     Application,
+    ApplicationPeer,
 }
 
 pub struct BootRamLayout {
@@ -47,6 +49,7 @@ impl GuestRole {
         match self {
             Self::Single | Self::Driver => 0,
             Self::Application => 1,
+            Self::ApplicationPeer => 2,
         }
     }
 }

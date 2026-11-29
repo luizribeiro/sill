@@ -30,7 +30,7 @@ fn boot_command(
     let role_option = match role {
         GuestRole::Single => "",
         GuestRole::Driver => " sill.role=driver",
-        GuestRole::Application => " sill.role=application",
+        GuestRole::Application | GuestRole::ApplicationPeer => " sill.role=application",
     };
     let mut command = CommandLine::new();
     let base = if linux_smp {

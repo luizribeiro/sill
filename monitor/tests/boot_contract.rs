@@ -79,6 +79,11 @@ fn nested_page_directory_maps_exactly_the_reserved_guest_ram() {
     check_nested_page_directory(GuestRole::Single, GUEST_BASE, GUEST_END);
     check_nested_page_directory(GuestRole::Driver, GUEST_BASE, GUEST_END);
     check_nested_page_directory(GuestRole::Application, GUEST_END, DUAL_GUEST_END);
+    check_nested_page_directory(
+        GuestRole::ApplicationPeer,
+        DUAL_GUEST_END,
+        DUAL_GUEST_END + GUEST_SIZE,
+    );
 }
 
 fn check_nested_page_directory(role: GuestRole, base: usize, end: usize) {

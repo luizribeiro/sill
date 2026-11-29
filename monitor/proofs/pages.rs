@@ -16,6 +16,7 @@ fn per_role_page_directory_offsets_and_holes() {
         0 => GuestRole::Single,
         1 => GuestRole::Driver,
         2 => GuestRole::Application,
+        3 => GuestRole::ApplicationPeer,
         _ => return,
     };
     let index: usize = kani::any();
@@ -24,6 +25,7 @@ fn per_role_page_directory_offsets_and_holes() {
     let assigned_base = match role {
         GuestRole::Single | GuestRole::Driver => 128 * MIB,
         GuestRole::Application => 384 * MIB,
+        GuestRole::ApplicationPeer => 640 * MIB,
     };
     let entries = guest_page_directory(GuestRam::for_role(role));
     let entry = entries[index];
@@ -43,12 +45,14 @@ fn per_role_page_directory_offsets_and_holes() {
 }
 
 #[kani::proof]
-fn role_admission_slots_are_disjoint_when_dual() {
+fn role_admission_slots_are_disjoint() {
     let driver = GuestRam::for_role(GuestRole::Driver).base;
     let application = GuestRam::for_role(GuestRole::Application).base;
     assert!(driver >= 128 * MIB);
     assert!(driver + GUEST_BYTES <= application);
-    assert!(application + GUEST_BYTES <= 640 * MIB);
+    let peer = GuestRam::for_role(GuestRole::ApplicationPeer).base;
+    assert!(application + GUEST_BYTES <= peer);
+    assert!(peer + GUEST_BYTES <= 896 * MIB);
     assert_eq!(GuestRam::for_role(GuestRole::Single).base, driver);
     assert_eq!(GuestRole::Driver.boot_ram_size(true), 0x0ffef000);
     assert_eq!(GuestRole::Application.boot_ram_size(true), GUEST_BYTES);
