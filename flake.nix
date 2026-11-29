@@ -589,6 +589,18 @@
           ./contract
           touch "$out"
         '';
+        multiboot2 = pkgs.runCommand "sill-multiboot2" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            ${multiboot2Image}/sill.iso
+          touch "$out"
+        '';
+        multiboot2-contract =
+          pkgs.runCommandCC "sill-multiboot2-contract" { nativeBuildInputs = [ toolchain ]; }
+            ''
+              rustc --edition=2024 --test -D warnings ${./monitor}/tests/multiboot2_contract.rs -o contract
+              ./contract
+              touch "$out"
+            '';
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
         boot-ram-proof = rustProof "sill-boot-ram-proof" "boot_ram";
         demand-ram-proof = rustProof "sill-demand-ram-proof" "demand_ram";
