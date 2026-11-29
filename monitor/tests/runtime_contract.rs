@@ -27,6 +27,10 @@ mod pic;
 mod rtc;
 #[path = "../src/serial.rs"]
 mod serial;
+#[path = "../src/svm/storage_admission.rs"]
+mod storage_admission;
+#[path = "../src/svm/storage/startup.rs"]
+mod storage_startup;
 #[path = "../src/svm/tables.rs"]
 mod tables;
 #[path = "../src/svm/upstream/mod.rs"]
@@ -36,6 +40,10 @@ mod upstream;
 mod host_idt;
 #[path = "../src/svm/platform.rs"]
 mod platform;
+
+mod storage {
+    pub(super) use super::storage_startup::State as StartupState;
+}
 
 const PAGE_SIZE: usize = 4096;
 
