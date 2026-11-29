@@ -486,6 +486,10 @@
           PYTHONPATH=${./nix} python3 ${./tests}/qemu-storage-launch.py ${storageLaunch}/bin/sill-storage-launch
           touch "$out"
         '';
+        storage-client = pkgs.runCommand "sill-storage-client" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          PYTHONPATH=${./nix}:${./tests} python3 ${./tests}/storage-client-test.py
+          touch "$out"
+        '';
         storage-reopen =
           pkgs.runCommand "sill-storage-reopen"
             {

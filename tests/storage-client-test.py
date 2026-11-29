@@ -64,6 +64,16 @@ class UploadFile(unittest.TestCase):
         header = b"SILLUP01" + self.token + struct.pack("!BI", 0, len(body))
         self.assertEqual(self.connection.sendall.call_args_list, [call(header), call(body)])
 
+    def test_streams_one_mib_with_the_legacy_header(self):
+        chunk = b"R" * client.CHUNK_BYTES
+        chunks = client.IMAGE_SIZE // len(chunk)
+        self.path.write_bytes(chunk * chunks)
+        with client.open_image(self.path) as (image, length):
+            self.assertEqual(self.send(image, length), 23)
+        header = b"SILLUP01" + self.token + struct.pack("!BI", 1, client.IMAGE_SIZE)
+        self.assertEqual(self.connection.sendall.call_args_list, [call(header)] + [call(chunk)] * chunks)
+        self.connection.shutdown.assert_called_once_with(client.socket.SHUT_WR)
+
 
 class LaunchCapacity(unittest.TestCase):
     def launch(self, options, inspect=None):
