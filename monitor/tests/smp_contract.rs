@@ -99,7 +99,7 @@ fn firmware_reset_uses_the_hidden_high_cs_base_and_reset_ip() {
     vmcb.initialize(0, 0, 0, 0x100000, true, true, Vmcb::DEFAULT_ASID);
     vmcb.set_rax(93);
     vmcb.inject_irq(42);
-    vmcb.initialize_reset(0x1000, 0x4000, 0x6000);
+    vmcb.initialize_reset(0x1000, 0x4000, 0x6000, false, Vmcb::DEFAULT_ASID);
     let bytes = unsafe { std::slice::from_raw_parts(vmcb.address() as *const u8, 4096) };
     let word = |at| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap());
     assert_eq!(

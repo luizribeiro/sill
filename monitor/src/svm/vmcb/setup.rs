@@ -92,9 +92,16 @@ impl Vmcb {
         self.write(STATE + 0x268, 0x0007040600070406u64);
     }
 
-    pub fn initialize_reset(&mut self, io: u64, msrs: u64, nested: u64) {
+    pub fn initialize_reset(
+        &mut self,
+        io: u64,
+        msrs: u64,
+        nested: u64,
+        preemption: bool,
+        asid: NonZeroU32,
+    ) {
         *self = Self::zero();
-        self.initialize_controls(io, msrs, nested, true, false, Self::DEFAULT_ASID);
+        self.initialize_controls(io, msrs, nested, true, preemption, asid);
         self.initialize_real_mode(RESET_SEGMENT, RESET_BASE, RESET_IP);
     }
 
@@ -150,5 +157,33 @@ fn preemptive_guests_yield_to_interrupts_without_trapping_pause() {
             vmcb.read(0x10) as u32 & INTERCEPT_RDTSCP != 0,
             legacy && !preemptive
         );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn firmware_reset_preserves_role_controls() {
+    #[repr(C, align(4096))]
+    struct AlignedVmcb(Vmcb);
+
+    let mut storage = AlignedVmcb(Vmcb::zero());
+    let vmcb = &mut storage.0;
+    let relevant = INTERCEPT_INTR | INTERCEPT_PAUSE | INTERCEPT_RDTSC;
+    for (preemption, asid, expected) in [
+        (false, 1, INTERCEPT_PAUSE | INTERCEPT_RDTSC),
+        (true, 2, INTERCEPT_INTR),
+    ] {
+        vmcb.initialize_reset(
+            0x1000,
+            0x4000,
+            0x7000,
+            preemption,
+            NonZeroU32::new(asid).unwrap(),
+        );
+        assert_eq!(vmcb.read(0x58) as u32, asid);
+        assert_eq!((vmcb.read(0x08) >> 32) as u32 & relevant, expected);
+        assert_eq!(vmcb.read(0x10) as u32 & INTERCEPT_RDTSCP != 0, !preemption);
+        assert_eq!(vmcb.read(0xb0), 0x7000);
+        assert_eq!(vmcb.rip(), RESET_IP);
     }
 }

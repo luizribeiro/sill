@@ -239,7 +239,13 @@ pub fn run(
                 if let Some(flash) = &firmware_flash {
                     flash.publish_array();
                 }
-                vmcb.initialize_reset(tables.io, tables.msrs, tables.nested);
+                vmcb.initialize_reset(
+                    tables.io,
+                    tables.msrs,
+                    tables.nested,
+                    false,
+                    Vmcb::DEFAULT_ASID,
+                );
                 registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);
                 continue;
             }
