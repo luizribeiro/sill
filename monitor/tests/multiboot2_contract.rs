@@ -1,3 +1,5 @@
+#[path = "../src/boot_verification/acpi_reclaim.rs"]
+mod acpi_reclaim;
 #[path = "../src/multiboot2.rs"]
 mod multiboot2;
 #[path = "../src/multiboot_mmap.rs"]
@@ -101,5 +103,45 @@ fn rejects_invalid_info_and_tag_extents_leftovers_and_commands() {
     for text in [b"broken".as_slice(), b"a\0b\0", b""] {
         let bytes = boot(&[tag(1, text), tag(6, &[])], true);
         assert_eq!(BootInfo::parse(&bytes).err(), Some(Error::Command));
+    }
+}
+
+fn map(entries: &[(u64, u64, u32)]) -> Vec<u8> {
+    let mut map = Vec::new();
+    for (start, length, kind) in entries {
+        map.extend(20u32.to_le_bytes());
+        map.extend(start.to_le_bytes());
+        map.extend(length.to_le_bytes());
+        map.extend(kind.to_le_bytes());
+    }
+    map
+}
+
+#[test]
+fn only_admits_bounded_disjoint_acpi_reclaim_memory() {
+    use acpi_reclaim::{Error::*, admitted};
+
+    let mut ranges = core::array::from_fn(|_| 0..0);
+    let valid = [
+        (0x3000, 0x1000, 3),
+        (0x1000, 0x2000, 3),
+        (0x4000, 0x2000, 4),
+    ];
+    assert_eq!(
+        admitted(&map(&valid), &mut ranges),
+        Ok(&[0x1000..0x3000, 0x3000..0x4000][..])
+    );
+    for (entries, error) in [
+        (vec![(0x1000, 0x1000, 2)], Missing),
+        (vec![(0x1000, 0x1000, 4)], Missing),
+        (vec![(1, 0, 3)], Span),
+        (vec![(0, 1, 3)], Span),
+        (vec![(1 << 30, 1, 3)], Span),
+        (vec![(u64::MAX, 2, 3)], Map),
+        (vec![(0x1000, 0x2000, 3), (0x2000, 0x2000, 3)], Overlap),
+        (vec![(0x1000, 0x2000, 3), (0x2000, 0x2000, 1)], Overlap),
+        (vec![(0x1000, 0x2000, 3), (0x2000, 0x2000, 4)], Overlap),
+    ] {
+        assert_eq!(admitted(&map(&entries), &mut ranges), Err(error));
     }
 }
