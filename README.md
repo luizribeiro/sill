@@ -1,6 +1,6 @@
 # Sill
 
-Sill is a bare-metal Rust prototype of an AMD SVM hypervisor. Under QEMU's TCG emulator, it boots either a standalone Linux guest or a Linux driver VM and application VM, with one vCPU per guest.
+Sill is a bare-metal Rust prototype of an AMD SVM hypervisor. Under QEMU's TCG emulator, it boots standalone Linux or a Linux Driver VM alongside Application VMs. The basic profiles give each guest one vCPU.
 
 ## Quickstart
 
@@ -49,6 +49,14 @@ socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/from/launcher/application
 Press Enter to see `application#` after Linux boots, then run commands such as `uname -a`. Use the `driver` socket for the other guest. Type `exit` to start a fresh shell or close the terminal to detach. The sockets stay open until QEMU exits. Console output is best effort when a reader falls behind.
 
 Run `nix build -L .#checks.x86_64-linux.guest-serial` to verify both consoles and reconnect behavior.
+
+To run two Application VMs at once, keep the same console launcher and give QEMU `-m 1G`. Add `sill.app.lock-io sill.apps=2` inside the `-append` quotes, and put the following line after the existing Application serial line.
+
+```sh
+  -chardev "socket,id=peer,path=$serial_dir/peer,server=on,wait=off" -serial chardev:peer \
+```
+
+The `application` and `peer` sockets each lead to an independent `application#` shell. Both Applications start at boot with their own RAM. This trusted QEMU profile provides CPU and serial access. Run `nix build -L .#checks.x86_64-linux.concurrent-apps` to verify that one Application can crash while the Driver and the other Application keep responding.
 
 ## Start and stop the Application VM
 
