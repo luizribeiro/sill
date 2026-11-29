@@ -18,14 +18,15 @@ PHASE_TIMEOUT_SECONDS = 240
 
 
 @contextmanager
-def phase(name):
+def phase(name, limit=None):
     try:
-        yield time.monotonic() + PHASE_TIMEOUT_SECONDS
+        limit_phase = time.monotonic() + PHASE_TIMEOUT_SECONDS
+        yield limit_phase if limit is None else min(limit_phase, limit)
     except (OSError, RuntimeError) as error:
         raise RuntimeError(f"{name} failed ({error})") from error
 
 
-def wait_for_console(console, marker, deadline):
+def wait_for_console(console, marker, deadline, *, reject=None):
     observed = bytearray()
     while marker not in observed.splitlines():
         console.settimeout(remaining(deadline))
@@ -33,6 +34,8 @@ def wait_for_console(console, marker, deadline):
         if not block:
             raise RuntimeError("Console closed before sending its marker")
         observed.extend(block)
+        if reject is not None and reject in observed.splitlines():
+            raise RuntimeError(f"Driver Linux reported {reject.decode()}")
         if len(observed) > MAX_CONSOLE_OUTPUT:
             raise RuntimeError("Console exceeded the startup output limit")
 
@@ -47,7 +50,9 @@ def attachment_number(value):
     return number
 
 
-def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=None):
+@contextmanager
+def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_bytes, *,
+                         save=None, limit=None, driver_failure=None):
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
@@ -68,27 +73,34 @@ def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=No
         qemu, monitor, ("driver", "application"), profile,
         extra_options=network, output=sys.stderr, pass_fds=store.fds if store is not None else (),
     ) as (process, paths, qmp):
-        with phase("Driver boot and credentials") as deadline:
+        with phase("Driver boot and credentials", limit) as deadline:
             with connect(paths["driver"], process, deadline) as driver:
                 resume(qmp, process, deadline)
-                wait_for_console(driver, b"SILL_DRIVER_TOKEN_REQUEST", deadline)
+                wait_for_console(driver, b"SILL_DRIVER_TOKEN_REQUEST", deadline, reject=driver_failure)
                 driver.settimeout(remaining(deadline))
                 driver.sendall(token)
                 wait_for_console(
                     driver, f"SILL_DRIVER_UPLOAD_LISTENING {GUEST_MANAGEMENT}".encode(), deadline,
+                    reject=driver_failure,
                 )
         with ExitStack() as consoles:
-            with phase("Image upload and selection") as deadline:
+            with phase("Image upload and selection", limit) as deadline:
                 application = consoles.enter_context(connect(paths["application"], process, deadline))
                 if image is not None:
                     image_id = upload_file(port, deadline, token, read_only, image, disk_bytes)
                 attach(port, deadline, token, image_id)
             if save is not None:
                 save(image_id)
-            with phase("Application Linux boot") as deadline:
+            with phase("Application Linux boot", limit) as deadline:
                 wait_for_console(application, b"application# ", deadline)
+        yield process, image_id, port, paths["application"]
+
+
+def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=None):
+    with activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_bytes,
+                              save=save) as (process, image_id, port, console):
         print(f"Attached image {image_id} via management port {port}", flush=True)
-        print(f"Application console {paths['application']}", flush=True)
+        print(f"Application console {console}", flush=True)
         return process.wait()
 
 
@@ -96,16 +108,19 @@ def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+def replay(qemu, monitor, state_fd, resources):
+    saved = StorageState.load(state_fd)
+    store = resources.enter_context(claim_store(saved.store))
+    if store.path != saved.store or store.uuid() != saved.store_uuid:
+        raise ValueError("the saved Driver store identity changed")
+    return run(qemu, monitor, None, saved.read_only, store, saved.image_id, saved.disk_bytes)
+
+
 def launch(args, resources):
     state = args.resume_state if args.resume_state is not None else args.save_state
     state_fd = resources.enter_context(lock_state(state)) if state is not None else None
     if args.resume_state is not None:
-        saved = StorageState.load(state_fd)
-        store = resources.enter_context(claim_store(saved.store))
-        if store.path != saved.store or store.uuid() != saved.store_uuid:
-            raise ValueError("the saved Driver store identity changed")
-        return run(args.qemu, args.monitor, None, saved.read_only, store,
-                   saved.image_id, saved.disk_bytes)
+        return replay(args.qemu, args.monitor, state_fd, resources)
 
     store = (resources.enter_context(claim_store(args.driver_store))
              if args.driver_store is not None else None)
