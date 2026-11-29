@@ -192,6 +192,10 @@ After `sillctl stop 1`, wait for `SILL_MANAGED_REPLACEMENT_READY` on the monitor
 
 After building the managed image, use `nix develop --command python3 tests/qemu-lifecycle.py result/sill-monitor.bin --timings` to measure launch to monitor readiness, payload preparation, Driver shell readiness, and Create through the first successful Application shell command. The runner includes the QEMU version and host load. Compare repeated runs with the same image and outer QEMU settings.
 
+On an AMD Linux host with nested KVM, run `nix run .#managed-launch -- --kvm` for one trusted CPU-only Application with locked port I/O. Use the Driver and Application sockets under the printed console directory. Follow the Create and Stop commands above. Stop closes the Application console and keeps its RAM reserved until reboot.
+
+To verify the lifecycle directly on AMD KVM, append `--kvm` to the lifecycle runner. Add `--panic` to check that a Linux Application panic leaves the Driver shell responsive.
+
 ## Verify an appliance update
 
 An appliance bundle keeps the monitor image, its bundled Linux kernel and initramfs, and a release manifest in one Nix output. Use a distinct Nix output link for each release to keep the earlier bundles available. The updater probes the Driver in QEMU and records the selected bundle in an operator-owned state directory.
