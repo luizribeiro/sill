@@ -1,7 +1,7 @@
-use crate::memory::{GUEST_SIZE, GuestRole};
+use crate::memory::GUEST_SIZE;
 
 use super::{
-    FirmwareRom, Registers, Vmcb,
+    FirmwareRole, FirmwareRom, Registers, Vmcb,
     exits::GuestExit,
     firmware_fwcfg::{DATA, FwCfg, RepInput},
     guest_ram,
@@ -17,13 +17,15 @@ const UNSUPPORTED_CR4: u64 = (1 << 12) | (1 << 21) | (1 << 22) | (1 << 24);
 
 pub(super) struct FirmwareConfig {
     device: FwCfg,
+    owner: FirmwareRole,
     rom: FirmwareRom,
 }
 
 impl FirmwareConfig {
-    pub(super) fn new(rom: FirmwareRom) -> Self {
+    pub(super) fn new(owner: FirmwareRole, rom: FirmwareRom) -> Self {
         Self {
             device: FwCfg::with_guest_ram(GUEST_SIZE as u64),
+            owner,
             rom,
         }
     }
@@ -64,7 +66,7 @@ impl FirmwareConfig {
             return None;
         }
         // SAFETY: Only the stopped firmware vCPU can access this private eager RAM window.
-        let ram = unsafe { guest_ram(GuestRole::Single, None) };
+        let ram = unsafe { guest_ram(self.owner.owner(), None) };
         let rom = self.rom;
         for (offset, byte) in REP_INSB.into_iter().enumerate() {
             if mmio::instruction_byte(vmcb, ram, Some(rom), vmcb.rip() + offset as u64)? != byte {

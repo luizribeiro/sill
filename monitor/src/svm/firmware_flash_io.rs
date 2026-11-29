@@ -1,9 +1,7 @@
 use core::ptr::addr_of_mut;
 
-use crate::memory::GuestRole;
-
 use super::{
-    Aligned, FirmwareRom, Registers, Vmcb,
+    Aligned, FirmwareRole, FirmwareRom, Registers, Vmcb,
     firmware_flash::{Flash, State},
     guest_ram, mmio, mmio_decode,
     tables::{self, VariableWindow},
@@ -14,12 +12,13 @@ static mut VARIABLES: Aligned<[u8; TEMPLATE.len()]> = Aligned([0; TEMPLATE.len()
 
 pub(super) struct VariableFlash {
     window: VariableWindow,
+    owner: FirmwareRole,
     rom: FirmwareRom,
     state: State,
 }
 
 impl VariableFlash {
-    pub(super) unsafe fn new(rom: FirmwareRom) -> Self {
+    pub(super) unsafe fn new(owner: FirmwareRole, rom: FirmwareRom) -> Self {
         // SAFETY: The sole firmware guest has not started and no other device uses this array.
         let bytes = unsafe { &mut *addr_of_mut!(VARIABLES.0) };
         let window = rom
@@ -29,7 +28,12 @@ impl VariableFlash {
         let state = Flash::new(bytes)
             .expect("invalid firmware flash geometry")
             .into_state();
-        Self { window, rom, state }
+        Self {
+            window,
+            owner,
+            rom,
+            state,
+        }
     }
 
     pub(super) fn publish_array(&self) {
@@ -92,7 +96,7 @@ impl VariableFlash {
 
     fn decode_access(&self, vmcb: &Vmcb) -> Option<mmio_decode::Access> {
         // SAFETY: The scheduler owns this firmware guest's RAM while its sole vCPU is stopped.
-        let ram = unsafe { guest_ram(GuestRole::Single, None) };
+        let ram = unsafe { guest_ram(self.owner.owner(), None) };
         let mut instruction = [0; 15];
         let length = mmio::fetch(vmcb, ram, Some(self.rom), &mut instruction);
         mmio_decode::decode(&instruction[..length])

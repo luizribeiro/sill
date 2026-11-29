@@ -5,10 +5,8 @@ mod cpuid;
 
 use core::arch::x86_64::__cpuid_count;
 
-use crate::memory::GuestRole;
-
 use super::{
-    FirmwareRom, Registers, Vmcb, clock,
+    FirmwareRole, FirmwareRom, Registers, Vmcb, clock,
     exits::GuestExit,
     guest_ram,
     smp::{AppCpu, GuestLapic, LAPIC_BASE},
@@ -21,16 +19,18 @@ const APIC_BASE_MSR: u32 = 0x1b;
 pub(super) struct FirmwareApic {
     base: base::ApicBase,
     lapic: GuestLapic,
+    owner: FirmwareRole,
     rom: FirmwareRom,
 }
 
 impl FirmwareApic {
-    pub(super) fn new(rom: FirmwareRom) -> Self {
+    pub(super) fn new(owner: FirmwareRole, rom: FirmwareRom) -> Self {
         let mut lapic = GuestLapic::linux();
         lapic.stop();
         Self {
             base: base::ApicBase::reset(),
             lapic,
+            owner,
             rom,
         }
     }
@@ -83,8 +83,8 @@ impl FirmwareApic {
                 Ok(true)
             }
             0x400 if self.base.enabled() && vmcb.is_long64() => {
-                // SAFETY: This profile has only one stopped firmware vCPU and no device access.
-                let ram = unsafe { guest_ram(GuestRole::Single, None) };
+                // SAFETY: The scheduler stopped the sole vCPU of this firmware RAM window.
+                let ram = unsafe { guest_ram(self.owner.owner(), None) };
                 let handled = smp_mmio::handle_in(
                     &mut self.lapic,
                     AppCpu::Bsp,

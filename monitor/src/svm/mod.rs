@@ -29,6 +29,7 @@ mod firmware_fwcfg;
 mod firmware_fwcfg_io;
 mod firmware_pci;
 mod firmware_pm_timer;
+mod firmware_role;
 mod firmware_tpm;
 mod gpr;
 mod io;
@@ -99,6 +100,8 @@ unsafe extern "C" {
     fn enter_vm(vmcb: u64, host_aux: u64, registers: *mut Registers);
 }
 
+use firmware_role::FirmwareRole;
+
 pub(crate) enum GuestBoot {
     Linux([u64; MAX_GUESTS]),
     Firmware(FirmwareRom),
@@ -147,8 +150,9 @@ pub fn run(
         );
     }
     let _host_nx = initialize_svm();
+    let owner = FirmwareRole::new(GuestRole::Single).expect("firmware guest role");
     let mut firmware_apic = match &boot {
-        GuestBoot::Firmware(rom) => Some(firmware_apic::FirmwareApic::new(*rom)),
+        GuestBoot::Firmware(rom) => Some(firmware_apic::FirmwareApic::new(owner, *rom)),
         GuestBoot::Linux(_) => None,
     };
     #[cfg(feature = "firmware-vars")]
@@ -156,12 +160,12 @@ pub fn run(
         GuestBoot::Firmware(rom) => {
             assert!(_host_nx, "firmware variable flash requires host nested NX");
             // SAFETY: The single firmware vCPU has never started and owns its variable bank.
-            Some(unsafe { firmware_flash_io::VariableFlash::new(*rom) })
+            Some(unsafe { firmware_flash_io::VariableFlash::new(owner, *rom) })
         }
         GuestBoot::Linux(_) => None,
     };
     let mut firmware_cfg = match &boot {
-        GuestBoot::Firmware(rom) => Some(firmware_fwcfg_io::FirmwareConfig::new(*rom)),
+        GuestBoot::Firmware(rom) => Some(firmware_fwcfg_io::FirmwareConfig::new(owner, *rom)),
         GuestBoot::Linux(_) => None,
     };
     let firmware_rate = matches!(boot, GuestBoot::Firmware(_)).then(|| {
@@ -568,7 +572,7 @@ pub fn run(
                 continue;
             }
             if let GuestBoot::Firmware(rom) = &boot
-                && firmware_tpm::handle(vmcb, role_regs, *rom)
+                && firmware_tpm::handle(vmcb, role_regs, owner, *rom)
             {
                 continue;
             }
