@@ -33,6 +33,7 @@ struct BootProfile<'a> {
     demand: bool,
     max_app_pages: usize,
     storage_ready: bool,
+    storage_select: bool,
     smp: bool,
     linux_smp: bool,
     guest_serial: bool,
@@ -63,6 +64,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             profile.storage_mailbox,
             profile.storage_read_only,
             profile.storage_ready,
+            profile.storage_select,
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
             profile.linux_smp && role == memory::GuestRole::Application,
@@ -95,6 +97,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         profile.preemption,
         profile.demand,
         profile.storage_ready,
+        profile.storage_select,
         profile.guest_serial,
         profile.managed,
         profile.locked_application_io,
@@ -171,6 +174,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         arguments,
         storage_mailbox && disk_smoke.is_none() && preemption,
     );
+    let storage_select = boot_options::block_select(arguments, storage_ready && networking);
     let linux_smp = boot_options::has_argument(arguments, b"sill.smp.linux");
     assert!(
         !linux_smp || cfg!(feature = "linux-smp-fixture"),
@@ -236,6 +240,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         demand,
         max_app_pages,
         storage_ready,
+        storage_select,
         smp,
         linux_smp,
         guest_serial,

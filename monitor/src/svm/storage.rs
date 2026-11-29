@@ -1,6 +1,6 @@
 mod startup;
 
-use core::fmt::Write;
+use core::{cell::Cell, fmt::Write};
 
 use crate::{
     memory::{GuestRam, GuestRole, STORAGE_MAILBOX_GPA, STORAGE_MAILBOX_SIZE},
@@ -54,29 +54,50 @@ fn memory() -> &'static MailboxMemory {
 pub(super) struct Startup {
     started: u64,
     limit: u64,
+    read_only: bool,
+    offered: Cell<bool>,
 }
 
 impl Startup {
-    pub(super) fn new(tsc_khz: u64, read_only: bool) -> Self {
-        memory().offer_attachment(
-            startup::EPOCH,
-            FIXTURE_IMAGE_ID,
-            CAPACITY_SECTORS * 512,
-            read_only,
-        );
-        Self {
+    pub(super) fn new(tsc_khz: u64, read_only: bool, select: bool) -> Self {
+        let startup = Self {
             started: timestamp(),
             limit: tsc_khz * STARTUP_TIMEOUT_MS,
+            read_only,
+            offered: Cell::new(false),
+        };
+        if !select {
+            startup.offer(FIXTURE_IMAGE_ID);
         }
+        startup
+    }
+
+    fn offer(&self, image: u64) {
+        memory().offer_attachment(
+            startup::EPOCH,
+            image,
+            CAPACITY_SECTORS * 512,
+            self.read_only,
+        );
+        self.offered.set(true);
     }
 
     pub(super) fn state(&self) -> StartupState {
-        startup::state(
-            self.started,
-            timestamp(),
-            self.limit,
-            memory().acknowledged_epoch(),
-        )
+        let now = timestamp();
+        let mailbox = memory();
+        let (acknowledged, selected) = if self.offered.get() {
+            (mailbox.acknowledged_epoch(), 0)
+        } else {
+            (0, mailbox.selected_image())
+        };
+        let (state, offer) = startup::decide(self.started, now, self.limit, acknowledged, selected);
+        if let Some(image) = offer {
+            self.offer(image);
+        }
+        if state == StartupState::Ready {
+            mailbox.accept_attachment(startup::EPOCH);
+        }
+        state
     }
 }
 

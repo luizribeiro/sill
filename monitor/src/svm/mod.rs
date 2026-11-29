@@ -90,6 +90,7 @@ pub fn run(
     preemption: bool,
     demand_application: bool,
     storage_ready: bool,
+    storage_select: bool,
     guest_serial: bool,
     managed: bool,
     locked_application_io: bool,
@@ -194,6 +195,7 @@ pub fn run(
         storage::Startup::new(
             tsc_khz.expect("storage startup requires a TSC rate"),
             storage_read_only,
+            storage_select,
         )
     });
     let _ = writeln!(Serial, "SILL_GUEST_START");

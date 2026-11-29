@@ -62,6 +62,15 @@ pub(crate) fn block_read_only(arguments: &[u8], ram_storage: bool) -> bool {
     read_only
 }
 
+pub(crate) fn block_select(arguments: &[u8], networked_readiness: bool) -> bool {
+    let select = has_argument(arguments, b"sill.block.select");
+    assert!(
+        !select || networked_readiness,
+        "sill.block.select requires sill.net and sill.block.ready"
+    );
+    select
+}
+
 pub(crate) fn block_ready(arguments: &[u8], preemptive_ram_block: bool) -> bool {
     let ready = has_argument(arguments, b"sill.block.ready");
     assert!(
