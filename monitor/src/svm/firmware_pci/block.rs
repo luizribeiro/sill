@@ -8,6 +8,11 @@ const CAPABILITY_LIST: u32 = 1 << 20;
 const INTERRUPT_DISABLE: u32 = 1 << 10;
 const IDENTITY: u32 = 0x1042_1af4;
 
+#[path = "../../virtio/pci_layout.rs"]
+mod layout;
+
+use layout::{COMMON, COMMON_BYTES, DEVICE, DEVICE_BYTES, ISR, NOTIFY, NOTIFY_STRIDE};
+
 #[derive(Default)]
 pub(super) struct BlockConfig {
     command: u32,
@@ -26,6 +31,20 @@ impl BlockConfig {
             8 => return 0x0180_0001,
             0x10 => (&mut self.bar, ADDRESS_MASK, 0),
             0x2c => return IDENTITY,
+            0x34 => return 0x40,
+            0x40 => return header(0x50, 16, 1),
+            0x48 => return COMMON,
+            0x4c => return COMMON_BYTES,
+            0x50 => return header(0x64, 20, 2),
+            0x58 => return NOTIFY,
+            0x5c | 0x60 => return NOTIFY_STRIDE,
+            0x64 => return header(0x74, 16, 3),
+            0x6c => return ISR,
+            0x70 => return 1,
+            0x74 => return header(0x84, 16, 4),
+            0x7c => return DEVICE,
+            0x80 => return DEVICE_BYTES,
+            0x84 => return header(0, 20, 5),
             _ => return 0,
         };
         if let Some(value) = write {
@@ -52,6 +71,10 @@ impl BlockConfig {
             .contains(&self.bar)
             .then_some(self.bar)
     }
+}
+
+const fn header(next: u8, length: u8, kind: u8) -> u32 {
+    u32::from_le_bytes([9, next, length, kind])
 }
 
 #[cfg(any(test, kani))]

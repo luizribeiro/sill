@@ -2,11 +2,29 @@ use super::*;
 
 #[cfg(test)]
 #[test]
-fn exposes_a_gateable_memory_bar() {
+fn exposes_a_read_only_capability_list_and_gateable_memory_bar() {
     let mut config = BlockConfig::default();
     let all = u32::MAX;
     assert_eq!(config.access(0, all, Some(0)), 0x1042_1af4);
     assert_eq!(config.access(0x2c, all, Some(0)), 0x1042_1af4);
+    assert_eq!(config.access(0x34, all, Some(0)), 0x40);
+    for (address, next, size, kind, offset, length) in [
+        (0x40, 0x50, 16, 1, COMMON, COMMON_BYTES),
+        (0x50, 0x64, 20, 2, NOTIFY, NOTIFY_STRIDE),
+        (0x64, 0x74, 16, 3, ISR, 1),
+        (0x74, 0x84, 16, 4, DEVICE, DEVICE_BYTES),
+    ] {
+        assert_eq!(
+            config.access(address, all, Some(0)).to_le_bytes(),
+            [9, next, size, kind],
+        );
+        assert_eq!(config.access(address + 4, all, None), 0);
+        assert_eq!(config.access(address + 8, all, None), offset);
+        assert_eq!(config.access(address + 12, all, None), length);
+    }
+    assert_eq!(config.access(0x60, all, None), NOTIFY_STRIDE);
+    assert_eq!(config.access(0x84, all, Some(0)), header(0, 20, 5));
+
     assert_eq!(config.access(0x10, all, Some(all)), 0xffff_f000);
     assert_eq!(config.access(4, all, Some(6)), 0x0010_0006);
     assert!(!config.dma_enabled());
