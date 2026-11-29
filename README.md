@@ -133,7 +133,23 @@ After upload, open a new connection and send `SILLSEL1`, the same 32-byte token,
 
 Run `nix build -L .#checks.x86_64-linux.management-attach` to verify upload, selection, rejection of replacement, and a complete read of the image through the Application’s read-only `/dev/vda`.
 
-The packaged QEMU check uses a public fixture token. The selected profile requires a custom Linux Driver init that provisions the private token at runtime outside Nix and an Application init that uses the selected disk. The packaged Application discovers the disk and waits; the operator provisioning workflow is open.
+### Use your own image in QEMU
+
+Pass a regular 1 MiB raw image to the launcher.
+
+```sh
+nix run .#storage-launch -- ./data.raw
+```
+
+The launcher generates a fresh bearer token in memory and provisions it through the private Driver console. It then uploads the image, selects the returned ID, and prints the Application console path. Open that console in a second terminal and press Enter.
+
+```sh
+nix develop --command socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/printed/by/launcher
+```
+
+Run `sha256sum /dev/vda` in the Application to check the attached bytes. To allow writes to the guest's copy, launch with `--writable`. The Linux Driver holds the copy in RAM for the lifetime of QEMU. Press Ctrl-C in the launcher terminal to stop the VM.
+
+Run `nix build -L .#checks.x86_64-linux.storage-launch` to verify private runtime provisioning, read-only access, and writable flush and readback through the Application shell. It also checks that the original host image keeps its bytes. The separate protocol fixture uses its own test credential.
 
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
