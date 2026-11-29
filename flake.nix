@@ -75,6 +75,14 @@
           inherit monitor release;
         };
       appliance = makeAppliance (self.rev or (self.dirtyRev or "local")) null;
+      applianceUpdate = pkgs.writeShellApplication {
+        name = "sill-appliance-update";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          export PYTHONPATH=${./tests}
+          exec python3 ${./nix}/appliance_update.py --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 "$@"
+        '';
+      };
       backendStopGuest = guest.overrideAttrs (old: {
         postPatch = (old.postPatch or "") + ''
           install -m 0755 ${./nix/backend-stop-smoke.sh} storage-smoke
@@ -274,6 +282,7 @@
     {
       packages.${system} = {
         appliance-bundle = appliance;
+        appliance-update = applianceUpdate;
         managed-image = managedImage;
         default = bootImage;
         boot-image = bootImage;
@@ -307,6 +316,11 @@
         ];
       };
 
+      apps.${system}.appliance-update = {
+        type = "app";
+        program = "${applianceUpdate}/bin/sill-appliance-update";
+      };
+
       devShells.${system}.default = pkgs.mkShell (
         guestPaths
         // {
@@ -328,6 +342,13 @@
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
               PYTHONPATH=${./nix}:${./tests} python3 ${./tests}/appliance-selector-test.py
+              touch "$out"
+            '';
+        appliance-rollback =
+          pkgs.runCommand "sill-appliance-rollback" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-appliance-rollback.py ${applianceUpdate}/bin/sill-appliance-update \
+                ${makeAppliance "test-v1" null} ${makeAppliance "test-v2" ./tests/appliance-update-failed-init}
               touch "$out"
             '';
         boot-image-sizes = bootImageSizes;
