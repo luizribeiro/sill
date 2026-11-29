@@ -24,6 +24,16 @@ fn exposes_a_read_only_capability_list_and_gateable_memory_bar() {
     }
     assert_eq!(config.access(0x60, all, None), NOTIFY_STRIDE);
     assert_eq!(config.access(0x84, all, Some(0)), header(0, 20, 5));
+    assert_eq!(config.indirect_offset(4), None);
+    config.access(0x90, all, Some(4));
+    config.access(0x8c, all, Some(DEVICE));
+    assert_eq!(config.indirect_offset(4), Some(DEVICE));
+    assert_eq!(config.indirect_offset(2), None);
+    config.access(0x8c, all, Some(ISR));
+    assert_eq!(config.indirect_offset(4), None);
+    config.access(0x88, all, Some(1));
+    config.access(0x90, all, Some(1));
+    assert_eq!(config.indirect_offset(1), None);
 
     assert_eq!(config.access(0x10, all, Some(all)), 0xffff_f000);
     assert_eq!(config.access(4, all, Some(6)), 0x0010_0006);

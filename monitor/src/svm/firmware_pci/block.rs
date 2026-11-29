@@ -17,6 +17,9 @@ use layout::{COMMON, COMMON_BYTES, DEVICE, DEVICE_BYTES, ISR, NOTIFY, NOTIFY_STR
 pub(super) struct BlockConfig {
     command: u32,
     bar: u32,
+    config_bar: u32,
+    config_offset: u32,
+    config_length: u32,
 }
 
 impl BlockConfig {
@@ -45,6 +48,9 @@ impl BlockConfig {
             0x7c => return DEVICE,
             0x80 => return DEVICE_BYTES,
             0x84 => return header(0, 20, 5),
+            0x88 => (&mut self.config_bar, 0xff, 0),
+            0x8c => (&mut self.config_offset, u32::MAX, 0),
+            0x90 => (&mut self.config_length, u32::MAX, 0),
             _ => return 0,
         };
         if let Some(value) = write {
@@ -64,6 +70,28 @@ impl BlockConfig {
 
     pub(super) fn dma_enabled(&self) -> bool {
         self.command & (MEMORY | BUS_MASTER) == MEMORY | BUS_MASTER && self.bar_address().is_some()
+    }
+
+    pub(super) fn indirect_offset(&self, width: u8) -> Option<u32> {
+        let offset = self.config_offset;
+        let width = u32::from(width);
+        if self.config_bar != 0
+            || !matches!(width, 1 | 2 | 4)
+            || width != self.config_length
+            || !offset.is_multiple_of(width)
+        {
+            return None;
+        }
+        let end = offset.checked_add(width)?;
+        [
+            (COMMON, COMMON_BYTES),
+            (NOTIFY, NOTIFY_STRIDE),
+            (ISR, 1),
+            (DEVICE, DEVICE_BYTES),
+        ]
+        .iter()
+        .any(|&(base, len)| base <= offset && end <= base + len)
+        .then_some(offset)
     }
 
     fn bar_address(&self) -> Option<u32> {
