@@ -162,33 +162,60 @@ fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
 
 #[test]
 fn streams_into_private_storage_before_publishing() {
-    struct ObserveEof<'a>(&'a Path, &'a mut bool);
+    struct ObservedInput<'a> {
+        bytes: Cursor<Vec<u8>>,
+        directory: &'a Path,
+        observed: bool,
+    }
 
-    impl Read for ObserveEof<'_> {
-        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
-            let entry = fs::read_dir(self.0).unwrap().next().unwrap().unwrap();
-            let size = fs::metadata(entry.path().join("disk.raw")).unwrap().len();
-            assert_eq!(size, IMAGE_SIZE);
-            *self.1 = true;
-            Ok(0)
+    impl Read for ObservedInput<'_> {
+        fn read(&mut self, data: &mut [u8]) -> std::io::Result<usize> {
+            if self.bytes.position() == self.bytes.get_ref().len() as u64 {
+                let paths: Vec<_> = fs::read_dir(self.directory)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path())
+                    .collect();
+                assert_eq!(paths.len(), 1);
+                let stage = &paths[0];
+                assert!(
+                    stage
+                        .file_name()
+                        .unwrap()
+                        .as_encoded_bytes()
+                        .starts_with(b".sill-attachment-")
+                );
+                assert_eq!(
+                    fs::metadata(stage.join("disk.raw")).unwrap().len(),
+                    IMAGE_SIZE
+                );
+                assert!(!stage.join("attachment.meta").exists());
+                self.observed = true;
+            }
+            self.bytes.read(data)
         }
     }
 
     let (scratch, directory) = Directory::new("streamed");
     let mut record = header(TOKEN, 0, IMAGE_SIZE as u32);
     record.resize(record.len() + IMAGE_SIZE as usize, 0x42);
-    let mut observed = false;
-    let mut input = Cursor::new(record).chain(ObserveEof(&scratch.0, &mut observed));
+    let mut input = ObservedInput {
+        bytes: Cursor::new(record),
+        directory: &scratch.0,
+        observed: false,
+    };
+    let id = 42u64;
     assert_eq!(
         process(
             &mut input,
             &directory,
             &TOKEN,
-            &mut Cursor::new(42u64.to_be_bytes())
+            &mut Cursor::new(id.to_be_bytes())
         ),
-        (Status::Success, 42)
+        (Status::Success, id)
     );
-    assert!(observed);
+    assert!(input.observed);
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
+    assert!(scratch.0.join("attachment-42/disk.raw").is_file());
 }
 
 #[test]
