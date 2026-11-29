@@ -245,6 +245,7 @@
         };
       lockedAppSpinImage = capsuleImage "sill-locked-app-spin-capsule" ./tests/locked-app-spin.S;
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
+      xstateSwitchImage = capsuleImage "sill-xstate-switch-capsule" ./tests/xstate-switch.S;
       watchdogSpinImage = capsuleImage "sill-watchdog-spin-capsule" ./tests/watchdog-spin.S;
       watchdogStopImage = capsuleImage "sill-watchdog-stop-capsule" ./tests/watchdog-stop.S;
       smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
@@ -1243,6 +1244,14 @@
         ];
         preemption = pkgs.runCommand "sill-preemption-smoke" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-preemption-smoke.py ${preemptionImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+          touch "$out"
+        '';
+        xstate-switch = pkgs.runCommand "sill-xstate-switch" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          for cpu in max,+svm max,+svm,-xsave; do
+            python3 ${./tests}/qemu-smoke.py ${xstateSwitchImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 \
+              --expect SILL_XSTATE_DRIVER_VERIFIED --expect SILL_XSTATE_APPLICATION_VERIFIED \
+              --reject SILL_XSTATE_MISMATCH -- -cpu "$cpu" -m 768M -append 'sill.dual sill.preempt'
+          done
           touch "$out"
         '';
         watchdog-monitor =
