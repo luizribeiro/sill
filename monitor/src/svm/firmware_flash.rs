@@ -4,12 +4,14 @@ mod tests;
 
 const SECTOR_BYTES: usize = 4096;
 const READY: u8 = 0x80;
+const PROGRAM_ERROR: u8 = 0x10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {
     Array,
     Status,
     Query,
+    Program(usize),
 }
 
 pub(super) struct Flash<'a> {
@@ -42,21 +44,36 @@ impl<'a> Flash<'a> {
         Some(match self.mode {
             Mode::Array => array,
             Mode::Query => self.query(offset),
-            Mode::Status => self.status,
+            Mode::Status | Mode::Program(_) => self.status,
         })
     }
 
     pub(super) fn write(&mut self, offset: usize, value: u8) -> Option<()> {
-        self.array.get(offset)?;
-        self.mode = match value {
-            0xff => Mode::Array,
-            0x50 => {
-                self.status = 0;
-                Mode::Array
+        let old = *self.array.get(offset)?;
+        self.mode = match self.mode {
+            Mode::Program(address) => {
+                if address == offset {
+                    self.array[offset] = old & value;
+                    if self.array[offset] != value {
+                        self.status |= PROGRAM_ERROR;
+                    }
+                } else {
+                    self.status |= PROGRAM_ERROR;
+                }
+                self.status |= READY;
+                Mode::Status
             }
-            0x70 => Mode::Status,
-            0x98 => Mode::Query,
-            _ => return None,
+            _ => match value {
+                0xff => Mode::Array,
+                0x50 => {
+                    self.status = 0;
+                    Mode::Array
+                }
+                0x70 => Mode::Status,
+                0x98 => Mode::Query,
+                0x10 | 0x40 => Mode::Program(offset),
+                _ => return None,
+            },
         };
         Some(())
     }

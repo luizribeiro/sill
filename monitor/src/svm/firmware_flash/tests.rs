@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn switches_between_independent_array_and_status_reads() {
+fn matches_the_stock_ovmf_flash_detection_sequence() {
     let mut array = [0xff; SECTOR_BYTES];
     array[16] = 0x8d;
     let mut flash = Flash::new(&mut array).unwrap();
@@ -14,6 +14,10 @@ fn switches_between_independent_array_and_status_reads() {
     assert!(!flash.array_visible());
     assert_eq!(flash.read(16), Some(0));
 
+    for value in [0x10, 0x8d, 0x70] {
+        assert_eq!(flash.write(16, value), Some(()));
+    }
+    assert_eq!(flash.read(16), Some(READY));
     assert_eq!(flash.write(16, 0xff), Some(()));
     assert!(flash.array_visible());
     assert_eq!(flash.read(16), Some(0x8d));
@@ -39,4 +43,23 @@ fn describes_the_actual_variable_bank_erase_geometry() {
 
     assert!(Flash::new(&mut []).is_none());
     assert!(Flash::new(&mut array[..SECTOR_BYTES - 1]).is_none());
+}
+
+#[test]
+fn programs_only_zeroes_and_reports_illegal_set_bits() {
+    let mut array = [0xff; SECTOR_BYTES];
+    let mut flash = Flash::new(&mut array).unwrap();
+    for (command, data, status) in [(0x10, 0x55, READY), (0x40, 0xcc, READY | PROGRAM_ERROR)] {
+        assert_eq!(flash.write(12, command), Some(()));
+        assert_eq!(flash.write(12, data), Some(()));
+        assert_eq!(flash.read(0), Some(status));
+    }
+    assert_eq!(flash.write(0, 0x50), Some(()));
+    assert_eq!(flash.read(12), Some(0x44));
+    assert_eq!(flash.read(13), Some(0xff));
+    assert_eq!(flash.write(12, 0x10), Some(()));
+    assert_eq!(flash.write(13, 0), Some(()));
+    assert_eq!(flash.read(13), Some(READY | PROGRAM_ERROR));
+    assert_eq!(flash.write(0, 0xff), Some(()));
+    assert_eq!(flash.read(13), Some(0xff));
 }
