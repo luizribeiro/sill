@@ -10,8 +10,8 @@ from qemu_serial_transport import connect, drain_pending, guest, read_output, re
 DRIVER, FIRST, PEER = "driver", "application", "peer"
 PROFILE = ("sill.app.lock-io", "sill.apps=2", "sill.manage")
 INITIAL_TIMEOUT = 420
-NETWORK_SHELL_TIMEOUT = 600
-NETWORK_COMMAND_TIMEOUT = 60
+SHELL_TIMEOUT = 600
+COMMAND_TIMEOUT = 60
 NETWORK_HTTP_TIMEOUT = 60
 
 
@@ -31,7 +31,7 @@ def exercise(process, paths, qmp, deadline, request=None):
                 raise RuntimeError("An Application console emitted bytes before its Create")
 
         def phase_deadline(timeout):
-            return time.monotonic() + timeout if request is not None else deadline
+            return time.monotonic() + timeout
 
         def wait(name, marker, start=0, exact=True, until=deadline):
             while True:
@@ -45,12 +45,11 @@ def exercise(process, paths, qmp, deadline, request=None):
 
         def shell(name, prompt):
             started = time.monotonic()
-            wait(name, prompt, exact=False, until=phase_deadline(NETWORK_SHELL_TIMEOUT))
-            if request is not None:
-                print(f"{name} shell ready after {time.monotonic() - started:.3f}s", flush=True)
+            wait(name, prompt, exact=False, until=phase_deadline(SHELL_TIMEOUT))
+            print(f"{name} shell ready after {time.monotonic() - started:.3f}s", flush=True)
 
         def command(name, text, response, status=0):
-            until = phase_deadline(NETWORK_COMMAND_TIMEOUT)
+            until = phase_deadline(COMMAND_TIMEOUT)
             start = len(output[name])
             check = b"; printf '\\nSILL_CTL_EXIT=%s\\nSILL_COMMAND_DONE\\n' \"$?\"\n"
             write_console(ports[name], text + check, until)
@@ -85,7 +84,7 @@ def exercise(process, paths, qmp, deadline, request=None):
             if request is not None:
                 publish(PEER, b"peer-only")
                 request(PEER, b"peer-only")
-            drain_pending(pump, phase_deadline(NETWORK_COMMAND_TIMEOUT))
+            drain_pending(pump, phase_deadline(COMMAND_TIMEOUT))
 
             idle.remove(FIRST)
             ctl(b"create 1", b"create accepted id=1")
@@ -99,21 +98,23 @@ def exercise(process, paths, qmp, deadline, request=None):
                 request(PEER, b"peer")
 
             ctl(b"stop 2", b"stop accepted id=2")
+            wait("monitor", b"SILL_MANAGED_OPERATOR_STOP id=2", until=phase_deadline(COMMAND_TIMEOUT))
             ctl(b"status 2", b"state=stopped id=2 reason=1")
             ctl(b"status 1", b"state=running id=1 reason=0")
             write_console(
                 ports[PEER], b"printf '\\n%s%s\\n' SILL_STOPPED_ execution\n",
-                phase_deadline(NETWORK_COMMAND_TIMEOUT),
+                phase_deadline(COMMAND_TIMEOUT),
             )
             command(FIRST, readback, b"SILL_GUEST_VALUE_first")
             if request is not None:
                 publish(FIRST, b"first-after-stop")
                 request(FIRST, b"first-after-stop")
                 print("Verified managed HTTP on both Applications and a fresh response after Stop.", flush=True)
-            drain_pending(pump, phase_deadline(NETWORK_COMMAND_TIMEOUT))
+            drain_pending(pump, phase_deadline(COMMAND_TIMEOUT))
             if b"SILL_STOPPED_execution" in output[PEER].splitlines():
                 raise RuntimeError("The stopped Application executed a shell command")
             ctl(b"stop 1", b"stop accepted id=1")
+            wait("monitor", b"SILL_MANAGED_OPERATOR_STOP id=1", until=phase_deadline(COMMAND_TIMEOUT))
             ctl(b"status 1", b"state=stopped id=1 reason=1")
         except (OSError, RuntimeError, ValueError):
             for name, data in output.items():

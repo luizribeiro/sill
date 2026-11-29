@@ -433,6 +433,7 @@ fn handle_lifecycle_access(
                 replacement.is_some_and(|next| next.selected()),
             );
         }
+        let _ = writeln!(Serial, "\nSILL_MANAGED_OPERATOR_STOP id={}", word >> 8);
     }
     vmcb.finish_io(io, value);
     true
