@@ -37,15 +37,20 @@ pub(super) fn image(input: &mut impl Read) -> Result<File, Status> {
     }
     // SAFETY: memfd_create returned an owned regular file descriptor.
     let mut file = unsafe { File::from_raw_fd(fd) };
+    write_image(input, &mut file)?;
+    Ok(file)
+}
+
+fn write_image(input: &mut impl Read, output: &mut impl Write) -> Result<(), Status> {
     let mut block = [0; 16 * 1024];
     let mut remaining = IMAGE_SIZE as usize;
     while remaining != 0 {
         let bytes = remaining.min(block.len());
         input.read_exact(&mut block[..bytes]).map_err(input_error)?;
-        file.write_all(&block[..bytes])
+        output
+            .write_all(&block[..bytes])
             .map_err(|_| Status::Unavailable)?;
         remaining -= bytes;
     }
-    end(input)?;
-    Ok(file)
+    end(input)
 }

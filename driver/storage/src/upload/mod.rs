@@ -18,6 +18,7 @@ use std::{
 use crate::{device::Device, image, import::owned_directory};
 
 use protocol::{Request, Status};
+use publish::attachment as upload;
 use select::Selection;
 
 const DRIVER_MANAGEMENT_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 2, 15));
@@ -111,17 +112,4 @@ fn respond(stream: &mut TcpStream, status: Status, id: u64) {
         let _ = stream.write_all(&protocol::reply(status, id));
     }
     let _ = stream.shutdown(Shutdown::Write);
-}
-
-fn upload(
-    input: &mut impl Read,
-    directory: &File,
-    read_only: bool,
-    entropy: &mut impl Read,
-) -> (Status, u64) {
-    let image = match receive::image(input) {
-        Ok(image) => image,
-        Err(error) => return (error, 0),
-    };
-    publish::attachment(directory, &image, read_only, entropy)
 }

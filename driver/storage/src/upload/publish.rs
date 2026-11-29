@@ -6,14 +6,18 @@ use std::{
 
 use crate::{AttachmentManifest, AttachmentPublication, IMAGE_SIZE, import_attachment};
 
-use super::protocol::Status;
+use super::{protocol::Status, receive};
 
 pub(super) fn attachment(
+    input: &mut impl Read,
     directory: &File,
-    source: &File,
     read_only: bool,
     entropy: &mut impl Read,
 ) -> (Status, u64) {
+    let source = match receive::image(input) {
+        Ok(image) => image,
+        Err(error) => return (error, 0),
+    };
     for _ in 0..4 {
         let mut bytes = [0; 8];
         if entropy.read_exact(&mut bytes).is_err() {
@@ -28,7 +32,7 @@ pub(super) fn attachment(
             length: IMAGE_SIZE,
             read_only,
         };
-        match import_attachment(directory, source, &manifest, IMAGE_SIZE) {
+        match import_attachment(directory, &source, &manifest, IMAGE_SIZE) {
             Ok(AttachmentPublication::Synced) => return (Status::Success, id.get()),
             Ok(AttachmentPublication::VisibleButParentSyncFailed(_)) => {
                 return (Status::VisibleButSyncFailed, id.get());
