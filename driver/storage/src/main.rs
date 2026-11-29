@@ -73,7 +73,7 @@ fn main() -> io::Result<()> {
         return import_command::run(args);
     }
     let (image, read_only, attachment) = parse_args(args)?;
-    let mut volume = image::open_volume(&image, read_only)?;
+    let volume = image::open_volume(&image, read_only)?;
 
     let device = File::options()
         .read(true)
@@ -100,12 +100,12 @@ fn main() -> io::Result<()> {
         .ok_or_else(|| io::Error::other("mailbox mapped at a null address"))?;
     // SAFETY: The mapping outlives this endpoint. The device lock keeps one
     // service instance active, and the monitor follows mailbox ownership.
-    let mut mailbox = unsafe { Mailbox::from_mapping(base, MAILBOX_SIZE) }
+    let mailbox = unsafe { Mailbox::from_mapping(base, MAILBOX_SIZE) }
         .ok_or_else(|| io::Error::other("invalid storage mailbox mapping"))?;
-    mailbox.claim_attachment(attachment, &volume)?;
+    let mut session = mailbox.bind_attachment(attachment, volume)?;
     println!("sill-storage: ready");
     loop {
-        if !mailbox.poll(&mut volume) {
+        if !session.poll() {
             thread::sleep(Duration::from_millis(1));
         }
     }

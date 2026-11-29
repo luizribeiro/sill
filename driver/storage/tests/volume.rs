@@ -208,7 +208,7 @@ fn validates_mapping_and_publishes_one_response_without_touching_the_header() {
     let words = &fixture.0;
     let base = std::ptr::NonNull::from(words).cast::<u8>();
     // SAFETY: The memory stays live and the test peer observes state ownership.
-    let mut mailbox = unsafe {
+    let mailbox = unsafe {
         assert!(Mailbox::from_mapping(base, 4095).is_none());
         assert!(Mailbox::from_mapping(base.add(1), 4096).is_none());
         assert!(Mailbox::from_mapping(base.add(4), 4096).is_none());
@@ -217,20 +217,21 @@ fn validates_mapping_and_publishes_one_response_without_touching_the_header() {
     let (_scratch, file) = ScratchFile::create(8);
     let mut volume = Volume::new(file, 0, 8).unwrap();
     volume.write(4, &[0xa5; 4]).unwrap();
-    assert!(!mailbox.poll(&mut volume));
+    let mut session = mailbox.bind_attachment(None, volume).unwrap();
+    assert!(!session.poll());
     let header = [0u32, 42, 0, 4, 0, 4].map(u32::to_le);
     for (slot, value) in words[1..7].iter().zip(header) {
         slot.store(value, Ordering::Relaxed);
     }
     words[7].store(1u32.to_le(), Ordering::Relaxed);
     words[0].store(1u32.to_le(), Ordering::Release);
-    assert!(mailbox.poll(&mut volume));
+    assert!(session.poll());
     assert_eq!(words[0].load(Ordering::Acquire), 2u32.to_le());
     let reply = std::array::from_fn(|index| words[1 + index].load(Ordering::Relaxed));
     assert_eq!(reply, header);
     assert_eq!(words[7].load(Ordering::Relaxed), 0);
     assert_eq!(words[1024].load(Ordering::Relaxed), 0xa5a5a5a5);
-    assert!(!mailbox.poll(&mut volume));
+    assert!(!session.poll());
 }
 
 #[test]
@@ -244,18 +245,16 @@ fn a_fixed_attachment_must_match_and_can_only_be_claimed_once() {
     fixture.0[48] = 8;
     fixture.0[60] = 1;
     let base = std::ptr::NonNull::from(&mut fixture.0).cast::<u8>();
-    // SAFETY: The fixture covers the aligned control page for both endpoints.
-    let mut mailbox = unsafe { Mailbox::from_mapping(base, 4096).unwrap() };
-    let (_scratch, file) = ScratchFile::create(8);
-    let mut volume = Volume::new(file, 0, 8).unwrap();
-    assert!(!mailbox.poll(&mut volume));
-    assert!(mailbox.claim_attachment(None, &volume).is_err());
-    assert!(mailbox.claim_attachment(Some(8), &volume).is_err());
-    mailbox.claim_attachment(Some(7), &volume).unwrap();
-    assert!(mailbox.poll(&mut volume));
-    drop(mailbox);
-    // SAFETY: The fixture remains live. A replacement endpoint has the lock.
-    let mut replacement = unsafe { Mailbox::from_mapping(base, 4096).unwrap() };
-    assert!(replacement.claim_attachment(Some(7), &volume).is_err());
-    assert!(!replacement.poll(&mut volume));
+    let (scratch, _) = ScratchFile::create(8);
+    let claim = |id| {
+        // SAFETY: Each service attempt uses the same still-live control page in turn.
+        let mailbox = unsafe { Mailbox::from_mapping(base, 4096).unwrap() };
+        mailbox.bind_attachment(id, Volume::new(scratch.reopen(), 0, 8).unwrap())
+    };
+    assert!(claim(None).is_err());
+    assert!(claim(Some(8)).is_err());
+    let mut session = claim(Some(7)).unwrap();
+    assert!(session.poll());
+    drop(session);
+    assert!(claim(Some(7)).is_err());
 }
