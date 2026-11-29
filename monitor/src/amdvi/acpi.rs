@@ -1,5 +1,7 @@
 #[path = "acpi/reader.rs"]
 mod reader;
+#[path = "acpi/rsdp.rs"]
+mod rsdp;
 
 pub(crate) use reader::{FirmwareMemory, Region};
 
@@ -7,6 +9,16 @@ pub(crate) use reader::{FirmwareMemory, Region};
 pub(crate) enum AcpiError {
     InvalidRegion,
     MissingSpan,
+    Rsdp,
+    Checksum,
+}
+
+fn checksum(bytes: &[u8]) -> Result<(), AcpiError> {
+    if bytes.iter().copied().fold(0u8, u8::wrapping_add) == 0 {
+        Ok(())
+    } else {
+        Err(AcpiError::Checksum)
+    }
 }
 
 #[cfg(test)]
