@@ -225,6 +225,7 @@
           SILL_LINUX_SMP_ACPI = linuxSmpAcpi;
         };
       };
+      sharedReclamationImage = capsuleImage "sill-shared-reclamation-capsule" ./tests/shared-reclamation.S;
       demandTouchImage = capsuleImage "sill-demand-touch-capsule" ./tests/demand-touch.S;
       demandRetirementImage = capsuleImage "sill-demand-retirement-capsule" ./tests/demand-retirement.S;
       demandBudgetSource = pkgs.writeText "sill-demand-budget.S" ''
@@ -663,6 +664,17 @@
           pkgs.runCommand "sill-m2-net" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
               python3 ${./tests}/qemu-concurrent-managed.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --network
+              touch "$out"
+            '';
+        shared-linux = pkgs.runCommand "sill-shared-linux" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-concurrent-apps.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --shared
+          touch "$out"
+        '';
+        shared-reclamation =
+          pkgs.runCommand "sill-shared-reclamation" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-shared-reclamation.py ${sharedReclamationImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              python3 ${./tests}/qemu-shared-reclamation.py ${sharedReclamationImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --pending
               touch "$out"
             '';
         managed-lifecycle =

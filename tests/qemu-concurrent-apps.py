@@ -17,7 +17,7 @@ PANIC = (b"mkdir -p /sys && mount -t sysfs sysfs /sys && printf 'triple\\n' >/sy
          b"printf '1\\n' >/proc/sys/kernel/panic && printf 'c\\n' >/proc/sysrq-trigger\n")
 
 
-def exercise(process, paths, qmp, deadline, http_ports):
+def exercise(process, paths, qmp, deadline, *, http_ports, shared):
     output = {name: bytearray() for name in (*paths, "monitor")}
     responses = {name: set() for name in paths}
     with selectors.DefaultSelector() as selector, ExitStack() as stack:
@@ -89,6 +89,8 @@ def exercise(process, paths, qmp, deadline, http_ports):
                 HTTP["wait_for_http"](process, http_ports[PEER], deadline,
                                       path="/guest-id", expected_body=VALUES[PEER])
                 print("Verified distinct HTTP endpoints and peer HTTP after Application shutdown.", flush=True)
+            if shared:
+                wait("monitor", b"SILL_SHARED_SCRUBBED Application pages=", exact=False)
             drain_pending(pump, deadline)
             if stopped in lines(APP):
                 raise RuntimeError("The stopped Application executed a shell command")
@@ -109,7 +111,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("boot_image")
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
-    parser.add_argument("--network", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--network", action="store_true")
+    mode.add_argument("--shared", action="store_true", help="use one sparse backing arena")
     args = parser.parse_args()
     try:
         profile = ["sill.app.lock-io", "sill.apps=2"]
@@ -121,8 +125,11 @@ def main():
             forwards = f"hostfwd=tcp:{host}:{ports[APP]}-10.0.2.15:8080,hostfwd=tcp:{host}:{ports[PEER]}-10.0.2.15:8082"
             options = ["-netdev", f"user,id=uplink,restrict=on,{forwards}",
                        "-device", "ne2k_pci,netdev=uplink,addr=0x05"]
-        with guest(args.qemu, args.boot_image, VALUES, profile, memory="1G", extra_options=options) as (process, paths, qmp):
-            exercise(process, paths, qmp, time.monotonic() + 420, ports)
+        if args.shared:
+            profile.append("sill.demand.shared")
+        memory = "768M" if args.shared else "1G"
+        with guest(args.qemu, args.boot_image, VALUES, profile, memory=memory, extra_options=options) as (process, paths, qmp):
+            exercise(process, paths, qmp, time.monotonic() + 420, http_ports=ports, shared=args.shared)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified distinct Linux state in three guests and two responsive peers after Application shutdown.")
