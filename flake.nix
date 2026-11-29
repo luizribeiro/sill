@@ -319,6 +319,14 @@
               ./storage-block --skip virtio::
               touch "$out"
             '';
+        storage-startup-model =
+          pkgs.runCommand "sill-storage-startup-model" { nativeBuildInputs = [ pkgs.tlaplus ]; }
+            ''
+              cp ${./tests/storage-startup-model}/* .
+              sh check.sh tlc "$TMPDIR/startup-model"
+              mkdir "$out"
+              cp "$TMPDIR/startup-model"/*.log "$out/"
+            '';
         mailbox-traces =
           pkgs.runCommandCC "sill-mailbox-traces"
             {
