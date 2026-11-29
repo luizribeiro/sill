@@ -6,6 +6,7 @@ const CONFIG_ADDRESS: u16 = 0xcf8;
 const CONFIG_DATA: u16 = 0xcfc;
 const ENABLE: u32 = 1 << 31;
 const REGISTER: u32 = 0xfc;
+const PIIX_ISA: u32 = ENABLE | 0x800;
 const PIIX4_PM: u32 = ENABLE | 0xb00;
 const PM_BASE_MASK: u32 = 0xffc0;
 const PM_BASE: u32 = 0xb000;
@@ -15,9 +16,17 @@ const PM_TIMER_OFFSET: u16 = 8;
 pub(super) struct PciConfig {
     address: u32,
     pm: PowerManagement,
+    isa: Option<u32>,
 }
 
 impl PciConfig {
+    pub(super) fn new(isa_serial: bool) -> Self {
+        Self {
+            isa: isa_serial.then_some(0),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn access(&mut self, port: u16, width: u8, write: Option<u32>) -> Option<u32> {
         if port == CONFIG_ADDRESS && width == 4 {
             if let Some(value) = write {
@@ -39,6 +48,19 @@ impl PciConfig {
             ENABLE => match register {
                 0 => 0x1237_8086,
                 8 => 0x0600_0002,
+                _ => 0,
+            },
+            PIIX_ISA if let Some(command) = &mut self.isa => match register {
+                0 => 0x7000_8086,
+                4 => {
+                    if let Some(value) = write {
+                        let writable = (mask << shift) & 7;
+                        *command = (*command & !writable) | ((value << shift) & writable);
+                    }
+                    *command
+                }
+                8 => 0x0601_0000,
+                0xc => 0x0080_0000,
                 _ => 0,
             },
             PIIX4_PM => self
@@ -132,4 +154,28 @@ fn configures_only_the_admitted_pm_timer_aperture() {
     pci.access(0xcfd, 1, Some(0x0c));
     assert_eq!(pci.access(0xcfc, 4, None), Some(0xc01));
     assert_eq!(pci.pm_timer_port(), None);
+}
+
+#[cfg(test)]
+#[test]
+fn adds_the_isa_bridge_only_for_the_firmware_serial_profile() {
+    let mut absent = PciConfig::new(false);
+    absent.access(0xcf8, 4, Some(0x8000_0800));
+    assert_eq!(absent.access(0xcfc, 4, None), Some(u32::MAX));
+
+    let mut bridge = PciConfig::new(true);
+    bridge.access(0xcf8, 4, Some(0x8000_0800));
+    bridge.access(0xcfc, 4, Some(u32::MAX));
+    assert_eq!(bridge.access(0xcfc, 4, None), Some(0x7000_8086));
+    bridge.access(0xcf8, 4, Some(0x8000_0804));
+    bridge.access(0xcfd, 1, Some(0xff));
+    assert_eq!(bridge.access(0xcfc, 4, None), Some(0));
+    bridge.access(0xcfc, 1, Some(0xff));
+    assert_eq!(bridge.access(0xcfc, 4, None), Some(7));
+    bridge.access(0xcf8, 4, Some(0x8000_0808));
+    assert_eq!(bridge.access(0xcfe, 2, None), Some(0x0601));
+    bridge.access(0xcf8, 4, Some(0x8000_080c));
+    assert_eq!(bridge.access(0xcfe, 1, None), Some(0x80));
+    bridge.access(0xcf8, 4, Some(0x8000_0b00));
+    assert_eq!(bridge.access(0xcfc, 4, None), Some(0x7113_8086));
 }

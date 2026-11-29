@@ -3,17 +3,17 @@ use super::PciConfig;
 #[kani::proof]
 fn unsupported_selections_return_absent_device_at_every_data_width() {
     let address: u32 = kani::any();
+    let isa_serial: bool = kani::any();
     let [register, device_function, bus, control] = address.to_le_bytes();
-    kani::assume(
-        register % 4 != 0 || !matches!(device_function, 0 | 0xb) || bus != 0 || control != 0x80,
-    );
+    let supported = matches!(device_function, 0 | 0xb) || (isa_serial && device_function == 8);
+    kani::assume(register % 4 != 0 || !supported || bus != 0 || control != 0x80);
     let (port, width, absent) = kani::any_where(|(port, width, absent)| {
         matches!(
             (*port, *width, *absent),
             (0xcfc..=0xcff, 1, 0xff) | (0xcfc | 0xcfe, 2, 0xffff) | (0xcfc, 4, u32::MAX)
         )
     });
-    let mut pci = PciConfig::default();
+    let mut pci = PciConfig::new(isa_serial);
     pci.access(0xcf8, 4, Some(address));
     assert_eq!(pci.access(port, width, None), Some(absent));
 }
