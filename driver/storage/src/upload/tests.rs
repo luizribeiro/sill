@@ -142,14 +142,18 @@ fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
     );
     let id = NonZeroU64::new(8).unwrap();
     assert_eq!(
-        select::load(&directory, id, false).err(),
+        select::load(&directory, id, false, IMAGE_SIZE).err(),
         Some(Status::Invalid)
     );
     assert_eq!(
-        select::load(&directory, NonZeroU64::new(9).unwrap(), true).err(),
+        select::load(&directory, NonZeroU64::new(9).unwrap(), true, IMAGE_SIZE).err(),
         Some(Status::Unavailable)
     );
-    let mut volume = select::load(&directory, id, true).unwrap();
+    assert_eq!(
+        select::load(&directory, id, true, 2 * IMAGE_SIZE).err(),
+        Some(Status::Unavailable)
+    );
+    let mut volume = select::load(&directory, id, true, IMAGE_SIZE).unwrap();
     let mut bytes = vec![0; IMAGE_SIZE as usize];
     volume.read(0, &mut bytes).unwrap();
     assert_eq!(bytes, vec![0x9c; IMAGE_SIZE as usize]);

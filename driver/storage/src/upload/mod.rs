@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{device::Device, image, import::owned_directory};
+use crate::{IMAGE_SIZE, device::Device, image, import::owned_directory};
 
 use protocol::{Request, Status};
 use publish::attachment as upload;
@@ -79,7 +79,7 @@ fn listen(
             }
             Ok(Request::Select(id)) => match selection
                 .ok_or(Status::Unavailable)
-                .and_then(|selection| selection.attach(&directory, id))
+                .and_then(|selection| selection.attach(&directory, id, IMAGE_SIZE))
             {
                 Ok(session) => {
                     // A network peer may stall. Keep network requests off the polling thread.
