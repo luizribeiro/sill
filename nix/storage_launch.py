@@ -116,13 +116,22 @@ def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
 
-def replay(qemu, monitor, state_fd, resources):
+def replay(qemu, monitor, state_fd, resources, *, restart_on_failure=False):
     saved = StorageState.load(state_fd)
     store = resources.enter_context(claim_store(saved.store))
     if store.path != saved.store or store.uuid() != saved.store_uuid:
         raise ValueError("the saved Driver store identity changed")
-    return run(qemu, monitor, None, saved.read_only, store, saved.image_id, saved.disk_bytes,
-               state_fd=state_fd)
+
+    def boot():
+        return run(qemu, monitor, None, saved.read_only, store, saved.image_id, saved.disk_bytes,
+                   state_fd=state_fd)
+
+    status = boot()
+    if status != 0 and restart_on_failure:
+        print(f"QEMU exited with status {status}. Restarting the selected appliance once.",
+              file=sys.stderr, flush=True)
+        return boot()
+    return status
 
 
 def launch(args, resources):

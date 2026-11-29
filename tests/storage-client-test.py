@@ -1,9 +1,11 @@
+from contextlib import ExitStack, nullcontext
 import os
 from pathlib import Path
 import struct
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, call, patch
 
@@ -106,6 +108,43 @@ class LaunchCapacity(unittest.TestCase):
             reopen = ["--driver-store", str(store), "--attachment-id", "23"]
             self.assertEqual(self.launch(reopen)[-2:], (23, client.IMAGE_SIZE))
             self.assertEqual(self.launch(reopen + ["--disk-bytes", "1536"])[-2:], (23, 1536))
+
+
+class ReplayRestart(unittest.TestCase):
+    def setUp(self):
+        saved = launcher.StorageState(Path("/store.raw"), "ab" * 16, 23, client.IMAGE_SIZE, False)
+        self.store = SimpleNamespace(path=saved.store, uuid=lambda: saved.store_uuid)
+        self.load = self.enterContext(patch.object(launcher.StorageState, "load", return_value=saved))
+        self.claim = self.enterContext(patch.object(launcher, "claim_store", return_value=nullcontext(self.store)))
+        self.boot = self.enterContext(patch.object(launcher, "run"))
+
+    def test_restarts_only_after_failure_and_never_starts_a_third_boot(self):
+        for enabled, results, expected, attempts in (
+            (False, [-9, 0], -9, 1),
+            (True, [0, -9], 0, 1),
+            (True, [-9, -9, 0], -9, 2),
+        ):
+            with self.subTest(enabled=enabled, results=results), ExitStack() as resources:
+                self.boot.reset_mock()
+                self.load.reset_mock()
+                self.claim.reset_mock()
+                self.boot.side_effect = results
+                self.assertEqual(launcher.replay("qemu", "monitor", 29, resources,
+                                                restart_on_failure=enabled), expected)
+                self.load.assert_called_once_with(29)
+                self.claim.assert_called_once_with(self.store.path)
+                expected_boot = call("qemu", "monitor", None, False, self.store, 23,
+                                     client.IMAGE_SIZE, state_fd=29)
+                self.assertEqual(self.boot.call_args_list, [expected_boot] * attempts)
+
+    def test_activation_errors_and_operator_termination_do_not_restart(self):
+        for error in (RuntimeError("attachment rejected"), SystemExit(143), KeyboardInterrupt()):
+            with self.subTest(error=error), ExitStack() as resources:
+                self.boot.reset_mock()
+                self.boot.side_effect = error
+                with self.assertRaises(type(error)):
+                    launcher.replay("qemu", "monitor", 29, resources, restart_on_failure=True)
+                self.assertEqual(self.boot.call_count, 1)
 
 
 if __name__ == "__main__":
