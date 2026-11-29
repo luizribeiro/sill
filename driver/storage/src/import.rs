@@ -76,11 +76,14 @@ pub(crate) fn valid_name(name: &OsStr) -> bool {
         && !name.as_encoded_bytes().contains(&0)
 }
 
+pub(crate) fn owned_by_caller(metadata: &fs::Metadata) -> bool {
+    // SAFETY: geteuid has no arguments or memory preconditions.
+    metadata.uid() == unsafe { geteuid() }
+}
+
 pub(crate) fn owned_directory(directory: &File) -> io::Result<PathBuf> {
     let metadata = directory.metadata()?;
-    // SAFETY: geteuid has no arguments or memory preconditions.
-    if !metadata.is_dir() || metadata.uid() != unsafe { geteuid() } || metadata.mode() & 0o022 != 0
-    {
+    if !metadata.is_dir() || !owned_by_caller(&metadata) || metadata.mode() & 0o022 != 0 {
         return Err(io::Error::new(
             ErrorKind::PermissionDenied,
             "unsafe import directory",

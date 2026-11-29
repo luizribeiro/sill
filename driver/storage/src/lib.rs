@@ -15,6 +15,8 @@ pub use attachment::{
 pub use import::import_raw;
 pub use mailbox::{MAILBOX_SIZE, Mailbox, MailboxSession};
 
+pub const IMAGE_SIZE: u64 = 1024 * 1024;
+
 pub struct Volume {
     file: File,
     base: u64,

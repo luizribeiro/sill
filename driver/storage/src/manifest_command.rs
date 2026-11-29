@@ -5,10 +5,9 @@ use std::{
 };
 
 use sill_storage::{
-    AttachmentManifest, AttachmentPublication, Volume, image, import_attachment, open_attachment,
+    AttachmentManifest, AttachmentPublication, IMAGE_SIZE, Volume, image, import_attachment,
+    open_attachment,
 };
-
-use super::import_command::IMAGE_SIZE;
 
 pub(super) fn attachment_id(value: Option<OsString>) -> io::Result<NonZeroU64> {
     value

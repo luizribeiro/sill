@@ -1,8 +1,6 @@
 use std::{ffi::OsString, io};
 
-use sill_storage::{image, import_raw};
-
-pub(super) const IMAGE_SIZE: u64 = 1024 * 1024;
+use sill_storage::{IMAGE_SIZE, image, import_raw};
 
 pub(super) fn run(mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
     let (Some(source), Some(directory), Some(name), None) =
