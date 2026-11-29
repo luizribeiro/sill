@@ -2,6 +2,8 @@
 mod backend;
 #[path = "storage/guest.rs"]
 mod guest;
+#[path = "storage/readiness.rs"]
+mod readiness;
 #[path = "../src/virtio/mod.rs"]
 #[allow(dead_code)]
 mod virtio;
