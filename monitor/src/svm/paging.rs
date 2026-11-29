@@ -1,6 +1,8 @@
 const PRESENT: u64 = 1;
+const WRITABLE: u64 = 1 << 1;
 const HUGE: u64 = 1 << 7;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
+const NX: u64 = 1 << 63;
 
 pub fn translate(ram: &[u8], cr3: u64, five_levels: bool, address: u64) -> Option<usize> {
     let physical = translate_physical(cr3, five_levels, address, |offset| {
@@ -17,6 +19,39 @@ pub(super) fn translate_physical(
     address: u64,
     read_entry: impl Fn(usize) -> Option<u64>,
 ) -> Option<usize> {
+    walk(cr3, five_levels, address, |offset, _| read_entry(offset))
+}
+
+pub(super) fn translate_physical_write(
+    cr3: u64,
+    address: u64,
+    nx_enabled: bool,
+    read_entry: impl Fn(usize) -> Option<u64>,
+) -> Option<usize> {
+    walk(cr3, false, address, |offset, shift| {
+        let entry = read_entry(offset)?;
+        if entry & WRITABLE == 0 || (!nx_enabled && entry & NX != 0) {
+            return None;
+        }
+        if entry & HUGE != 0 && shift > 12 {
+            if shift > 30 {
+                return None;
+            }
+            let reserved = ((1 << shift) - 1) & ADDRESS & !(1 << 12);
+            if entry & reserved != 0 {
+                return None;
+            }
+        }
+        Some(entry)
+    })
+}
+
+fn walk(
+    cr3: u64,
+    five_levels: bool,
+    address: u64,
+    mut read_entry: impl FnMut(usize, u32) -> Option<u64>,
+) -> Option<usize> {
     let top = if five_levels { 48 } else { 39 };
     let sign = address >> (top + 8);
     if sign != 0 && sign != u64::MAX >> (top + 8) {
@@ -27,7 +62,7 @@ pub(super) fn translate_physical(
     for shift in (12..=top).rev().step_by(9) {
         let index = (address >> shift) & 0x1ff;
         let offset = (table + index * 8) as usize;
-        let entry = read_entry(offset)?;
+        let entry = read_entry(offset, shift)?;
         if entry & PRESENT == 0 {
             return None;
         }
@@ -102,5 +137,33 @@ mod tests {
             ))
         });
         assert_eq!(physical, Some(0xffc0_0020));
+    }
+
+    #[test]
+    fn writable_walk_checks_every_level_and_large_page_encoding() {
+        let mut ram = [0; 0x5000];
+        let root = 0x1000;
+        let walk = |ram: &[u8], nx_enabled| {
+            translate_physical_write(root, 0x20, nx_enabled, |offset| {
+                Some(u64::from_le_bytes(
+                    ram.get(offset..offset + 8)?.try_into().ok()?,
+                ))
+            })
+        };
+        write_entry(&mut ram, root as usize, 0, 0x2003);
+        write_entry(&mut ram, 0x2000, 0, 0x3003);
+        write_entry(&mut ram, 0x3000, 0, 0x4003);
+        write_entry(&mut ram, 0x4000, 0, 0x2003);
+        assert_eq!(walk(&ram, false), Some(0x2020));
+        write_entry(&mut ram, 0x2000, 0, 0x3001);
+        assert_eq!(walk(&ram, false), None);
+        write_entry(&mut ram, 0x2000, 0, 0x3003);
+        write_entry(&mut ram, 0x4000, 0, 0x2001);
+        assert_eq!(walk(&ram, false), None);
+        write_entry(&mut ram, 0x3000, 0, NX | HUGE | 0x201003);
+        assert_eq!(walk(&ram, false), None);
+        assert_eq!(walk(&ram, true), Some(0x200020));
+        write_entry(&mut ram, 0x3000, 0, HUGE | 0x202003);
+        assert_eq!(walk(&ram, true), None);
     }
 }
