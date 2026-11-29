@@ -30,18 +30,16 @@ pub fn has_argument(arguments: &[u8], name: &[u8]) -> bool {
 }
 
 pub(crate) fn kvm_preemption_profile(arguments: &[u8]) -> bool {
-    let names = [
-        b"sill.dual".as_slice(),
-        b"sill.preempt".as_slice(),
-        b"sill.preempt.kvm".as_slice(),
-    ];
+    const CORE: [&[u8]; 3] = [b"sill.dual", b"sill.preempt", b"sill.preempt.kvm"];
+    const MANAGED: [&[u8]; 3] = [b"sill.serial", b"sill.manage", b"sill.app.lock-io"];
     let options = arguments
         .split(u8::is_ascii_whitespace)
         .filter(|argument| argument.starts_with(b"sill."));
-    options.clone().count() == names.len()
-        && names
-            .iter()
-            .all(|name| options.clone().any(|argument| argument == *name))
+    let includes = |name: &[u8]| options.clone().any(|argument| argument == name);
+    let count = options.clone().count();
+    CORE.into_iter().all(includes)
+        && (count == CORE.len()
+            || (count == CORE.len() + MANAGED.len() && MANAGED.into_iter().all(includes)))
 }
 
 #[cfg(test)]
@@ -58,6 +56,15 @@ fn kvm_preemption_accepts_only_the_direct_cpu_profile() {
     assert!(!kvm_preemption_profile(b"sill.dual sill.preempt.kvm"));
     assert!(!kvm_preemption_profile(
         b"sill.dual sill.preempt sill.preempt.kvm sill.net"
+    ));
+    assert!(kvm_preemption_profile(
+        b"sill.dual sill.preempt sill.preempt.kvm sill.manage sill.app.lock-io sill.serial"
+    ));
+    assert!(!kvm_preemption_profile(
+        b"sill.dual sill.preempt sill.preempt.kvm sill.manage sill.serial"
+    ));
+    assert!(!kvm_preemption_profile(
+        b"sill.dual sill.preempt sill.preempt.kvm sill.manage sill.app.lock-io sill.serial sill.manage.reuse"
     ));
 }
 

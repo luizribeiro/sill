@@ -10,6 +10,7 @@ const PAGES: usize = GUEST_SIZE / PAGE_SIZE;
 
 enum Phase {
     Live,
+    Reserved,
     Pending(Revocation),
     Scrubbing(usize),
     Scrubbed,
@@ -22,6 +23,10 @@ pub(crate) struct ScrubbedAppRam(());
 impl EagerRetirement {
     pub(crate) const fn new() -> Self {
         Self(Phase::Live)
+    }
+
+    pub(crate) const fn reserve_until_reboot() -> Self {
+        Self(Phase::Reserved)
     }
 
     pub(crate) fn detached(&mut self) {
@@ -98,4 +103,52 @@ fn requires_driver_execution_and_a_full_scrub_before_the_single_handoff() {
     state.detached();
     assert!(state.take().is_none());
     assert_eq!(state.scrub(|_| panic!("released App memory")), None);
+}
+
+#[cfg(test)]
+#[test]
+fn reservation_survives_detachment_and_driver_progress() {
+    let mut state = EagerRetirement::reserve_until_reboot();
+    state.detached();
+    for exit in [0x72, 0x78, 0x60, 0x7f, u64::MAX] {
+        let request = state.request(GuestRole::Driver);
+        assert!(request.is_none());
+        assert!(!state.observe(request, exit));
+        assert_eq!(state.scrub(|_| panic!("reserved Application RAM")), None);
+        assert!(state.take().is_none());
+    }
+}
+
+#[cfg(kani)]
+#[kani::proof]
+fn reserved_ram_stays_reserved_under_any_retirement_operation() {
+    let mut state = EagerRetirement::reserve_until_reboot();
+    match kani::any::<u8>() {
+        0 => state.detached(),
+        1 => {
+            let role = match kani::any::<u8>() {
+                0 => GuestRole::Driver,
+                1 => GuestRole::Application,
+                2 => GuestRole::ApplicationPeer,
+                _ => GuestRole::Single,
+            };
+            assert!(state.request(role).is_none());
+        }
+        2 => {
+            let request = if kani::any() {
+                Revocation::Pending.request(GuestRole::Driver)
+            } else {
+                None
+            };
+            assert!(!state.observe(request, kani::any()));
+        }
+        3 => {
+            let scrubbed = state.scrub(|_| panic!("reserved Application RAM"));
+            assert!(scrubbed.is_none());
+        }
+        _ => {
+            assert!(state.take().is_none());
+        }
+    }
+    assert!(matches!(state.0, Phase::Reserved));
 }

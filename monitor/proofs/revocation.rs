@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+#[path = "../src/svm/demand/eager_retirement.rs"]
+mod eager_retirement;
 #[path = "../src/memory.rs"]
 mod memory;
 #[path = "../src/svm/demand/revocation.rs"]
@@ -7,6 +9,8 @@ mod revocation;
 
 use memory::GuestRole;
 use revocation::Revocation;
+
+const PAGE_SIZE: usize = 4096;
 
 #[kani::proof]
 fn observation_requires_detachment_and_a_flush_requested_driver_exit() {

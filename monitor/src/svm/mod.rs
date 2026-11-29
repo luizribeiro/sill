@@ -310,7 +310,10 @@ pub fn run(
     let _ = writeln!(Serial, "SILL_GUEST_START");
     let mut stopped = [false; MAX_GUESTS];
     let mut revocation = demand::revocation::Revocation::Dormant;
-    let mut managed_retirement = EagerRetirement::new();
+    let mut managed_retirement = match preemption {
+        Some(Preemption::NestedKvm) => EagerRetirement::reserve_until_reboot(),
+        _ => EagerRetirement::new(),
+    };
     let mut watchdog = watchdog_ib700.then(|| {
         let device = watchdog::Ib700::arm(tsc_khz.expect("watchdog requires a monitor TSC rate"));
         let _ = writeln!(Serial, "SILL_WATCHDOG_ARMED IB700");
