@@ -4,19 +4,11 @@ import shutil
 import subprocess
 import time
 
+from paired_store_seed import make_store
 from storage_client import remaining
 
 
 DATA = {"application": b"A" * (2 << 20), "peer": b"P" * (512 << 10)}
-
-
-def make_store(store, root):
-    archive = root / "seed.tar"
-    subprocess.run(["tar", "--numeric-owner", "--owner=0", "--group=0", "-C", root,
-                    "-cf", archive, "attachments"], check=True)
-    with store.open("xb") as image:
-        image.truncate(32 << 20)
-    subprocess.run(["mkfs.ext4", "-q", "-F", "-d", archive, store], check=True)
 
 
 def seeded_store(root, storage):
@@ -50,9 +42,9 @@ def read_announcement(process):
             received += data
             if not data or len(received) > 4096:
                 break
-            line, newline, _ = received.partition(b"\n")
-            if newline and line.startswith(b"Consoles in "):
-                return line
+            for line in received.split(b"\n")[:-1]:
+                if line.startswith(b"Consoles in "):
+                    return line
     raise RuntimeError("paired launcher did not publish its private consoles")
 
 
