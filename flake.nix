@@ -402,6 +402,23 @@
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
+      benchmarkGuest = guest.override { customInit = ./tests/kvm-benchmark-init; };
+      benchmarkImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${benchmarkGuest}/bzImage";
+          SILL_GUEST_INITRD = "${benchmarkGuest}/initramfs.cpio.gz";
+        };
+      };
+      kvmStartupBenchmark = pkgs.writeShellApplication {
+        name = "sill-kvm-startup-benchmark";
+        runtimeInputs = [ pkgs.python3 ];
+        text = ''
+          exec python3 ${./tests}/kvm-startup-benchmark.py \
+            ${pkgs.firecracker}/bin/firecracker ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            ${benchmarkImage}/sill-monitor.bin ${pkgs.linuxPackages.kernel.dev}/vmlinux \
+            ${benchmarkGuest}/initramfs.cpio.gz "$@"
+        '';
+      };
       bootImageSizes =
         pkgs.runCommand "sill-boot-image-sizes" { nativeBuildInputs = [ pkgs.binutils ]; }
           ''
@@ -628,6 +645,10 @@
         firmware-disk-launch = {
           type = "app";
           program = "${firmwareDiskLaunch}/bin/sill-firmware-disk-launch";
+        };
+        kvm-startup-benchmark = {
+          type = "app";
+          program = "${kvmStartupBenchmark}/bin/sill-kvm-startup-benchmark";
         };
         appliance-update = {
           type = "app";

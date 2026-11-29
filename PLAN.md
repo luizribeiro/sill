@@ -58,6 +58,8 @@ The managed image from `6e9a2c8` reached the first Application shell response in
 
 The same managed lifecycle runner now reports each observed phase. One QEMU 11.1.1 TCG run at a one-minute host load of 15.34 took 148 ms to monitor readiness, 2.94 s for payload preparation, 7.93 s from guest start to the Driver shell, and 8.41 s from Create to the first successful Application shell command.
 
+Three paired CPU-only measurements on the Ryzen 9 5950X used Firecracker 1.16.1 and Sill’s `d96f2e6` monitor inside QEMU 11.1.1 KVM. Both booted one 256 MiB, one-vCPU guest with the same idle BusyBox initramfs and Linux 6.18.54 kernel build. Firecracker loaded ELF and Sill loaded bzImage inside a 512 MiB outer QEMU. At host load 15.18–15.33, process launch to the same serial userspace marker was 565–581 ms for Firecracker and 735–1,335 ms for Sill. Process PSS one second after readiness was 78,396–78,660 KiB and 322,421–329,005 KiB respectively. Physical host, Driver VM and I/O throughput comparisons remain open.
+
 ## Verified checkpoint
 
 - The default image built from `5d8b898` measures 15,412,408 bytes as a stripped monitor ELF and 15,407,888 bytes as a raw boot image. Both include the bundled Linux payload. The `boot-image-sizes` check verifies that stripping preserves the raw image byte for byte.

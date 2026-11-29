@@ -1,0 +1,5 @@
+#!/bin/busybox sh
+set -eu
+
+printf '\nSILL_LINUX_USERSPACE_READY\n'
+exec /bin/busybox sleep infinity

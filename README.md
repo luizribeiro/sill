@@ -19,6 +19,8 @@ On an AMD Linux host with KVM access and nested SVM enabled, add `--kvm` to run 
 
 Append `--timings` to report the intervals from QEMU launch to monitor readiness, guest start, and Linux userspace. Compare measurements taken with the same accelerator, CPU profile, and host load.
 
+For the same-host CPU-only baseline, run `nix run .#kvm-startup-benchmark -- --runs 3` on an AMD Linux host with KVM and nested SVM. Both engines boot one 256 MiB Linux guest with the same BusyBox initramfs. The command writes JSON samples to stdout and serial diagnostics to stderr. Each PSS sample covers the Firecracker or QEMU process one second after userspace is ready.
+
 To verify the opt-in AMD KVM timer for the trusted eager CPU-only Driver and Application pair, use the same AMD Linux host with KVM access.
 
 ```sh
