@@ -237,6 +237,9 @@
         .include "${./tests/demand-retirement.S}"
       '';
       demandPendingImage = capsuleImage "sill-demand-pending-capsule" demandPendingSource;
+      uefiBootDisk = pkgs.callPackage ./nix/uefi-boot-disk.nix {
+        toolchain = rust.override { targets = [ "x86_64-unknown-uefi" ]; };
+      };
       bootImage = pkgs.callPackage ./nix/boot-image.nix {
         inherit guestPaths target toolchain;
       };
@@ -349,6 +352,7 @@
         managed-image = managedImage;
         default = bootImage;
         boot-image = bootImage;
+        uefi-boot-disk = uefiBootDisk;
         boot-image-sizes = bootImageSizes;
         linux-smp-image = linuxSmpImage;
         guest = guest;
