@@ -8,7 +8,7 @@ use std::{
 
 use crate::{IMAGE_SIZE, open_attachment};
 
-use super::{auth, protocol::{self, Status}, publish, receive};
+use super::{auth, protocol::Status, publish, receive, process};
 
 const TOKEN: [u8; 32] = [0x71; 32];
 
@@ -38,23 +38,41 @@ impl Drop for Directory {
 }
 
 #[test]
-fn rejects_bad_upload_metadata() {
-    let read = |token, mode, len| protocol::header(&mut Cursor::new(header(token, mode, len)), &TOKEN);
-    assert_eq!(read(TOKEN, 1, IMAGE_SIZE as u32), Ok(true));
-    assert_eq!(read([0x72; 32], 1, IMAGE_SIZE as u32), Err(Status::Unauthorized));
-    assert_eq!(read(TOKEN, 1, 0), Err(Status::Invalid));
-    assert_eq!(read(TOKEN, 2, IMAGE_SIZE as u32), Err(Status::Invalid));
-    assert_eq!(protocol::reply(Status::Published, 1), [0, 0, 0, 0, 0, 0, 0, 0, 1]);
-}
-
-#[test]
-fn receives_one_exact_image_through_eof() {
-    let mut content = vec![0x71; IMAGE_SIZE as usize];
-    let file = receive::image(&mut Cursor::new(&content)).unwrap();
-    assert_eq!(file.metadata().unwrap().len(), IMAGE_SIZE);
-    content.push(0);
-    assert_eq!(receive::image(&mut Cursor::new(&content)).unwrap_err(), Status::Invalid);
-    assert_eq!(receive::image(&mut Cursor::new([0])).unwrap_err(), Status::Invalid);
+fn denies_wrong_token_size_mode_and_incomplete_or_overlong_image() {
+    let (scratch, directory) = Directory::new("denied");
+    let cases = [
+        (
+            header([0x72; 32], 0, IMAGE_SIZE as u32),
+            Status::Unauthorized,
+        ),
+        (header(TOKEN, 0, IMAGE_SIZE as u32 - 1), Status::Invalid),
+        (header(TOKEN, 2, IMAGE_SIZE as u32), Status::Invalid),
+        (header(TOKEN, 0, IMAGE_SIZE as u32), Status::Invalid),
+        (b"SILLUP01".to_vec(), Status::Invalid),
+    ];
+    for (record, expected) in cases {
+        assert_eq!(
+            process(
+                &mut Cursor::new(record),
+                &directory,
+                &TOKEN,
+                &mut Cursor::new([])
+            ),
+            (expected, 0)
+        );
+    }
+    let mut record = header(TOKEN, 0, IMAGE_SIZE as u32);
+    record.resize(record.len() + IMAGE_SIZE as usize + 1, 0);
+    assert_eq!(
+        process(
+            &mut Cursor::new(record),
+            &directory,
+            &TOKEN,
+            &mut Cursor::new([])
+        ),
+        (Status::Invalid, 0)
+    );
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 0);
 }
 
 #[test]
