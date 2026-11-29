@@ -1,5 +1,8 @@
 #!/bin/busybox sh
 set -eu
 IFS= read -r release </etc/sill-release
-printf '\nSILL_APPLIANCE_INIT_FAILED %s\n' "$release"
-exit 1
+if [ ! -c /dev/ttyS0 ]; then
+  /bin/busybox mount -t devtmpfs devtmpfs /dev
+fi
+printf '\nSILL_APPLIANCE_INIT_FAILED %s\n' "$release" >/dev/ttyS0
+exec /bin/busybox sleep infinity
