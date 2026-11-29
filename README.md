@@ -232,6 +232,20 @@ Run `nix build -L .#checks.x86_64-linux.storage-reopen .#checks.x86_64-linux.sto
 
 Run `nix build -L .#checks.x86_64-linux.storage-recovery` to verify restart from saved state and rejection of a substituted store.
 
+### Launch a selected storage appliance release
+
+Save an attachment with the command above and stop that launch. Use the same state directory to select and start a storage appliance release.
+
+```sh
+nix build .#appliance-storage-bundle --out-link storage-release
+nix run .#appliance-update -- ./storage-state ./storage-release
+nix run .#appliance-run -- ./storage-state
+```
+
+Keep the Nix output link for each retained release. The updater checks the candidate's release and guest disk contents in a disposable ext4 store. A failed candidate leaves the selected release and saved attachment in place. The launcher then opens that selected release and the operator's store under the same state lease. Stop the active launch before updating.
+
+Run `nix build -L .#checks.x86_64-linux.appliance-storage-rollback` to verify a failed update and recovery of a flushed operator disk.
+
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. The legacy `storage-persistence` check uses nonpreemptive outer PIC routing. The selected Driver store polls PATA alongside the quantum timer.
