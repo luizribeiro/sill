@@ -620,6 +620,30 @@
               python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin flash
               touch "$out"
             '';
+        firmware-rtc = qemuCheck "sill-firmware-rtc" "${firmwareRtcFixture}/sill-monitor.bin" [
+          "--timeout"
+          "30"
+          "--ordered"
+          "--expect"
+          "SILL_MONITOR_READY"
+          "--expect"
+          "SILL_GUEST_START"
+          "--expect"
+          "SILL_FIRMWARE_RTC_VERIFIED"
+          "--reject"
+          "SILL_FIRMWARE_RTC_FAILED"
+          "--"
+          "-machine"
+          "q35"
+          "-append"
+          "sill.firmware"
+        ];
+        firmware-edk2-rtc =
+          pkgs.runCommand "sill-firmware-edk2-rtc" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin rtc
+              touch "$out"
+            '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
         management-upload =
           pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }

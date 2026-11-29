@@ -25,6 +25,8 @@ TPM_ABSENT = 0x0FD3696A
 TPM_PROBE_INTERFACE = 0x0FD36929
 # DXE accepts writable flash here after reading program status and restoring array mode.
 FLASH_WRITABLE = 0x0F8E76FF
+PC_RTC_READY = 0x0F8B8CBB
+PC_RTC_DEVICE_ERROR = 0x0F8B8C88
 TARGETS = {
     "pci": (I440FX_ENTRY,),
     "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
@@ -34,7 +36,9 @@ TARGETS = {
 TARGETS["pm-timer"] = (*TARGETS["e820"], PM_TIMER_WAIT_DONE)
 TARGETS["tpm-absent"] = (*TARGETS["pm-timer"], TPM_ACCESS_READ, TPM_ABSENT)
 TARGETS["flash"] = (*TARGETS["tpm-absent"], FLASH_WRITABLE)
+TARGETS["rtc"] = (*TARGETS["flash"], PC_RTC_READY)
 REJECT = {check: (TPM_PROBE_INTERFACE,) for check in ("tpm-absent", "flash")}
+REJECT["rtc"] = (TPM_PROBE_INTERFACE, PC_RTC_DEVICE_ERROR)
 
 
 def exercise(qemu, image, check):
