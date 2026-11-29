@@ -1,5 +1,7 @@
 const PRESENT: u64 = 1;
 const WRITABLE: u64 = 1 << 1;
+const ACCESSED: u64 = 1 << 5;
+const DIRTY: u64 = 1 << 6;
 const HUGE: u64 = 1 << 7;
 const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 const NX: u64 = 1 << 63;
@@ -27,8 +29,10 @@ pub(super) fn translate_physical_write(
     address: u64,
     nx_enabled: bool,
     read_entry: impl Fn(usize) -> Option<u64>,
-) -> Option<usize> {
-    walk(cr3, false, address, |offset, shift| {
+) -> Option<WritableTranslation> {
+    let mut updates = [None; 4];
+    let mut needed = 0;
+    let physical = walk(cr3, false, address, |offset, shift| {
         let entry = read_entry(offset)?;
         if entry & WRITABLE == 0 || (!nx_enabled && entry & NX != 0) {
             return None;
@@ -42,8 +46,38 @@ pub(super) fn translate_physical_write(
                 return None;
             }
         }
+        let leaf = shift == 12 || entry & HUGE != 0;
+        let flags = ACCESSED | if leaf { DIRTY } else { 0 };
+        if entry & flags != flags {
+            *updates.get_mut(needed)? = Some((offset, flags));
+            needed += 1;
+        }
         Some(entry)
-    })
+    })?;
+    Some(WritableTranslation { physical, updates })
+}
+
+pub(super) struct WritableTranslation {
+    physical: usize,
+    updates: [Option<(usize, u64)>; 4],
+}
+
+impl WritableTranslation {
+    pub(super) fn commit(self, ram: &mut [u8], read_only: impl Fn(usize) -> bool) -> Option<usize> {
+        if self.physical >= ram.len() || read_only(self.physical) {
+            return None;
+        }
+        for &(offset, _) in self.updates.iter().flatten() {
+            let end = offset.checked_add(8)?;
+            if end > ram.len() || read_only(offset) || read_only(end - 1) {
+                return None;
+            }
+        }
+        for (offset, flags) in self.updates.into_iter().flatten() {
+            ram[offset] |= flags as u8;
+        }
+        Some(self.physical)
+    }
 }
 
 fn walk(
@@ -149,6 +183,7 @@ mod tests {
                     ram.get(offset..offset + 8)?.try_into().ok()?,
                 ))
             })
+            .map(|result| result.physical)
         };
         write_entry(&mut ram, root as usize, 0, 0x2003);
         write_entry(&mut ram, 0x2000, 0, 0x3003);
@@ -165,5 +200,40 @@ mod tests {
         assert_eq!(walk(&ram, true), Some(0x200020));
         write_entry(&mut ram, 0x3000, 0, HUGE | 0x202003);
         assert_eq!(walk(&ram, true), None);
+    }
+
+    #[test]
+    fn commits_accessed_and_dirty_bits_only_for_a_writable_destination() {
+        let mut ram = [0; 0x6000];
+        for (table, next) in [
+            (0x1000, 0x2000),
+            (0x2000, 0x3000),
+            (0x3000, 0x4000),
+            (0x4000, 0x5000),
+        ] {
+            write_entry(&mut ram, table, 0, next | 3);
+        }
+        let translate = |ram: &[u8]| {
+            translate_physical_write(0x1000, 7, false, |offset| {
+                Some(u64::from_le_bytes(
+                    ram.get(offset..offset + 8)?.try_into().ok()?,
+                ))
+            })
+            .unwrap()
+        };
+        let before = ram;
+        for protected in [0x2000, 0x5007] {
+            assert_eq!(
+                translate(&ram).commit(&mut ram, |byte| byte == protected),
+                None
+            );
+            assert_eq!(ram, before);
+        }
+        assert_eq!(translate(&ram).commit(&mut ram, |_| false), Some(0x5007));
+        for table in [0x1000, 0x2000, 0x3000] {
+            assert_eq!(ram[table], 3 | ACCESSED as u8);
+        }
+        assert_eq!(ram[0x4000], 3 | (ACCESSED | DIRTY) as u8);
+        assert_eq!(ram[0x5007], 0);
     }
 }
