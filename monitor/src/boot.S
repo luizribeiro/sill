@@ -109,6 +109,7 @@ boot_gdtr:
 .section .bss.boot,"aw",@nobits
 .balign 4096
 boot_pml4: .skip 4096
+.global boot_pdpt
 boot_pdpt: .skip 4096
 boot_pd: .skip 4096
 boot_apic_pd: .skip 4096
