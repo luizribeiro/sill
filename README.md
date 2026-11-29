@@ -59,6 +59,34 @@ socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/from/launcher/firmware
 
 Wait for `Shell>` and run `echo hello`. The original terminal shows the Sill monitor messages. Run `nix build -L .#checks.x86_64-linux.firmware-edk2-serial` to verify a command response and a fresh prompt.
 
+### Boot from a Driver-owned UEFI disk
+
+The trusted QEMU profile boots stock OVMF with one polled, read-only virtio PCI disk. The following example enrolls the packaged 40 MiB GPT disk in a new Driver store.
+
+```sh
+nix build .#uefi-boot-disk -o firmware-media
+nix build .#storage-service -o storage-tools
+stage=$(mktemp -d)
+install -d -m 700 "$stage/attachments"
+storage-tools/bin/sill-storage --import-attachment 1 firmware-media/disk.raw \
+  "$stage/attachments" disk.raw --read-only
+tar --numeric-owner --owner=0 --group=0 -C "$stage" -cf "$stage/seed.tar" attachments
+store=$(mktemp "$PWD/firmware-store.XXXXXX")
+truncate -s 96M "$store"
+nix develop --command mkfs.ext4 -q -F -d "$stage/seed.tar" "$store"
+nix run .#firmware-disk-launch -- "$store" 1 41943040
+```
+
+Connect to the private Application socket printed by the launcher.
+
+```sh
+socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/printed/by/launcher
+```
+
+The launcher authenticates the attachment selection. The bundled EFI application prints `SILL_UEFI_DISK_BOOTED`.
+
+Run `nix build -L .#checks.x86_64-linux.firmware-edk2-disk` to verify this workflow and the missing-attachment behavior. The firmware disk path accepts reads up to 64 KiB per request. The Linux UEFI image reached userspace directly under QEMU's OVMF. Its loader requests a single 30,080-sector read, which exceeds the nested board's current limit.
+
 ## Open a guest shell
 
 The `sill.serial` profile boots both bundled Linux guests with independent root shells. From `nix develop`, create a private directory for the sockets and launch QEMU.
