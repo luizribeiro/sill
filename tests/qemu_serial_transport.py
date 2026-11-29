@@ -76,7 +76,10 @@ def drain_pending(read_console, deadline):
 
 
 @contextmanager
-def guest(qemu, boot_image, roles, extra_arguments=(), *, memory="768M"):
+def guest(
+    qemu, boot_image, roles, extra_arguments=(), *, memory="768M",
+    extra_options=(), output=subprocess.PIPE,
+):
     with tempfile.TemporaryDirectory(prefix="sill-ser-") as directory:
         root = Path(directory)
         paths = {name: root / name[0] for name in roles}
@@ -92,8 +95,8 @@ def guest(qemu, boot_image, roles, extra_arguments=(), *, memory="768M"):
                 "-chardev", f"socket,id={name},path={path},server=on,wait=off",
                 "-serial", f"chardev:{name}",
             ]
-        command = qemu_command(qemu, boot_image, memory, options)
-        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as process:
+        command = qemu_command(qemu, boot_image, memory, options + list(extra_options))
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=output) as process:
             try:
                 yield process, paths, qmp
             finally:
