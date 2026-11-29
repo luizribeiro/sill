@@ -67,10 +67,35 @@ long_entry:
     cmp byte ptr [rbx], 0x5a
     jne invalid
 
+    mov byte ptr [rbx + 1], 0x10
+    mov al, 0x12
+    mov byte ptr [rbx + 1], al
+    mov al, byte ptr [rbx + 1]
+    cmp al, 0x80
+    jne invalid
+    mov byte ptr [rbx], 0xff
+    cmp byte ptr [rbx + 1], 0x12
+    jne invalid
+
+    mov byte ptr [rbx], 0x20
+    mov byte ptr [rbx], 0xd0
+    mov byte ptr [rbx], 0xff
+    cmp byte ptr [rbx], 0xff
+    jne invalid
+    cmp byte ptr [rbx + 1], 0xff
+    jne invalid
+    cmp byte ptr [rbx + 4096], 0x5a
+    jne invalid
+
     lea rsi, [rip + ready_marker]
     call print
+.ifdef EXECUTE_VARS
+    lea rax, [rbx + 4096]
+    jmp rax
+.else
     mov eax, ROM_BASE
     mov byte ptr [rax], 0x12
+.endif
 
 invalid:
     lea rsi, [rip + invalid_marker]

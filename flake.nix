@@ -277,6 +277,18 @@
           '';
         in
         firmwareImage { inherit rom; };
+      firmwareVarsFixture =
+        execute:
+        let
+          vars = pkgs.runCommand "sill-firmware-vars-template" { } ''
+            head -c 8192 /dev/zero | tr '\000' '\132' > "$out"
+          '';
+          rom = pkgs.runCommand "sill-firmware-vars-rom" { nativeBuildInputs = [ pkgs.binutils ]; } ''
+            as --64 ${pkgs.lib.optionalString execute "--defsym EXECUTE_VARS=1"} ${./tests/firmware-vars.S} -o firmware.o
+            objcopy -O binary -j .text firmware.o "$out"
+          '';
+        in
+        firmwareImage { inherit rom vars; };
       multiboot2Image = pkgs.callPackage ./nix/multiboot2-image.nix {
         monitor = bootImage.override { cargoFeatures = [ "ovmf-boot" ]; };
       };
@@ -534,6 +546,11 @@
           python3 ${./tests}/qemu-firmware-reset.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
             ${(firmwareResetImage false)}/sill-monitor.bin ${(firmwareResetImage true)}/sill-monitor.bin \
             ${bootImage}/sill-monitor.bin
+          touch "$out"
+        '';
+        firmware-vars = pkgs.runCommand "sill-firmware-vars" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+          python3 ${./tests}/qemu-firmware-vars.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            ${firmwareVarsFixture false}/sill-monitor.bin ${firmwareVarsFixture true}/sill-monitor.bin
           touch "$out"
         '';
         firmware-edk2-pci =
