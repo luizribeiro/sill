@@ -1,19 +1,23 @@
 import argparse
 from contextlib import ExitStack
+from pathlib import Path
 import re
+import runpy
 import selectors
+import socket
 import time
 
 from qemu_serial_transport import connect, drain_pending, guest, read_output, resume, write_console
 
 DRIVER, APP, PEER = "driver", "application", "peer"
 VALUES = {DRIVER: b"681204", APP: b"192473", PEER: b"748215"}
+HTTP = runpy.run_path(Path(__file__).with_name("qemu-http-smoke.py"))
 ADMISSION = re.compile(rb"SILL_CONCURRENT_GUEST (\w+) asid=(\d+) root=0x([0-9a-f]+)")
 PANIC = (b"mkdir -p /sys && mount -t sysfs sysfs /sys && printf 'triple\\n' >/sys/kernel/reboot/type && "
          b"printf '1\\n' >/proc/sys/kernel/panic && printf 'c\\n' >/proc/sysrq-trigger\n")
 
 
-def exercise(process, paths, qmp, deadline):
+def exercise(process, paths, qmp, deadline, http_ports):
     output = {name: bytearray() for name in (*paths, "monitor")}
     responses = {name: set() for name in paths}
     with selectors.DefaultSelector() as selector, ExitStack() as stack:
@@ -45,6 +49,8 @@ def exercise(process, paths, qmp, deadline):
             token = b"SILL_CONCURRENT_" + phase + b"_" + value
             responses[name].add(token)
             setup = b"printf %s " + value + b" >/sill-local; " if store else b""
+            if store and name in http_ports:
+                setup += b"cp /sill-local /www/guest-id; "
             # Only command execution assembles the complete response line.
             command = b"printf '\\nSILL_CONCURRENT_%s_%s\\n' " + phase + b' "$(cat /sill-local)"\n'
             write_console(ports[name], setup + command, deadline)
@@ -72,11 +78,17 @@ def exercise(process, paths, qmp, deadline):
                 probe(name, b"STORE", store=True)
             for name in ports:
                 probe(name, b"DISTINCT")
+            for name, port in http_ports.items():
+                HTTP["wait_for_http"](process, port, deadline, path="/guest-id", expected_body=VALUES[name])
             write_console(ports[APP], PANIC, deadline)
             wait("monitor", b"SILL_GUEST_STOPPED Application Shutdown")
             stopped = probe(APP, b"STOPPED", respond=False)
             probe(PEER, b"AFTER")
             probe(DRIVER, b"AFTER")
+            if http_ports:
+                HTTP["wait_for_http"](process, http_ports[PEER], deadline,
+                                      path="/guest-id", expected_body=VALUES[PEER])
+                print("Verified distinct HTTP endpoints and peer HTTP after Application shutdown.", flush=True)
             drain_pending(pump, deadline)
             if stopped in lines(APP):
                 raise RuntimeError("The stopped Application executed a shell command")
@@ -86,15 +98,31 @@ def exercise(process, paths, qmp, deadline):
             raise
 
 
+def forwarded_ports():
+    with socket.socket() as first, socket.socket() as second:
+        for listener in (first, second):
+            listener.bind((HTTP["HOST"], 0))
+        return {APP: first.getsockname()[1], PEER: second.getsockname()[1]}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("boot_image")
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
+    parser.add_argument("--network", action="store_true")
     args = parser.parse_args()
     try:
-        profile = ("sill.app.lock-io", "sill.apps=2")
-        with guest(args.qemu, args.boot_image, VALUES, profile, memory="1G") as (process, paths, qmp):
-            exercise(process, paths, qmp, time.monotonic() + 420)
+        profile = ["sill.app.lock-io", "sill.apps=2"]
+        ports = forwarded_ports() if args.network else {}
+        options = []
+        if args.network:
+            profile.append("sill.net")
+            host = HTTP["HOST"]
+            forwards = f"hostfwd=tcp:{host}:{ports[APP]}-10.0.2.15:8080,hostfwd=tcp:{host}:{ports[PEER]}-10.0.2.15:8082"
+            options = ["-netdev", f"user,id=uplink,restrict=on,{forwards}",
+                       "-device", "ne2k_pci,netdev=uplink,addr=0x05"]
+        with guest(args.qemu, args.boot_image, VALUES, profile, memory="1G", extra_options=options) as (process, paths, qmp):
+            exercise(process, paths, qmp, time.monotonic() + 420, ports)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified distinct Linux state in three guests and two responsive peers after Application shutdown.")

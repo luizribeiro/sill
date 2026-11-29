@@ -20,7 +20,7 @@ def loopback_port():
         return listener.getsockname()[1]
 
 
-def wait_for_http(qemu, port, deadline):
+def wait_for_http(qemu, port, deadline, *, path="/", expected_body=EXPECTED_BODY):
     last_error = None
     while (remaining := deadline - time.monotonic()) > 0:
         status = qemu.poll()
@@ -29,15 +29,15 @@ def wait_for_http(qemu, port, deadline):
 
         connection = http.client.HTTPConnection(HOST, port, timeout=min(remaining, 1))
         try:
-            connection.request("GET", "/", headers={"Connection": "close"})
+            connection.request("GET", path, headers={"Connection": "close"})
             with connection.getresponse() as response:
                 if response.status != 200:
                     raise RuntimeError(f"expected HTTP 200, received {response.status}")
-                body = response.read(len(EXPECTED_BODY) + 1)
+                body = response.read(len(expected_body) + 1)
                 if response.length:
                     raise RuntimeError(f"HTTP response declared {response.length} more body bytes")
-                if body != EXPECTED_BODY:
-                    raise RuntimeError(f"expected HTTP body {EXPECTED_BODY!r}, received {body!r}")
+                if body != expected_body:
+                    raise RuntimeError(f"expected HTTP body {expected_body!r}, received {body!r}")
             if time.monotonic() >= deadline:
                 break
             return
