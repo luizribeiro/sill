@@ -90,17 +90,3 @@ fn find_aperture(config: &[u8; CONFIG_BYTES], target: u16) -> Result<u64, Error>
     }
     matched.ok_or(Error::Capability)
 }
-
-#[cfg(test)]
-#[test]
-fn follows_reachable_capabilities_and_rejects_self_references() {
-    let mut config = [0; CONFIG_BYTES];
-    config[0x34] = 0x60;
-    config[0x61] = 0x40;
-    config[0x40] = 0x0f;
-    config[0x42] = 3;
-    config[0x46] = 0xd8;
-    assert_eq!(find_aperture(&config, 0x40), Ok(0x00d8_0000));
-    config[0x41] = 0x40;
-    assert_eq!(find_aperture(&config, 0x40), Err(Error::Chain));
-}

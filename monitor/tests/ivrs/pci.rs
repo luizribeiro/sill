@@ -2,7 +2,7 @@
 mod fixture;
 
 use crate::{
-    amdvi_pci::{Capability, Function, corroborate},
+    amdvi_pci::{Capability, Error, Function, corroborate},
     discovery::TABLE,
     ivrs::{Descriptor, Ivhd, Ivrs},
 };
@@ -47,4 +47,81 @@ fn corroborates_both_captured_firmware_descriptors() {
             .unwrap()
             .aperture_enabled
     );
+}
+
+#[test]
+fn requires_the_exact_function_offset_type_and_aperture() {
+    let mut unit = units().into_iter().next().unwrap();
+    for function in [
+        Function {
+            segment: 1,
+            ..FUNCTION
+        },
+        Function {
+            requester: 0,
+            ..FUNCTION
+        },
+    ] {
+        assert_eq!(
+            corroborate(&unit, function, &CAPTURED),
+            Err(Error::Identity)
+        );
+    }
+    for (offset, value, error) in [
+        (0x06, 0, Error::Chain),
+        (0x0e, 2, Error::Chain),
+        (0x34, 0, Error::Capability),
+        (0x40, 1, Error::Capability),
+        (0x42, 1, Error::Capability),
+        (0x46, 0, Error::Address),
+        (0x48, 1, Error::Address),
+    ] {
+        let mut config = CAPTURED;
+        config[offset] = value;
+        assert_eq!(corroborate(&unit, FUNCTION, &config), Err(error));
+    }
+    assert_eq!(
+        corroborate(&unit, FUNCTION, &[0xff; 256]),
+        Err(Error::MissingFunction)
+    );
+    unit.capability_offset = 0x44;
+    assert_eq!(
+        corroborate(&unit, FUNCTION, &CAPTURED),
+        Err(Error::Capability)
+    );
+    unit.capability_offset = 0x5c;
+    assert_eq!(
+        corroborate(&unit, FUNCTION, &CAPTURED),
+        Err(Error::Capability)
+    );
+}
+
+#[test]
+fn rejects_cycles_bad_pointers_overlaps_and_truncated_capabilities() {
+    let unit = units().into_iter().next().unwrap();
+    for (byte, value) in [
+        (0x34, 0x3c),
+        (0x34, 0x41),
+        (0x41, 0x40),
+        (0x41, 0x44),
+        (0x41, 0x4c),
+        (0x41, 0x50),
+        (0x41, 0x54),
+        (0x41, 0x60),
+    ] {
+        let mut config = CAPTURED;
+        config[byte] = value;
+        assert_eq!(corroborate(&unit, FUNCTION, &config), Err(Error::Chain));
+    }
+    let mut config = CAPTURED;
+    config[0x41] = 0x54;
+    config[0x43] &= !0x10;
+    assert!(corroborate(&unit, FUNCTION, &config).is_ok());
+    for (offset, features) in [(0xf0, 0), (0xec, 0x10), (0xfc, 0x10)] {
+        let mut config = CAPTURED;
+        config[0x41] = offset;
+        let start = usize::from(offset);
+        config[start..start + 4].copy_from_slice(&[0x0f, 0, 3, features]);
+        assert_eq!(corroborate(&unit, FUNCTION, &config), Err(Error::Chain));
+    }
 }
