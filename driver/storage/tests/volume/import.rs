@@ -12,10 +12,10 @@ use super::{
     AtomicUsize, ErrorKind, File, OpenOptions, Ordering, PathBuf, ScratchFile, assert_error,
 };
 
-struct ScratchDirectory(PathBuf);
+pub(super) struct ScratchDirectory(pub(super) PathBuf);
 
 impl ScratchDirectory {
-    fn create() -> (Self, File) {
+    pub(super) fn create() -> (Self, File) {
         static NEXT_DIR: AtomicUsize = AtomicUsize::new(0);
         loop {
             let id = NEXT_DIR.fetch_add(1, Ordering::Relaxed);

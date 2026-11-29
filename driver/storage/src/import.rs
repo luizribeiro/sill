@@ -36,23 +36,13 @@ pub fn import_raw(
             "invalid import size",
         ));
     }
-    if Path::new(name).file_name() != Some(name)
-        || name.as_encoded_bytes().starts_with(STAGE_PREFIX.as_bytes())
-    {
+    if !valid_name(name) {
         return Err(io::Error::new(
             ErrorKind::InvalidInput,
             "invalid image name",
         ));
     }
-    let metadata = directory.metadata()?;
-    // SAFETY: geteuid has no arguments or memory preconditions.
-    if !metadata.is_dir() || metadata.uid() != unsafe { geteuid() } || metadata.mode() & 0o022 != 0
-    {
-        return Err(io::Error::new(
-            ErrorKind::PermissionDenied,
-            "unsafe import directory",
-        ));
-    }
+    let directory = owned_directory(directory)?;
     let metadata = source.metadata()?;
     if !metadata.is_file() || metadata.len() != size {
         return Err(io::Error::new(
@@ -61,7 +51,6 @@ pub fn import_raw(
         ));
     }
 
-    let directory = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
     let (stage, mut file) = Stage::create(&directory)?;
     let mut chunk = [0; 64 * 1024];
     let mut offset = 0;
@@ -79,6 +68,28 @@ pub fn import_raw(
     }
     file.sync_all()?;
     fs::hard_link(&stage.0, directory.join(name))
+}
+
+pub(crate) fn valid_name(name: &OsStr) -> bool {
+    Path::new(name).file_name() == Some(name)
+        && !name.as_encoded_bytes().starts_with(STAGE_PREFIX.as_bytes())
+        && !name.as_encoded_bytes().contains(&0)
+}
+
+pub(crate) fn owned_directory(directory: &File) -> io::Result<PathBuf> {
+    let metadata = directory.metadata()?;
+    // SAFETY: geteuid has no arguments or memory preconditions.
+    if !metadata.is_dir() || metadata.uid() != unsafe { geteuid() } || metadata.mode() & 0o022 != 0
+    {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "unsafe import directory",
+        ));
+    }
+    Ok(PathBuf::from(format!(
+        "/proc/self/fd/{}",
+        directory.as_raw_fd()
+    )))
 }
 
 /// Removes the temporary name on normal exit, including copy/publication errors.
