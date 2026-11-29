@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{IMAGE_SIZE, device::Device, image, import::owned_directory};
+use crate::{IMAGE_SIZE, device::Device, image, import::owned_directory, validate_block_length};
 
 use protocol::{Request, Status};
 use publish::attachment as upload;
@@ -26,7 +26,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub fn serve(address: SocketAddr, directory: &OsStr, token_path: &OsStr) -> io::Result<()> {
-    serve_requests(address, directory, token_path, None)
+    serve_requests(address, directory, token_path, IMAGE_SIZE, None)
 }
 
 pub fn serve_selecting(
@@ -35,17 +35,35 @@ pub fn serve_selecting(
     token_path: &OsStr,
     read_only: bool,
 ) -> io::Result<()> {
+    serve_selecting_at_capacity(address, directory, token_path, read_only, IMAGE_SIZE)
+}
+
+pub fn serve_selecting_at_capacity(
+    address: SocketAddr,
+    directory: &OsStr,
+    token_path: &OsStr,
+    read_only: bool,
+    capacity_bytes: u64,
+) -> io::Result<()> {
+    validate_block_length(capacity_bytes)?;
     let selection = Selection {
         device: Device::open()?,
         read_only,
     };
-    serve_requests(address, directory, token_path, Some(selection))
+    serve_requests(
+        address,
+        directory,
+        token_path,
+        capacity_bytes,
+        Some(selection),
+    )
 }
 
 fn serve_requests(
     address: SocketAddr,
     directory: &OsStr,
     token_path: &OsStr,
+    capacity_bytes: u64,
     selection: Option<Selection>,
 ) -> io::Result<()> {
     if !address.ip().is_loopback() && address.ip() != DRIVER_MANAGEMENT_IP {
@@ -60,7 +78,14 @@ fn serve_requests(
     let entropy = File::open("/dev/urandom")?;
     let listener = TcpListener::bind(address)?;
     println!("SILL_DRIVER_UPLOAD_LISTENING {}", listener.local_addr()?);
-    listen(listener, directory, token, entropy, selection.as_ref())
+    listen(
+        listener,
+        directory,
+        token,
+        entropy,
+        capacity_bytes,
+        selection.as_ref(),
+    )
 }
 
 fn listen(
@@ -68,23 +93,26 @@ fn listen(
     directory: File,
     token: [u8; protocol::TOKEN_SIZE],
     mut entropy: File,
+    capacity_bytes: u64,
     selection: Option<&Selection>,
 ) -> io::Result<()> {
     loop {
         let (mut stream, _) = listener.accept()?;
         let mut input = receive::DeadlineRead(&stream, Instant::now() + REQUEST_TIMEOUT);
-        let (status, id) = match protocol::request(&mut input, &token, IMAGE_SIZE) {
+        let (status, id) = match protocol::request(&mut input, &token, capacity_bytes) {
             Ok(Request::Upload { read_only, bytes }) => {
                 upload(&mut input, &directory, read_only, bytes, &mut entropy)
             }
             Ok(Request::Select(id)) => match selection
                 .ok_or(Status::Unavailable)
-                .and_then(|selection| selection.attach(&directory, id, IMAGE_SIZE))
+                .and_then(|selection| selection.attach(&directory, id, capacity_bytes))
             {
                 Ok(session) => {
                     // A network peer may stall. Keep network requests off the polling thread.
                     let worker = thread::Builder::new().spawn(move || {
-                        if let Err(error) = listen(listener, directory, token, entropy, None) {
+                        if let Err(error) =
+                            listen(listener, directory, token, entropy, capacity_bytes, None)
+                        {
                             eprintln!("sill-storage: upload listener stopped: {error}");
                         }
                     });

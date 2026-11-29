@@ -30,7 +30,17 @@ fn process(
     token: &[u8; 32],
     entropy: &mut impl Read,
 ) -> (Status, u64) {
-    match protocol::request(input, token, IMAGE_SIZE) {
+    process_at_capacity(input, directory, token, IMAGE_SIZE, entropy)
+}
+
+fn process_at_capacity(
+    input: &mut impl Read,
+    directory: &std::fs::File,
+    token: &[u8; 32],
+    capacity: u64,
+    entropy: &mut impl Read,
+) -> (Status, u64) {
+    match protocol::request(input, token, capacity) {
         Ok(Request::Upload { read_only, bytes }) => {
             upload(input, directory, read_only, bytes, entropy)
         }
@@ -113,6 +123,34 @@ impl Drop for Directory {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
     }
+}
+
+#[test]
+fn sized_upload_publishes_the_capacity_used_for_selection() {
+    let capacity = 2 * IMAGE_SIZE;
+    let (scratch, directory) = Directory::new("sized");
+    let mut record = header_v2(TOKEN, 1, capacity);
+    record.resize(record.len() + capacity as usize, 0x31);
+    let id = NonZeroU64::new(13).unwrap();
+    assert_eq!(
+        process_at_capacity(
+            &mut &record[..],
+            &directory,
+            &TOKEN,
+            capacity,
+            &mut Cursor::new(id.get().to_be_bytes())
+        ),
+        (Status::Success, id.get())
+    );
+    assert_eq!(
+        select::load(&directory, id, true, IMAGE_SIZE).err(),
+        Some(Status::Unavailable)
+    );
+    let mut volume = select::load(&directory, id, true, capacity).unwrap();
+    let mut tail = [0; 512];
+    volume.read(capacity - 512, &mut tail).unwrap();
+    assert_eq!(tail, [0x31; 512]);
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
 }
 
 #[test]
