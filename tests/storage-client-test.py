@@ -100,9 +100,12 @@ class LaunchCapacity(unittest.TestCase):
         self.assertEqual(arguments[-1], 1536)
 
     def test_reopens_with_explicit_or_default_capacity(self):
-        reopen = ["--driver-store", "store.raw", "--attachment-id", "23"]
-        self.assertEqual(self.launch(reopen)[-2:], (23, client.IMAGE_SIZE))
-        self.assertEqual(self.launch(reopen + ["--disk-bytes", "1536"])[-2:], (23, 1536))
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory) / "store.raw"
+            store.write_bytes(b"mock Driver store")
+            reopen = ["--driver-store", str(store), "--attachment-id", "23"]
+            self.assertEqual(self.launch(reopen)[-2:], (23, client.IMAGE_SIZE))
+            self.assertEqual(self.launch(reopen + ["--disk-bytes", "1536"])[-2:], (23, 1536))
 
 
 if __name__ == "__main__":

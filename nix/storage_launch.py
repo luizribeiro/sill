@@ -1,14 +1,16 @@
 import argparse
 from contextlib import ExitStack, contextmanager
-from pathlib import Path
 import secrets
 import signal
 import socket
 import sys
 import time
 
+from appliance_state import lock_state
+from driver_store import claim_store
 from qemu_serial_transport import connect, guest, resume
 from storage_client import HOST, IMAGE_SIZE, attach, disk_capacity, open_image, remaining, upload_file
+from storage_state import StorageState
 
 GUEST_MANAGEMENT = "10.0.2.15:8081"
 MAX_CONSOLE_OUTPUT = 128 * 1024
@@ -35,19 +37,6 @@ def wait_for_console(console, marker, deadline):
             raise RuntimeError("Console exceeded the startup output limit")
 
 
-def store_options(path):
-    resolved = Path(path).resolve(strict=True)
-    if not resolved.is_file() or resolved.stat().st_size == 0:
-        raise ValueError("the Driver store must be a preformatted ext4 disk image")
-    option = str(resolved).replace(",", ",,")
-    return [
-        "-machine", "q35", "-nodefaults",
-        "-device", "isa-ide,id=pio,irq=5",
-        "-device", "ide-hd,bus=pio.0,drive=store",
-        "-drive", f"file={option},if=none,format=raw,id=store,cache=writeback",
-    ]
-
-
 def attachment_number(value):
     try:
         number = int(value)
@@ -58,7 +47,7 @@ def attachment_number(value):
     return number
 
 
-def run(qemu, monitor, image, read_only, store, image_id, disk_bytes):
+def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=None):
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
@@ -73,11 +62,11 @@ def run(qemu, monitor, image, read_only, store, image_id, disk_bytes):
     ]
     if store is not None:
         profile.append("sill.block.store")
-        network.extend(store_options(store))
+        network.extend(store.qemu_options())
     token = secrets.token_bytes(32)
     with guest(
         qemu, monitor, ("driver", "application"), profile,
-        extra_options=network, output=sys.stderr,
+        extra_options=network, output=sys.stderr, pass_fds=store.fds if store is not None else (),
     ) as (process, paths, qmp):
         with phase("Driver boot and credentials") as deadline:
             with connect(paths["driver"], process, deadline) as driver:
@@ -94,6 +83,8 @@ def run(qemu, monitor, image, read_only, store, image_id, disk_bytes):
                 if image is not None:
                     image_id = upload_file(port, deadline, token, read_only, image, disk_bytes)
                 attach(port, deadline, token, image_id)
+            if save is not None:
+                save(image_id)
             with phase("Application Linux boot") as deadline:
                 wait_for_console(application, b"application# ", deadline)
         print(f"Attached image {image_id} via management port {port}", flush=True)
@@ -105,6 +96,44 @@ def terminate(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+def launch(args, resources):
+    state = args.resume_state if args.resume_state is not None else args.save_state
+    state_fd = resources.enter_context(lock_state(state)) if state is not None else None
+    if args.resume_state is not None:
+        saved = StorageState.load(state_fd)
+        store = resources.enter_context(claim_store(saved.store))
+        if store.path != saved.store or store.uuid() != saved.store_uuid:
+            raise ValueError("the saved Driver store identity changed")
+        return run(args.qemu, args.monitor, None, saved.read_only, store,
+                   saved.image_id, saved.disk_bytes)
+
+    store = (resources.enter_context(claim_store(args.driver_store))
+             if args.driver_store is not None else None)
+    if args.image is None:
+        image = None
+        disk_bytes = disk_capacity(args.disk_bytes) if args.disk_bytes is not None else IMAGE_SIZE
+    else:
+        image, disk_bytes = resources.enter_context(open_image(args.image))
+
+    read_only = not args.writable
+    if state_fd is None:
+        return run(args.qemu, args.monitor, image, read_only, store, args.attachment_id, disk_bytes)
+
+    store_uuid = store.uuid()
+
+    def save(image_id):
+        try:
+            store.check_path()
+            StorageState(store.path, store_uuid, image_id, disk_bytes, read_only).save(state_fd)
+        except (OSError, ValueError) as error:
+            raise RuntimeError(
+                f"Driver selected attachment {image_id}, but saving recovery state failed ({error})"
+            ) from error
+
+    return run(args.qemu, args.monitor, image, read_only, store, args.attachment_id, disk_bytes,
+               save=save)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Launch Sill with one uploaded raw data disk.")
     parser.add_argument("--qemu", required=True)
@@ -113,24 +142,27 @@ def main():
     parser.add_argument("--driver-store", help="use an existing ext4 disk image for Driver attachments")
     parser.add_argument("--attachment-id", type=attachment_number, help="reopen a stored attachment")
     parser.add_argument("--disk-bytes", type=int, help="capacity of a stored attachment in bytes")
+    states = parser.add_mutually_exclusive_group()
+    states.add_argument("--save-state", help="save the selected attachment in a private state directory")
+    states.add_argument("--resume-state", help="launch using a saved attachment, size, and access mode")
     parser.add_argument("image", nargs="?")
     args = parser.parse_args()
-    if (args.image is None) == (args.attachment_id is None):
+    if args.resume_state is not None:
+        if (args.image is not None or args.attachment_id is not None or args.driver_store is not None
+                or args.disk_bytes is not None or args.writable):
+            parser.error("--resume-state supplies the store, attachment, size, and access mode")
+    elif (args.image is None) == (args.attachment_id is None):
         parser.error("provide either a raw image or --attachment-id")
     if args.attachment_id is not None and args.driver_store is None:
         parser.error("--attachment-id requires --driver-store")
     if args.image is not None and args.disk_bytes is not None:
         parser.error("--disk-bytes requires --attachment-id")
+    if args.save_state is not None and args.driver_store is None:
+        parser.error("--save-state requires --driver-store")
     signal.signal(signal.SIGTERM, terminate)
     try:
-        with ExitStack() as sources:
-            if args.image is None:
-                image = None
-                disk_bytes = disk_capacity(args.disk_bytes) if args.disk_bytes is not None else IMAGE_SIZE
-            else:
-                image, disk_bytes = sources.enter_context(open_image(args.image))
-            return run(args.qemu, args.monitor, image, not args.writable,
-                       args.driver_store, args.attachment_id, disk_bytes)
+        with ExitStack() as resources:
+            return launch(args, resources)
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RuntimeError) as error:
