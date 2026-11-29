@@ -15,6 +15,8 @@ const INTERRUPT_CONTROL: usize = 0x60;
 const INTERRUPT_VECTOR: usize = 0x64;
 const V_IRQ: u32 = 1 << 8;
 const V_IGNORE_TPR: u32 = 1 << 20;
+const CS: usize = STATE + 0x10;
+const EFER: usize = STATE + 0xd0;
 const RFLAGS: usize = STATE + 0x170;
 const RIP: usize = STATE + 0x178;
 const CR4: usize = STATE + 0x148;
@@ -72,6 +74,10 @@ impl Vmcb {
     pub fn cr3(&self) -> u64 {
         self.read(CR3)
     }
+
+    pub(super) fn is_long64(&self) -> bool {
+        self.read(EFER) & (1 << 10) != 0 && self.read(CS) & (1 << (16 + 9)) != 0
+    }
     pub fn rsp(&self) -> u64 {
         self.read(RSP)
     }
@@ -115,4 +121,21 @@ impl Vmcb {
         // SAFETY: Callers use the documented VMCB field widths and natural alignments.
         unsafe { write_volatile(self.0.as_mut_ptr().add(offset).cast(), value) }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn requires_lma_and_the_saved_cs_long_bit_for_64_bit_code() {
+    #[repr(C, align(4096))]
+    struct AlignedVmcb(Vmcb);
+
+    let mut storage = AlignedVmcb(Vmcb::zero());
+    let vmcb = &mut storage.0;
+    assert!(!vmcb.is_long64());
+    vmcb.write(EFER, 1u64 << 10);
+    assert!(!vmcb.is_long64());
+    vmcb.write(CS + 2, 1u16 << 9);
+    assert!(vmcb.is_long64());
+    vmcb.write(EFER, 1u64 << 8);
+    assert!(!vmcb.is_long64());
 }

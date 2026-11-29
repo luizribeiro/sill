@@ -2,6 +2,7 @@ use super::{
     Registers, Vmcb, mmio,
     mmio_decode::Access,
     smp::{AppCpu, Effect, GuestLapic, LAPIC_BASE},
+    tables::FirmwareRom,
 };
 
 struct Device<'a> {
@@ -37,6 +38,17 @@ pub(super) fn handle(
     registers: &mut Registers,
     ram: &[u8],
 ) -> Option<Effect> {
+    handle_in(lapic, cpu, vmcb, registers, ram, None)
+}
+
+pub(super) fn handle_in(
+    lapic: &mut GuestLapic,
+    cpu: AppCpu,
+    vmcb: &mut Vmcb,
+    registers: &mut Registers,
+    ram: &[u8],
+    firmware: Option<FirmwareRom>,
+) -> Option<Effect> {
     const DATA_ACCESS: u64 = (1 << 1) | (1 << 2);
     if vmcb.exit_code() != 0x400 || vmcb.exit_info1() & !DATA_ACCESS != 1 << 32 {
         return None;
@@ -46,6 +58,6 @@ pub(super) fn handle(
         cpu,
         effect: Effect::Ignored,
     };
-    mmio::handle(vmcb, registers, ram, &mut device)?;
+    mmio::handle_in(vmcb, registers, ram, firmware, &mut device)?;
     Some(device.effect)
 }

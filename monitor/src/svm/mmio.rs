@@ -1,6 +1,6 @@
 use crate::virtio::MMIO_PAGE_SIZE;
 
-use super::{Registers, Vmcb, mmio_decode, paging};
+use super::{Registers, Vmcb, mmio_decode, paging, tables::FirmwareRom};
 
 const WRITE: u64 = 1 << 1;
 const FETCH: u64 = 1 << 4;
@@ -23,6 +23,16 @@ pub(super) fn handle<D: Device>(
     ram: &[u8],
     device: &mut D,
 ) -> Option<()> {
+    handle_in(vmcb, registers, ram, None, device)
+}
+
+pub(super) fn handle_in<D: Device>(
+    vmcb: &mut Vmcb,
+    registers: &mut Registers,
+    ram: &[u8],
+    firmware: Option<FirmwareRom>,
+    device: &mut D,
+) -> Option<()> {
     let reason = vmcb.exit_info1();
     let offset = vmcb.exit_info2().checked_sub(D::BASE)?;
     if offset >= MMIO_PAGE_SIZE || reason & (FETCH | PAGE_WALK) != 0 {
@@ -30,7 +40,7 @@ pub(super) fn handle<D: Device>(
     }
 
     let mut bytes = [0; 15];
-    let length = fetch(vmcb, ram, &mut bytes);
+    let length = fetch(vmcb, ram, firmware, &mut bytes);
     let access = mmio_decode::decode(&bytes[..length])?;
     if access.write != (reason & WRITE != 0) || offset + u64::from(access.width) > MMIO_PAGE_SIZE {
         return None;
@@ -62,15 +72,35 @@ pub(super) fn handle<D: Device>(
     Some(())
 }
 
-fn fetch(vmcb: &Vmcb, ram: &[u8], bytes: &mut [u8]) -> usize {
+fn fetch(vmcb: &Vmcb, ram: &[u8], firmware: Option<FirmwareRom>, bytes: &mut [u8]) -> usize {
     for (index, target) in bytes.iter_mut().enumerate() {
         let address = vmcb.rip().wrapping_add(index as u64);
-        let Some(physical) =
-            paging::translate(ram, vmcb.cr3(), vmcb.cr4() & (1 << 12) != 0, address)
-        else {
+        let Some(value) = instruction_byte(vmcb, ram, firmware, address) else {
             return index;
         };
-        *target = ram[physical];
+        *target = value;
     }
     bytes.len()
+}
+
+fn instruction_byte(
+    vmcb: &Vmcb,
+    ram: &[u8],
+    firmware: Option<FirmwareRom>,
+    address: u64,
+) -> Option<u8> {
+    let five_levels = vmcb.cr4() & (1 << 12) != 0;
+    if let Some(rom) = firmware {
+        let physical = paging::translate_physical(vmcb.cr3(), five_levels, address, |offset| {
+            let mut word = [0; 8];
+            for (index, byte) in word.iter_mut().enumerate() {
+                *byte = rom.read(ram, offset + index)?;
+            }
+            Some(u64::from_le_bytes(word))
+        })?;
+        rom.read(ram, physical)
+    } else {
+        let physical = paging::translate(ram, vmcb.cr3(), five_levels, address)?;
+        Some(ram[physical])
+    }
 }
