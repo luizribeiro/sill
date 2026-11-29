@@ -1,7 +1,11 @@
-use super::Transport;
+use super::{
+    super::{pci_layout::NOTIFY_STRIDE, split::MAX_QUEUE_SIZE},
+    FEATURES_OK, Transport,
+};
 
 impl<const N: usize> Transport<N> {
     pub(in crate::virtio) fn pci_common_read(&self, offset: u32, width: u8) -> Option<u32> {
+        let queue = self.queues.get(self.queue_select as usize);
         Some(match (offset, width) {
             (0x00, 4) => self.device_select,
             (0x04, 4) => self.read(0x010),
@@ -15,6 +19,12 @@ impl<const N: usize> Transport<N> {
             (0x14, 1) => self.status,
             (0x15, 1) => 0,
             (0x16, 2) => self.queue_select,
+            (0x18, 2) => queue.map_or(0, |q| if q.size == 0 { MAX_QUEUE_SIZE } else { q.size }),
+            (0x1c, 2) => u32::from(queue.is_some_and(|q| q.ready)),
+            (0x1e, 2) => queue.map_or(0, |_| self.queue_select),
+            (0x20 | 0x24, 4) => queue.map_or(0, |q| word(q.descriptor, offset == 0x24)),
+            (0x28 | 0x2c, 4) => queue.map_or(0, |q| word(q.available, offset == 0x2c)),
+            (0x30 | 0x34, 4) => queue.map_or(0, |q| word(q.used, offset == 0x34)),
             _ => return None,
         })
     }
@@ -32,10 +42,50 @@ impl<const N: usize> Transport<N> {
             (0x10 | 0x1a, 2) if value == 0xffff => {}
             (0x14, 1) if value <= u32::from(u8::MAX) => self.write_status(value),
             (0x16, 2) if value <= u32::from(u16::MAX) => self.queue_select = value,
-            _ => return None,
+            _ => self.pci_setup_queue(offset, width, value)?,
         }
         Some(())
     }
+
+    fn pci_setup_queue(&mut self, offset: u32, width: u8, value: u32) -> Option<()> {
+        if self.status & FEATURES_OK == 0 {
+            return None;
+        }
+        let queue = self.queues.get_mut(self.queue_select as usize)?;
+        if queue.ready {
+            return None;
+        }
+        let mapped = match (offset, width) {
+            (0x18, 2) if value.is_power_of_two() && value <= MAX_QUEUE_SIZE => 0x038,
+            (0x1c, 2) if value == 1 => {
+                if queue.size == 0 {
+                    queue.size = MAX_QUEUE_SIZE;
+                }
+                0x044
+            }
+            (0x20 | 0x24, 4) => 0x080 + u64::from(offset - 0x20),
+            (0x28 | 0x2c, 4) => 0x090 + u64::from(offset - 0x28),
+            (0x30 | 0x34, 4) => 0x0a0 + u64::from(offset - 0x30),
+            _ => return None,
+        };
+        self.write(mapped, value);
+        Some(())
+    }
+
+    pub(in crate::virtio) fn pci_notify(&self, offset: u32, queue: u32) -> bool {
+        offset / NOTIFY_STRIDE == queue
+            && offset.is_multiple_of(NOTIFY_STRIDE)
+            && self.active()
+            && self.queues.get(queue as usize).is_some_and(|q| q.ready)
+    }
+
+    pub(in crate::virtio) fn pci_read_isr(&mut self) -> u32 {
+        core::mem::take(&mut self.interrupt)
+    }
+}
+
+fn word(address: u64, upper: bool) -> u32 {
+    (address >> (u32::from(upper) * 32)) as u32
 }
 
 #[cfg(test)]
