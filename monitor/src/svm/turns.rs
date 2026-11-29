@@ -21,3 +21,7 @@ fn reserves_an_additional_driver_turn_only_with_two_applications() {
         [Driver, Application, Driver, ApplicationPeer]
     );
 }
+
+#[cfg(kani)]
+#[path = "turns/proof.rs"]
+mod proof;
