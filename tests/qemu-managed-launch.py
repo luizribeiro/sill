@@ -1,8 +1,8 @@
+import argparse
 import os
 import selectors
 import signal
 import subprocess
-import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
@@ -52,33 +52,43 @@ def console_directory(process):
     return Path(line.removeprefix("Consoles in "))
 
 
-def exercise(launcher):
-    with subprocess.Popen([launcher], stdout=subprocess.PIPE, stdin=subprocess.DEVNULL) as process:
+def exercise(launcher, *, kvm):
+    args = [launcher, "--kvm"] if kvm else [launcher]
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL) as process:
         try:
             directory = console_directory(process)
             with ExitStack() as stack:
                 deadline = time.monotonic() + COMMAND_TIMEOUT
-                driver, first, peer = [
+                driver, first = [
                     stack.enter_context(connect(directory / role, process, deadline))
-                    for role in ("driver", "application", "peer")
+                    for role in ("driver", "application")
                 ]
+                peer = None if kvm else stack.enter_context(connect(directory / "peer", process, deadline))
+                if kvm and os.path.lexists(directory / "peer"):
+                    raise RuntimeError("AMD KVM exposed an unconfigured peer console")
                 expect(driver, b"driver# ", BOOT_TIMEOUT)
-                command(driver, b"sillctl create 1", b"create accepted id=1")
-                command(driver, b"sillctl create 2", b"create accepted id=2")
+                command(driver, b"sillctl create" if kvm else b"sillctl create 1", b"create accepted id=1")
+                if peer is not None:
+                    command(driver, b"sillctl create 2", b"create accepted id=2")
                 expect(first, b"application# ", BOOT_TIMEOUT)
-                expect(peer, b"application# ", BOOT_TIMEOUT)
+                if peer is not None:
+                    expect(peer, b"application# ", BOOT_TIMEOUT)
                 command(first, b"printf '\\n%s%s\\n' ACTIVE _FIRST", b"ACTIVE_FIRST")
-                command(peer, b"printf '\\n%s%s\\n' ACTIVE _PEER", b"ACTIVE_PEER")
+                if peer is not None:
+                    command(peer, b"printf '\\n%s%s\\n' ACTIVE _PEER", b"ACTIVE_PEER")
                 command(driver, b"sillctl stop 1", b"stop accepted id=1")
                 deadline = time.monotonic() + COMMAND_TIMEOUT
                 while receive(first, deadline):
                     pass
                 if os.path.lexists(directory / "application"):
                     raise RuntimeError("A stopped Application kept its console socket path")
-                command(peer, b"printf '\\n%s%s\\n' AFTER _STOP", b"AFTER_STOP")
-                command(driver, b"sillctl status 2", b"state=running id=2 reason=0")
+                if peer is not None:
+                    command(peer, b"printf '\\n%s%s\\n' AFTER _STOP", b"AFTER_STOP")
+                    command(driver, b"sillctl status 2", b"state=running id=2 reason=0")
+                else:
+                    command(driver, b"sillctl status", b"state=stopped id=1 reason=1")
                 if process.poll() is not None:
-                    raise RuntimeError("The launcher exited while peer and Driver consoles were in use")
+                    raise RuntimeError("The launcher exited while surviving consoles were in use")
         finally:
             if process.poll() is None:
                 process.send_signal(signal.SIGTERM)
@@ -92,5 +102,9 @@ def exercise(launcher):
 
 
 if __name__ == "__main__":
-    exercise(sys.argv[1])
-    print("Verified the stopped guest console closes while its peer and Driver keep responding.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("launcher")
+    parser.add_argument("--kvm", action="store_true")
+    args = parser.parse_args()
+    exercise(args.launcher, kvm=args.kvm)
+    print("Verified the stopped guest console closes while surviving guests keep responding.")

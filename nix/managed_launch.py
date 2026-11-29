@@ -47,7 +47,10 @@ class Monitor:
                 self.consoles[role].close()
 
 
-def launch(qemu, image):
+def launch(qemu, image, *, kvm=False):
+    if kvm:
+        profile = ("sill.app.lock-io", "sill.manage", "sill.preempt.kvm")
+        return relay_guest(guest(qemu, image, ROLES[:2], profile, kvm=True))
     return relay_guest(guest(qemu, image, ROLES, PROFILE, memory="1G"))
 
 
@@ -87,13 +90,14 @@ def terminate(signum, _frame):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Launch two Driver-managed Sill Applications in QEMU")
+    parser = argparse.ArgumentParser(description="Launch Driver-managed Sill Applications in QEMU")
     parser.add_argument("--qemu", required=True)
     parser.add_argument("--monitor", required=True)
+    parser.add_argument("--kvm", action="store_true", help="run one trusted managed Application on AMD KVM")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, terminate)
     try:
-        launch(args.qemu, args.monitor)
+        launch(args.qemu, args.monitor, kvm=args.kvm)
     except KeyboardInterrupt:
         return
     except (OSError, RuntimeError) as error:
