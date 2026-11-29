@@ -8,7 +8,7 @@ mod import;
 mod mailbox;
 
 pub use import::import_raw;
-pub use mailbox::{MAILBOX_SIZE, Mailbox};
+pub use mailbox::{MAILBOX_SIZE, Mailbox, MailboxSession};
 
 pub struct Volume {
     file: File,

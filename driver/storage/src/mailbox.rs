@@ -23,6 +23,19 @@ pub struct Mailbox {
     can_poll: bool,
 }
 
+/// A service session holding the exact volume accepted by the mailbox claim.
+///
+/// ```compile_fail,E0061
+/// use sill_storage::{MailboxSession, Volume};
+/// fn substitute(mut session: MailboxSession, mut other: Volume) {
+///     session.poll(&mut other);
+/// }
+/// ```
+pub struct MailboxSession {
+    mailbox: Mailbox,
+    volume: Volume,
+}
+
 impl Mailbox {
     /// # Safety
     ///
@@ -60,6 +73,19 @@ impl Mailbox {
         Ok(())
     }
 
+    /// Claims and takes ownership of the exact volume used for all later requests.
+    pub fn bind_attachment(
+        mut self,
+        image: Option<u64>,
+        volume: Volume,
+    ) -> std::io::Result<MailboxSession> {
+        self.claim_attachment(image, &volume)?;
+        Ok(MailboxSession {
+            mailbox: self,
+            volume,
+        })
+    }
+
     pub fn poll(&mut self, volume: &mut Volume) -> bool {
         if !self.can_poll {
             return false;
@@ -85,5 +111,11 @@ impl Mailbox {
         unsafe { write_volatile(base.add(STATUS).cast::<u32>(), status) };
         state.store(RESPONSE.to_le(), Ordering::Release);
         true
+    }
+}
+
+impl MailboxSession {
+    pub fn poll(&mut self) -> bool {
+        self.mailbox.poll(&mut self.volume)
     }
 }
