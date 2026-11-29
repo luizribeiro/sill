@@ -90,14 +90,43 @@ fn word(address: u64, upper: bool) -> u32 {
 
 #[cfg(test)]
 #[test]
-fn negotiates_modern_features_in_natural_widths() {
+fn stock_ovmf_sequence_negotiates_before_enabling_a_default_sized_queue() {
     let mut transport = Transport::<1>::new(2, 1 << 5);
-    assert_eq!(transport.pci_common_write(0x14, 4, 1), None);
-    assert_eq!(transport.pci_common_write(0x14, 1, 3), Some(()));
-    assert_eq!(transport.pci_common_write(0x00, 4, 1), Some(()));
+    assert_eq!(transport.pci_common_read(0x18, 2), Some(MAX_QUEUE_SIZE));
+    assert_eq!(transport.pci_common_write(0x20, 4, 4096), None);
+    assert_eq!(transport.pci_common_write(0x1c, 2, 1), None);
+    assert!(!transport.pci_notify(0, 0));
+
+    for (offset, width, value) in [
+        (0x14, 1, 1),
+        (0x14, 1, 3),
+        (0x00, 4, 1),
+        (0x08, 4, 1),
+        (0x0c, 4, 1),
+        (0x14, 1, 0xb),
+        (0x16, 2, 0),
+        (0x20, 4, 4096),
+        (0x28, 4, 8192),
+        (0x30, 4, 12288),
+        (0x1c, 2, 1),
+    ] {
+        assert_eq!(transport.pci_common_write(offset, width, value), Some(()));
+    }
     assert_eq!(transport.pci_common_read(0x04, 4), Some(1));
-    assert_eq!(transport.pci_common_write(0x08, 4, 1), Some(()));
-    assert_eq!(transport.pci_common_write(0x0c, 4, 1), Some(()));
-    assert_eq!(transport.pci_common_write(0x14, 1, 0xb), Some(()));
     assert_eq!(transport.pci_common_read(0x14, 1), Some(0xb));
+    assert_eq!(transport.pci_common_read(0x1c, 2), Some(1));
+    assert!(!transport.pci_notify(0, 0));
+
+    assert_eq!(transport.pci_common_write(0x14, 1, 0xf), Some(()));
+    assert!(transport.pci_notify(0, 0));
+    assert!(!transport.pci_notify(1, 0));
+    assert!(!transport.pci_notify(4, 1));
+    assert_eq!(transport.pci_common_write(0x20, 4, 0), None);
+    assert_eq!(transport.pci_common_read(0x20, 4), Some(4096));
+    transport.interrupt = 3;
+    assert_eq!(transport.pci_read_isr(), 3);
+    assert_eq!(transport.pci_read_isr(), 0);
+    assert_eq!(transport.pci_common_write(0x14, 1, 0), Some(()));
+    assert!(!transport.pci_notify(0, 0));
+    assert_eq!(transport.pci_common_read(0x20, 4), Some(0));
 }
