@@ -1,7 +1,7 @@
 #[path = "../../src/svm/storage/startup.rs"]
 mod startup;
 
-use super::{MailboxMemory, connect};
+use super::{Guest, MAILBOX_SIZE, Mailbox, MailboxMemory, NonNull, SECTOR, STATUS, connect};
 
 const IMAGE: u64 = 7;
 const LIMIT: u64 = 2;
@@ -68,6 +68,35 @@ fn the_startup_gate_admits_only_a_claim_observed_before_the_deadline() {
             }
         }
     }
+}
+
+#[test]
+fn a_replacement_cannot_take_over_the_claim_or_answer_an_old_request() {
+    let memory = MailboxMemory::new();
+    memory.offer_attachment(startup::EPOCH, IMAGE, 1024, false);
+    let (mut driver, mut volume) = connect(&memory);
+    driver.claim_attachment(Some(IMAGE), &volume).unwrap();
+    assert_eq!(
+        Admission::Pending.sample(0, LIMIT - 1, &memory),
+        Admission::Admitted
+    );
+    let mut guest = Guest::new(&memory);
+    guest.block.set_timeout_ticks(LIMIT);
+    guest.request(0, 0, SECTOR);
+    guest.block.poll(&mut guest.ram, 10).unwrap();
+    drop(driver);
+
+    // SAFETY: The original endpoint has exited and the mapping still lives.
+    let mut replacement =
+        unsafe { Mailbox::from_mapping(NonNull::from(&memory).cast(), MAILBOX_SIZE).unwrap() };
+    assert!(replacement.claim_attachment(Some(IMAGE), &volume).is_err());
+    assert_eq!(memory.acknowledged_epoch(), startup::EPOCH);
+    assert!(!replacement.poll(&mut volume));
+    guest.block.poll(&mut guest.ram, 10 + LIMIT - 1).unwrap();
+    assert_eq!(guest.used(), 0);
+    guest.block.poll(&mut guest.ram, 10 + LIMIT).unwrap();
+    assert_eq!((guest.used(), guest.ram[STATUS]), (1, 1));
+    assert!(!replacement.poll(&mut volume));
 }
 
 #[test]
