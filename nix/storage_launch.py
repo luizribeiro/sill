@@ -8,7 +8,7 @@ import sys
 import time
 
 from qemu_serial_transport import connect, guest, resume
-from storage_client import HOST, attach, read_image, remaining, upload
+from storage_client import HOST, IMAGE_SIZE, attach, disk_capacity, open_image, remaining, upload_file
 
 GUEST_MANAGEMENT = "10.0.2.15:8081"
 MAX_CONSOLE_OUTPUT = 128 * 1024
@@ -58,11 +58,13 @@ def attachment_number(value):
     return number
 
 
-def run(qemu, monitor, image, read_only, store, image_id):
+def run(qemu, monitor, image, read_only, store, image_id, disk_bytes):
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
     profile = ["sill.net", "sill.block", "sill.block.ready", "sill.block.select"]
+    if disk_bytes != IMAGE_SIZE:
+        profile.append(f"sill.block.bytes={disk_bytes}")
     if read_only:
         profile.append("sill.block.ro")
     network = [
@@ -90,7 +92,7 @@ def run(qemu, monitor, image, read_only, store, image_id):
             with phase("Image upload and selection") as deadline:
                 application = consoles.enter_context(connect(paths["application"], process, deadline))
                 if image is not None:
-                    image_id = upload(port, deadline, token, read_only, image)
+                    image_id = upload_file(port, deadline, token, read_only, image, disk_bytes)
                 attach(port, deadline, token, image_id)
             with phase("Application Linux boot") as deadline:
                 wait_for_console(application, b"application# ", deadline)
@@ -110,16 +112,25 @@ def main():
     parser.add_argument("--writable", action="store_true", help="allow writes to the guest copy")
     parser.add_argument("--driver-store", help="use an existing ext4 disk image for Driver attachments")
     parser.add_argument("--attachment-id", type=attachment_number, help="reopen a stored attachment")
+    parser.add_argument("--disk-bytes", type=int, help="capacity of a stored attachment in bytes")
     parser.add_argument("image", nargs="?")
     args = parser.parse_args()
     if (args.image is None) == (args.attachment_id is None):
         parser.error("provide either a raw image or --attachment-id")
     if args.attachment_id is not None and args.driver_store is None:
         parser.error("--attachment-id requires --driver-store")
+    if args.image is not None and args.disk_bytes is not None:
+        parser.error("--disk-bytes requires --attachment-id")
     signal.signal(signal.SIGTERM, terminate)
     try:
-        image = read_image(args.image) if args.image is not None else None
-        return run(args.qemu, args.monitor, image, not args.writable, args.driver_store, args.attachment_id)
+        with ExitStack() as sources:
+            if args.image is None:
+                image = None
+                disk_bytes = disk_capacity(args.disk_bytes) if args.disk_bytes is not None else IMAGE_SIZE
+            else:
+                image, disk_bytes = sources.enter_context(open_image(args.image))
+            return run(args.qemu, args.monitor, image, not args.writable,
+                       args.driver_store, args.attachment_id, disk_bytes)
     except KeyboardInterrupt:
         return 130
     except (OSError, ValueError, RuntimeError) as error:

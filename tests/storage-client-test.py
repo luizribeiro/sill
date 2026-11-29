@@ -1,12 +1,14 @@
 import os
 from pathlib import Path
 import struct
+import sys
 import tempfile
 import time
 import unittest
 from unittest.mock import MagicMock, call, patch
 
 import storage_client as client
+import storage_launch as launcher
 
 
 class UploadFile(unittest.TestCase):
@@ -61,6 +63,36 @@ class UploadFile(unittest.TestCase):
         self.assertEqual(image_id, 23)
         header = b"SILLUP01" + self.token + struct.pack("!BI", 0, len(body))
         self.assertEqual(self.connection.sendall.call_args_list, [call(header), call(body)])
+
+
+class LaunchCapacity(unittest.TestCase):
+    def launch(self, options, inspect=None):
+        argv = ["launcher", "--qemu", "qemu", "--monitor", "monitor", *options]
+        with (
+            patch.object(sys, "argv", argv),
+            patch.object(launcher.signal, "signal"),
+            patch.object(launcher, "run", return_value=0, side_effect=inspect) as run,
+        ):
+            self.assertEqual(launcher.main(), 0)
+        return run.call_args.args
+
+    def test_uses_the_source_size_for_new_images(self):
+        def inspect(_qemu, _monitor, image, *_options):
+            self.assertEqual(os.fstat(image.fileno()).st_size, 1536)
+            return 0
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "disk.raw"
+            path.write_bytes(bytes(1536))
+            arguments = self.launch([str(path)], inspect)
+        self.assertTrue(arguments[2].closed)
+        self.assertIsNone(arguments[-2])
+        self.assertEqual(arguments[-1], 1536)
+
+    def test_reopens_with_explicit_or_default_capacity(self):
+        reopen = ["--driver-store", "store.raw", "--attachment-id", "23"]
+        self.assertEqual(self.launch(reopen)[-2:], (23, client.IMAGE_SIZE))
+        self.assertEqual(self.launch(reopen + ["--disk-bytes", "1536"])[-2:], (23, 1536))
 
 
 if __name__ == "__main__":
