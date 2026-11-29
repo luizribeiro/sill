@@ -6,11 +6,12 @@ use std::{
     path::PathBuf,
 };
 
-use crate::{IMAGE_SIZE, open_attachment};
+use crate::IMAGE_SIZE;
 
 use super::{
     auth, process,
     protocol::{self, Request, Status},
+    select,
 };
 
 const TOKEN: [u8; 32] = [0x71; 32];
@@ -126,7 +127,16 @@ fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
         ),
         (Status::Success, 8)
     );
-    let mut volume = open_attachment(&directory, NonZeroU64::new(8).unwrap(), IMAGE_SIZE).unwrap();
+    let id = NonZeroU64::new(8).unwrap();
+    assert_eq!(
+        select::load(&directory, id, false).err(),
+        Some(Status::Invalid)
+    );
+    assert_eq!(
+        select::load(&directory, NonZeroU64::new(9).unwrap(), true).err(),
+        Some(Status::Unavailable)
+    );
+    let mut volume = select::load(&directory, id, true).unwrap();
     let mut bytes = vec![0; IMAGE_SIZE as usize];
     volume.read(0, &mut bytes).unwrap();
     assert_eq!(bytes, vec![0x9c; IMAGE_SIZE as usize]);

@@ -2,6 +2,7 @@ mod auth;
 mod protocol;
 mod publish;
 mod receive;
+mod select;
 #[cfg(test)]
 mod tests;
 
