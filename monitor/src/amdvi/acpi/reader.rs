@@ -1,5 +1,9 @@
 use super::AcpiError;
 
+#[cfg(kani)]
+#[path = "reader_proof.rs"]
+mod proof;
+
 pub(crate) struct Region<'a> {
     pub address: u64,
     pub bytes: &'a [u8],
