@@ -8,6 +8,9 @@ build = "build.rs"
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
+[features]
+linux-smp-fixture = []
+
 [profile.release]
 panic = "abort"
 lto = true

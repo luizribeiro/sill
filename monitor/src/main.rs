@@ -33,6 +33,7 @@ struct BootProfile<'a> {
     demand: bool,
     storage_ready: bool,
     smp: bool,
+    linux_smp: bool,
     guest_serial: bool,
     managed: bool,
 }
@@ -61,6 +62,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             profile.storage_ready,
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
+            profile.linux_smp && role == memory::GuestRole::Application,
             (profile.demand && role == memory::GuestRole::Application)
                 .then_some(svm::demand::write as linux::BootWrite),
         );
@@ -76,7 +78,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         svm::smp_run::run(
             entries,
             tsc_khz.expect("sill.smp requires dual guests"),
-            false,
+            profile.linux_smp,
         );
     }
     svm::run(
@@ -159,7 +161,12 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         arguments,
         storage_mailbox && disk_smoke.is_none() && preemption,
     );
-    let smp = boot_options::has_argument(arguments, b"sill.smp");
+    let linux_smp = boot_options::has_argument(arguments, b"sill.smp.linux");
+    assert!(
+        !linux_smp || cfg!(feature = "linux-smp-fixture"),
+        "Linux SMP needs the ACPI fixture"
+    );
+    let smp = linux_smp || boot_options::has_argument(arguments, b"sill.smp");
     assert!(
         !smp || (roles.len() == 2 && !networking && !storage_mailbox && !preemption && !demand),
         "sill.smp requires eager CPU-only dual guests"
@@ -196,6 +203,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         demand,
         storage_ready,
         smp,
+        linux_smp,
         guest_serial,
         managed,
     }

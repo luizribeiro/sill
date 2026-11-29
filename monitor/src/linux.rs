@@ -30,6 +30,7 @@ pub fn load(
     storage_ready: bool,
     guest_serial: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
+    linux_smp: bool,
     sparse_write: Option<BootWrite>,
 ) -> Result<u64, &'static str> {
     let role_option = match role {
@@ -38,7 +39,12 @@ pub fn load(
         GuestRole::Application => " sill.role=application",
     };
     let mut command = CommandLine::new();
-    write!(command, "{COMMAND}{role_option}").map_err(|_| "Linux command line overflow")?;
+    let base = if linux_smp {
+        "console=ttyS0,115200 rdinit=/init nokaslr nox2apic maxcpus=2 tsc=reliable clocksource=tsc earlycon=uart8250,io,0x3f8,115200 loglevel=8 apic=debug"
+    } else {
+        COMMAND
+    };
+    write!(command, "{base}{role_option}").map_err(|_| "Linux command line overflow")?;
     if guest_serial {
         write!(command, " sill.serial").map_err(|_| "Linux command line overflow")?;
     }
@@ -100,6 +106,15 @@ pub fn load(
                 .copy_from_slice(data);
             Ok(())
         })?;
+        #[cfg(feature = "linux-smp-fixture")]
+        if linux_smp {
+            const GPA: usize = 0xe0000;
+            const BLOB: &[u8; 4096] = include_bytes!(env!("SILL_LINUX_SMP_ACPI"));
+            assert!(role == GuestRole::Application);
+            assert!(layout.low.end <= GPA && GPA + BLOB.len() <= layout.high.start);
+            copy_to(ram, GPA, BLOB);
+            copy_to(ram, BOOT_PARAMS + 0x70, &(GPA as u64).to_le_bytes());
+        }
     }
     Ok(image.entry as u64)
 }
