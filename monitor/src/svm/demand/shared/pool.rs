@@ -104,6 +104,19 @@ impl<const N: usize> Pool<N> {
                 .get(index)
                 .is_some_and(|frame| frame.owner == owner.key())
     }
+
+    pub(super) fn resident(&self, owner: Owner) -> usize {
+        let lease = self.leases[owner.slot()];
+        if lease.retired { 0 } else { lease.pages }
+    }
+
+    pub(super) fn retire(&mut self, owner: Owner) -> Option<usize> {
+        let lease = &mut self.leases[owner.slot()];
+        if core::mem::replace(&mut lease.retired, true) {
+            return None;
+        }
+        Some(lease.pages)
+    }
 }
 
 fn frame_index(link: NonZeroU32) -> usize {
