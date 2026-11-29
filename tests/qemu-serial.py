@@ -1,7 +1,9 @@
 import argparse
 from contextlib import ExitStack
 import math
+from select import select
 import selectors
+from socket import MSG_PEEK
 import time
 
 from qemu_serial_transport import connect, drain_pending, guest, read_output, resume, write_console
@@ -73,6 +75,29 @@ def exercise(qemu, paths, qmp, deadline):
             wait_for({APPLICATION: b"application# "}, exact=False, since=offset)
             wait_for({APPLICATION: send(APPLICATION, b"748215", argument=b'"$saved"')})
             drain_pending(read_console, deadline)
+
+            port = ports[APPLICATION]
+            selector.unregister(port)
+            try:
+                flood_reply = send(
+                    APPLICATION, b"469307", prepare=b"yes X | head -c 65536; printf '\\n'; ",
+                )
+                while (remaining := deadline - time.monotonic()) > 0:
+                    if select([port], [], [], 0)[0]:
+                        queued = port.recv(8192, MSG_PEEK)
+                        if not queued:
+                            raise RuntimeError("Application console closed during the reader stall")
+                        if b"\nX\n" in queued.replace(b"\r", b""):
+                            break
+                    read_console(min(0.05, remaining))
+                else:
+                    raise RuntimeError("No Application workload output queued during the reader stall")
+                drain_pending(read_console, deadline)
+                wait_for({DRIVER: send(DRIVER, b"316845")})
+            finally:
+                selector.register(port, selectors.EVENT_READ, APPLICATION)
+            wait_for({APPLICATION: flood_reply})
+            drain_pending(read_console, deadline)
         except (OSError, RuntimeError, ValueError):
             for name, received in output.items():
                 print(f"--- {name} ---\n{received[-8192:].decode(errors='replace')}", flush=True)
@@ -91,7 +116,7 @@ def main():
     try:
         with guest(args.qemu, args.boot_image, READY) as (qemu, paths, qmp):
             exercise(qemu, paths, qmp, time.monotonic() + args.timeout)
-        print("Verified independent Driver and Application consoles and Application reconnect.")
+        print("Verified console isolation, Application reconnect, and progress with an unread console.")
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
 
