@@ -27,10 +27,14 @@ pub struct FaultPage {
 /// Filters a fault in the QEMU TCG CPU-only application profile. The caller must
 /// independently check that the nested leaf is empty before installing a frame.
 pub fn classify(role: GuestRole, exit: u64, info: u64, gpa: u64) -> Option<FaultPage> {
-    if role != GuestRole::Application
-        || exit != NESTED_PAGE_FAULT
-        || info & !(ACCESS_FLAGS | STAGE_FLAGS) != 0
-    {
+    if role != GuestRole::Application {
+        return None;
+    }
+    classify_application(exit, info, gpa)
+}
+
+pub(super) fn classify_application(exit: u64, info: u64, gpa: u64) -> Option<FaultPage> {
+    if exit != NESTED_PAGE_FAULT || info & !(ACCESS_FLAGS | STAGE_FLAGS) != 0 {
         return None;
     }
     let access = info & (WRITE | FETCH);
@@ -41,7 +45,11 @@ pub fn classify(role: GuestRole, exit: u64, info: u64, gpa: u64) -> Option<Fault
     };
     let page_base = gpa & !(PAGE_SIZE - 1);
     let page_end = page_base.checked_add(PAGE_SIZE)?;
-    if !contains(&role.boot_ram_layout(false), page_base, page_end) {
+    if !contains(
+        &GuestRole::Application.boot_ram_layout(false),
+        page_base,
+        page_end,
+    ) {
         return None;
     }
     Some(FaultPage {

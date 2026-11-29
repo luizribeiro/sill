@@ -55,10 +55,17 @@ pub(super) fn map(index: usize, flags: u64) -> Result<(*mut u8, bool), MapError>
         let mapping = (*addr_of_mut!(POOL)).map(read_volatile(entry), flags)?;
         let frame = mapping.frame as *mut u8;
         if mapping.newly_mapped {
-            write_bytes(frame, 0, PAGE_SIZE);
-            compiler_fence(Ordering::Release);
-            write_volatile(entry, mapping.entry);
+            publish_zeroed_leaf(entry, frame, mapping.entry);
         }
         Ok((frame, mapping.newly_mapped))
     }
+}
+
+/// # Safety
+/// The monitor exclusively owns the aligned leaf and the selected full frame.
+/// The guest cannot run until the leaf is published.
+pub(super) unsafe fn publish_zeroed_leaf(entry: *mut u64, frame: *mut u8, value: u64) {
+    unsafe { write_bytes(frame, 0, PAGE_SIZE) };
+    compiler_fence(Ordering::Release);
+    unsafe { write_volatile(entry, value) };
 }

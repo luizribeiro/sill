@@ -88,9 +88,9 @@ impl Pool {
                 newly_mapped: true,
             });
         }
-        let frame = (previous & ADDRESS_MASK) as usize;
+        let frame = mapped_frame(previous, flags).ok_or(MapError::Invalid)?;
         let index = frame.checked_sub(APP_BASE).ok_or(MapError::Invalid)? / PAGE_SIZE;
-        if index >= self.used || previous & !ACCESSED_DIRTY != (frame as u64 | flags) {
+        if index >= self.used {
             return Err(MapError::Invalid);
         }
         Ok(Mapping {
@@ -103,4 +103,9 @@ impl Pool {
 
 fn frame_address(index: usize) -> Option<usize> {
     (index < PAGE_COUNT).then(|| APP_BASE + index * PAGE_SIZE)
+}
+
+pub(crate) fn mapped_frame(entry: u64, flags: u64) -> Option<usize> {
+    let frame = entry & ADDRESS_MASK;
+    (entry & !ACCESSED_DIRTY == frame | flags).then_some(frame as usize)
 }
