@@ -55,6 +55,7 @@ struct BootProfile<'a> {
     storage_ready: bool,
     storage_select: bool,
     persistent_store: bool,
+    storage_restore: bool,
     smp: bool,
     linux_smp: bool,
     guest_serial: bool,
@@ -154,6 +155,7 @@ fn load_linux(
             (role == GuestRole::Driver && profile.storage_geometry[0] != DiskGeometry::DEFAULT)
                 .then(|| profile.storage_geometry[0].bytes()),
             profile.persistent_store,
+            profile.storage_restore,
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
             profile.linux_smp && role == GuestRole::Application,
@@ -301,9 +303,14 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.serial requires a firmware guest or preemptive eager guests with a supported storage profile"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
+    let storage_restore = boot_options::has_argument(arguments, b"sill.block.restore");
     assert!(
         !persistent_store || storage_select || (storage_pair && networking && managed),
         "sill.block.store requires selected storage or a managed network storage pair"
+    );
+    assert!(
+        !storage_restore || (persistent_store && storage_pair && networking && managed),
+        "sill.block.restore requires a managed persistent storage pair"
     );
     let watchdog_ib700 = boot_options::watchdog_ib700(
         arguments,
@@ -454,6 +461,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_ready,
         storage_select,
         persistent_store,
+        storage_restore,
         smp,
         linux_smp,
         guest_serial,

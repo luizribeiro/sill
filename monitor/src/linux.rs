@@ -61,6 +61,7 @@ pub fn load(
     storage_manual: bool,
     configured_disk_bytes: Option<u64>,
     persistent_store: bool,
+    storage_restore: bool,
     guest_serial: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
     linux_smp: bool,
@@ -120,6 +121,9 @@ pub fn load(
     }
     if persistent_store {
         write!(command, " sill.block.store=1").map_err(|_| "Linux command line overflow")?;
+    }
+    if storage_restore && role == GuestRole::Driver {
+        write!(command, " sill.block.restore=1").map_err(|_| "Linux command line overflow")?;
     }
     if let Some(smoke) = disk_smoke {
         write!(
