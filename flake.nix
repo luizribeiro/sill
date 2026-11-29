@@ -103,17 +103,23 @@
       makeAppliance =
         release: customInit:
         makeBundle release "managed-v1" (managedGuest.override { inherit release customInit; });
+      makePairedAppliance =
+        release: customInit:
+        makeBundle release "paired-storage-v1" (pairedStoreGuest.override { inherit release customInit; });
       applianceRelease = self.rev or (self.dirtyRev or "local");
       appliance = makeAppliance applianceRelease null;
+      pairedStorageAppliance = makePairedAppliance applianceRelease null;
       applianceUpdate = pkgs.writeShellApplication {
         name = "sill-appliance-update";
         runtimeInputs = [
           pkgs.python3
           pkgs.e2fsprogs
+          pkgs.gnutar
         ];
         text = ''
           export PYTHONPATH=${./tests}
-          exec python3 ${./nix}/appliance_update.py --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 "$@"
+          exec python3 ${./nix}/appliance_update.py --qemu ${pkgs.qemu}/bin/qemu-system-x86_64 \
+            --storage ${storageService}/bin/sill-storage "$@"
         '';
       };
       backendStopGuest = guest.overrideAttrs (old: {
@@ -533,6 +539,7 @@
         firmware-image = edk2Image;
         appliance-bundle = appliance;
         appliance-storage-bundle = storageAppliance;
+        appliance-paired-storage-bundle = pairedStorageAppliance;
         appliance-run = applianceRun;
         appliance-update = applianceUpdate;
         managed-image = managedImage;

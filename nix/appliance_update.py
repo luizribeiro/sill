@@ -2,7 +2,8 @@ import argparse
 import math
 import sys
 
-from appliance_bundle import Bundle, STORAGE
+from appliance_bundle import Bundle, PAIRED_STORAGE, STORAGE
+from appliance_pair_probe import probe_pair
 from appliance_probe import BootFailure, probe_driver
 from appliance_state import lock_state, select, selected
 from appliance_storage_probe import probe_storage
@@ -30,6 +31,7 @@ def update(fd, candidate, previous, probe):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--qemu", default="qemu-system-x86_64")
+    parser.add_argument("--storage", default="sill-storage")
     parser.add_argument("--timeout", type=float)
     parser.add_argument("state")
     parser.add_argument("candidate", nargs="?")
@@ -45,11 +47,14 @@ def main():
                 print(previous.root)
                 return 0
             candidate = Bundle.load(args.candidate)
+            if candidate.profile == PAIRED_STORAGE:
+                timeout = args.timeout if args.timeout is not None else 900
+                return update(fd, candidate, previous,
+                              lambda bundle: probe_pair(args.qemu, bundle, timeout, args.storage))
             storage = candidate.profile == STORAGE
             probe = probe_storage if storage else probe_driver
             timeout = args.timeout if args.timeout is not None else (600 if storage else 180)
-            return update(fd, candidate, previous,
-                          lambda bundle: probe(args.qemu, bundle, timeout))
+            return update(fd, candidate, previous, lambda bundle: probe(args.qemu, bundle, timeout))
     except (BootFailure, OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
 
