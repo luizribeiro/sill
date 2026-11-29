@@ -1,6 +1,6 @@
 use std::{
-    fs::{File, OpenOptions},
-    io::{self, Write},
+    fs::{self, File, OpenOptions},
+    io::{self, ErrorKind, Write},
     os::unix::fs::OpenOptionsExt,
 };
 
@@ -26,24 +26,61 @@ pub fn import_attachment(
     limit: u64,
 ) -> io::Result<AttachmentPublication> {
     manifest.validate()?;
-    let parent_path = owned_directory(directory)?;
-    let parent = File::open(&parent_path)?;
-    let mut stage = Stage::create(&parent_path)?;
-    let bundle = File::open(&stage.path)?;
-    import_raw(&bundle, &manifest.basename, source, manifest.length, limit)?;
-    let mut record = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(stage.path.join(MANIFEST_NAME))?;
-    record.write_all(&manifest.encode())?;
-    record.sync_all()?;
-    bundle.sync_all()?;
+    let mut staged = StagedAttachment::new(directory)?;
+    import_raw(
+        &staged.bundle,
+        &manifest.basename,
+        source,
+        manifest.length,
+        limit,
+    )?;
+    staged.publish(manifest)
+}
 
-    let target = format!("attachment-{}", manifest.id);
-    stage.publish(&parent, target.as_ref())?;
-    Ok(match parent.sync_all() {
-        Ok(()) => AttachmentPublication::Synced,
-        Err(error) => AttachmentPublication::VisibleButParentSyncFailed(error),
-    })
+pub(crate) struct StagedAttachment {
+    stage: Stage,
+    bundle: File,
+    parent: File,
+}
+
+impl StagedAttachment {
+    pub(crate) fn new(directory: &File) -> io::Result<Self> {
+        let parent = File::open(owned_directory(directory)?)?;
+        // The stage's temporary path refers to the descriptor retained in `parent`.
+        let stage = Stage::create(&owned_directory(&parent)?)?;
+        let bundle = File::open(&stage.path)?;
+        Ok(Self {
+            stage,
+            bundle,
+            parent,
+        })
+    }
+
+    pub(crate) fn publish(
+        &mut self,
+        manifest: &AttachmentManifest,
+    ) -> io::Result<AttachmentPublication> {
+        manifest.validate()?;
+        let record_path = self.stage.path.join(MANIFEST_NAME);
+        let mut record = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&record_path)?;
+        record.write_all(&manifest.encode())?;
+        record.sync_all()?;
+        self.bundle.sync_all()?;
+
+        let target = format!("attachment-{}", manifest.id);
+        if let Err(error) = self.stage.publish(&self.parent, target.as_ref()) {
+            if error.kind() == ErrorKind::AlreadyExists {
+                fs::remove_file(&record_path)?;
+            }
+            return Err(error);
+        }
+        Ok(match self.parent.sync_all() {
+            Ok(()) => AttachmentPublication::Synced,
+            Err(error) => AttachmentPublication::VisibleButParentSyncFailed(error),
+        })
+    }
 }
