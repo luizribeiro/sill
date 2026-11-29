@@ -33,6 +33,8 @@ mod pic;
 mod rtc;
 #[path = "../src/serial.rs"]
 mod serial;
+#[path = "../src/svm/stats.rs"]
+mod stats;
 #[path = "../src/svm/storage_admission.rs"]
 mod storage_admission;
 #[path = "../src/svm/storage/startup.rs"]
