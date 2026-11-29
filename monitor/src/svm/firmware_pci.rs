@@ -1,3 +1,7 @@
+#[cfg(kani)]
+#[path = "firmware_pci_proof.rs"]
+mod proof;
+
 const CONFIG_ADDRESS: u16 = 0xcf8;
 const CONFIG_DATA: u16 = 0xcfc;
 const ENABLE: u32 = 1 << 31;
