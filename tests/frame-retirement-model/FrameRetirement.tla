@@ -69,6 +69,12 @@ ReleaseBorrow ==
     /\ borrow' = None
     /\ UNCHANGED <<phase, owner, seen, cpu, dma, data>>
 
+ScrubRetired ==
+    /\ phase = "retiring"
+    /\ cpu = None /\ dma = None /\ borrow = None
+    /\ data' = None
+    /\ UNCHANGED <<phase, owner, seen, cpu, dma, borrow>>
+
 Free ==
     /\ phase = "retiring"
     /\ (cpu = None \/ EarlyRelease = "cpu")
@@ -78,7 +84,7 @@ Free ==
 
 Next ==
     Reserve \/ Zero \/ Map \/ FillTranslation \/ AcquireDma \/ AcquireBorrow
-    \/ Write \/ Unmap \/ RevokeCpu \/ ReleaseDma \/ ReleaseBorrow \/ Free
+    \/ Write \/ Unmap \/ RevokeCpu \/ ReleaseDma \/ ReleaseBorrow \/ ScrubRetired \/ Free
 
 Spec == Init /\ [][Next]_vars
 
