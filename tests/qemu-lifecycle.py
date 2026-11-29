@@ -61,6 +61,7 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse):
             ready(DRIVER)
             print("Driver Linux shell ready.", flush=True)
             command(DRIVER, b"sillctl status", b"state=empty id=0 reason=0")
+            command(DRIVER, b"sillctl status 2", b"sillctl: lifecycle ABI unavailable or incompatible", 1)
             drain_pending(pump, deadline)
             app_may_run = True
             create_started = time.monotonic()
