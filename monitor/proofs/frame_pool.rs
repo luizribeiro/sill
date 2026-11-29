@@ -27,16 +27,18 @@ mod pool {
 
     #[kani::proof]
     fn reservations_and_repeats_preserve_exact_leaf_permissions() {
+        let limit: usize = kani::any();
         let used: usize = kani::any();
-        kani::assume(used <= PAGE_COUNT);
+        kani::assume(0 < limit && limit <= PAGE_COUNT && used <= limit);
         let previous: u64 = kani::any();
         let flags: u64 = kani::any();
         let mut pool = Pool::new();
+        pool.set_limit(limit);
         pool.used = used;
         let result = pool.map(previous, flags);
         let valid_flags = flags == 5 || flags == 7;
 
-        if previous == 0 && valid_flags && used < PAGE_COUNT {
+        if previous == 0 && valid_flags && used < limit {
             let mapping = result.unwrap();
             let expected = APP_BASE + 4096 * used;
             assert!(mapping.newly_mapped);
@@ -46,13 +48,14 @@ mod pool {
             return;
         }
         assert_eq!(pool.resident(), used);
+        assert_eq!(result == Err(MapError::Limit), previous == 0 && valid_flags && used == limit);
         let physical = (previous >> 12) & ((1 << 40) - 1);
         let physical = physical * 4096;
         let issued =
             physical >= APP_BASE as u64 && physical + 4096 <= APP_BASE as u64 + used as u64 * 4096;
         let exact = u128::from(previous & !0x60) == u128::from(physical) + u128::from(flags);
-        assert_eq!(result.is_some(), valid_flags && issued && exact);
-        if let Some(mapping) = result {
+        assert_eq!(result.is_ok(), valid_flags && issued && exact);
+        if let Ok(mapping) = result {
             assert!(!mapping.newly_mapped);
             assert_eq!(mapping.frame as u64, physical);
             assert_eq!(mapping.entry, previous);
@@ -67,7 +70,7 @@ mod pool {
         pool.used = used;
         assert_eq!(pool.retire(), Some(used));
         assert_eq!(pool.resident(), 0);
-        assert_eq!(pool.map(kani::any(), kani::any()), None);
+        assert_eq!(pool.map(kani::any(), kani::any()), Err(MapError::Invalid));
         assert_eq!(pool.retire(), None);
         assert_eq!(pool.used, used);
         assert!(pool.retired);
@@ -85,6 +88,7 @@ mod pool {
             used,
             retired,
             scrubbed: cursor,
+            limit: PAGE_COUNT,
         };
         let mut calls = 0;
         let completed = pool.scrub(confirmed, |frame| {

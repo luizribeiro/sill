@@ -23,10 +23,17 @@ pub(super) struct Mapping {
     pub(super) newly_mapped: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MapError {
+    Invalid,
+    Limit,
+}
+
 pub(super) struct Pool {
     used: usize,
     retired: bool,
     scrubbed: usize,
+    limit: usize,
 }
 
 impl Pool {
@@ -35,7 +42,13 @@ impl Pool {
             used: 0,
             retired: false,
             scrubbed: 0,
+            limit: PAGE_COUNT,
         }
+    }
+
+    pub(super) fn set_limit(&mut self, limit: usize) {
+        assert!(!self.retired && self.used == 0 && (1..=PAGE_COUNT).contains(&limit));
+        self.limit = limit;
     }
 
     pub(super) fn resident(&self) -> usize {
@@ -59,25 +72,28 @@ impl Pool {
         })
     }
 
-    pub(super) fn map(&mut self, previous: u64, flags: u64) -> Option<Mapping> {
+    pub(super) fn map(&mut self, previous: u64, flags: u64) -> Result<Mapping, MapError> {
         if self.retired || !matches!(flags, RAM | FIRMWARE) {
-            return None;
+            return Err(MapError::Invalid);
         }
         if previous == 0 {
-            let frame = frame_address(self.used)?;
+            if self.used >= self.limit {
+                return Err(MapError::Limit);
+            }
+            let frame = frame_address(self.used).ok_or(MapError::Invalid)?;
             self.used += 1;
-            return Some(Mapping {
+            return Ok(Mapping {
                 frame,
                 entry: frame as u64 | flags,
                 newly_mapped: true,
             });
         }
         let frame = (previous & ADDRESS_MASK) as usize;
-        let index = frame.checked_sub(APP_BASE)? / PAGE_SIZE;
+        let index = frame.checked_sub(APP_BASE).ok_or(MapError::Invalid)? / PAGE_SIZE;
         if index >= self.used || previous & !ACCESSED_DIRTY != (frame as u64 | flags) {
-            return None;
+            return Err(MapError::Invalid);
         }
-        Some(Mapping {
+        Ok(Mapping {
             frame,
             entry: previous,
             newly_mapped: false,

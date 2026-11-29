@@ -30,13 +30,27 @@ mod pool {
         let mut pool = Pool::new();
         pool.used = PAGE_COUNT - 1;
         let last = frame_address(PAGE_COUNT - 1).unwrap() as u64 | FIRMWARE;
-        assert_eq!(pool.map(last, FIRMWARE), None);
+        assert_eq!(pool.map(last, FIRMWARE), Err(MapError::Invalid));
         assert_eq!(pool.map(0, FIRMWARE).unwrap().entry, last);
-        assert_eq!(pool.map(0, RAM), None);
-        assert_eq!(pool.map(last, RAM), None);
-        assert_eq!(pool.map(last | (1 << 63), FIRMWARE), None);
+        assert_eq!(pool.map(0, RAM), Err(MapError::Limit));
+        assert_eq!(pool.map(last, RAM), Err(MapError::Invalid));
+        assert_eq!(pool.map(last | (1 << 63), FIRMWARE), Err(MapError::Invalid));
         assert_eq!(pool.map(last, FIRMWARE).unwrap().entry, last);
         assert_eq!(pool.resident(), PAGE_COUNT);
+    }
+
+    #[test]
+    fn configured_limit_guards_new_leaves_and_preserves_existing_leaves() {
+        let mut pool = Pool::new();
+        pool.set_limit(2);
+        let firmware = pool.map(0, FIRMWARE).unwrap();
+        let ram = pool.map(0, RAM).unwrap();
+        assert_eq!(pool.map(0, RAM), Err(MapError::Limit));
+        let repeated = pool.map(ram.entry | ACCESSED_DIRTY, RAM).unwrap();
+        assert_eq!(repeated.entry, ram.entry | ACCESSED_DIRTY);
+        assert!(!repeated.newly_mapped);
+        assert_eq!(pool.map(firmware.entry, RAM), Err(MapError::Invalid));
+        assert_eq!(pool.resident(), 2);
     }
 
     #[test]
@@ -47,9 +61,9 @@ mod pool {
         assert_eq!(pool.retire(), Some(2));
         assert_eq!(pool.resident(), 0);
         assert_eq!(pool.retire(), None);
-        assert_eq!(pool.map(firmware.entry, FIRMWARE), None);
-        assert_eq!(pool.map(ram.entry, RAM), None);
-        assert_eq!(pool.map(0, RAM), None);
+        assert_eq!(pool.map(firmware.entry, FIRMWARE), Err(MapError::Invalid));
+        assert_eq!(pool.map(ram.entry, RAM), Err(MapError::Invalid));
+        assert_eq!(pool.map(0, RAM), Err(MapError::Invalid));
         assert_eq!(pool.used, 2);
     }
 
@@ -77,7 +91,7 @@ mod pool {
         assert_eq!(pool.scrubbed, 2 * SCRUB_BATCH);
         assert_eq!(scrub(&mut pool), Some(pages));
         assert_eq!(pool.scrub(true, |_| panic!("duplicate scrub")), None);
-        assert_eq!(pool.map(0, RAM), None);
+        assert_eq!(pool.map(0, RAM), Err(MapError::Invalid));
         assert!(bytes[..pages * PAGE_SIZE].iter().all(|&byte| byte == 0));
         assert!(bytes[pages * PAGE_SIZE..].iter().all(|&byte| byte == 0xa5));
     }

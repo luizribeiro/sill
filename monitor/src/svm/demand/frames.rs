@@ -16,6 +16,8 @@ static PREPARED: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn prepare() {
     assert!(!PREPARED.swap(true, Ordering::Relaxed));
+    // SAFETY: Only the monitor's boot path initializes the pool.
+    unsafe { (*addr_of_mut!(POOL)).set_limit(PAGE_COUNT) };
 }
 
 pub(super) fn leaf_tables() -> usize {
@@ -50,7 +52,9 @@ pub(super) fn map(index: usize, flags: u64) -> Option<(*mut u8, bool)> {
     // SAFETY: Only this CPU accesses the pool, and the vCPU is stopped.
     unsafe {
         let entry = addr_of_mut!(LEAVES.0).cast::<u64>().add(index);
-        let mapping = (*addr_of_mut!(POOL)).map(read_volatile(entry), flags)?;
+        let mapping = (*addr_of_mut!(POOL))
+            .map(read_volatile(entry), flags)
+            .ok()?;
         let frame = mapping.frame as *mut u8;
         if mapping.newly_mapped {
             write_bytes(frame, 0, PAGE_SIZE);
