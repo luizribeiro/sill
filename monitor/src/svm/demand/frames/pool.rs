@@ -1,4 +1,4 @@
-use crate::memory::{GUEST_SIZE, GuestRam, GuestRole};
+use crate::memory::{GUEST_SIZE, GuestRam, GuestRole, scrub_prefix};
 
 use super::PAGE_SIZE;
 
@@ -7,7 +7,8 @@ const ADDRESS_MASK: u64 = 0x000f_ffff_ffff_f000;
 const ACCESSED_DIRTY: u64 = (1 << 5) | (1 << 6);
 
 pub(super) const PAGE_COUNT: usize = GUEST_SIZE / PAGE_SIZE;
-const SCRUB_BATCH: usize = 32;
+#[cfg(any(test, kani))]
+use crate::memory::FRAME_SCRUB_BATCH as SCRUB_BATCH;
 pub const RAM: u64 = 0b111;
 pub const FIRMWARE: u64 = 0b101;
 
@@ -50,15 +51,12 @@ impl Pool {
     }
 
     pub(super) fn scrub(&mut self, confirmed: bool, mut zero: impl FnMut(usize)) -> Option<usize> {
-        if !self.retired || !confirmed || self.scrubbed == self.used {
+        if !self.retired || !confirmed {
             return None;
         }
-        let end = (self.scrubbed + SCRUB_BATCH).min(self.used);
-        while self.scrubbed < end {
-            zero(frame_address(self.scrubbed).expect("invalid retired frame"));
-            self.scrubbed += 1;
-        }
-        (self.scrubbed == self.used).then_some(self.scrubbed)
+        scrub_prefix(&mut self.scrubbed, self.used, |index| {
+            zero(frame_address(index).expect("invalid retired frame"));
+        })
     }
 
     pub(super) fn map(&mut self, previous: u64, flags: u64) -> Option<Mapping> {

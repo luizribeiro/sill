@@ -8,6 +8,7 @@ pub const STORAGE_MAILBOX_SIZE: usize = 0x11000;
 pub const STORAGE_MAILBOX_GPA: usize = GUEST_SIZE - STORAGE_MAILBOX_SIZE;
 
 pub const HUGE_PAGE_SIZE: usize = 2 * 1024 * 1024;
+pub(crate) const FRAME_SCRUB_BATCH: usize = 32;
 
 const PAGE_PRESENT: u64 = 1 << 0;
 const PAGE_WRITABLE: u64 = 1 << 1;
@@ -73,4 +74,20 @@ pub fn guest_page_directory(ram: GuestRam) -> [u64; 512] {
         *entry = (ram.base + index * HUGE_PAGE_SIZE) as u64 | flags;
     }
     entries
+}
+
+pub(crate) fn scrub_prefix(
+    cursor: &mut usize,
+    total: usize,
+    mut clear: impl FnMut(usize),
+) -> Option<usize> {
+    if *cursor >= total {
+        return None;
+    }
+    let end = *cursor + (total - *cursor).min(FRAME_SCRUB_BATCH);
+    while *cursor < end {
+        clear(*cursor);
+        *cursor += 1;
+    }
+    (end == total).then_some(end)
 }
