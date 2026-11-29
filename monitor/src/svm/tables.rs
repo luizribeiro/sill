@@ -45,6 +45,7 @@ impl NestedTables {
 
 static mut NPT: [Aligned<NestedTables>; 2] =
     [Aligned(NestedTables::zero()), Aligned(NestedTables::zero())];
+static mut REPLACEMENT_NPT: Aligned<NestedTables> = Aligned(NestedTables::zero());
 
 pub struct TableAddresses {
     pub io: u64,
@@ -118,30 +119,49 @@ fn set_ports(io: &mut [u8], (first, last): (u16, u16), enabled: bool) {
 
 pub fn initialize_guest(role: GuestRole, leaf_tables: Option<usize>) -> TableAddresses {
     // SAFETY: Each role uses a fixed monitor-owned slot with distinct NPT pages.
-    let nested = unsafe {
-        let tables = &mut *addr_of_mut!(NPT[role.slot()].0);
+    let tables = unsafe { &mut *addr_of_mut!(NPT[role.slot()].0) };
+    initialize_tables(tables, role, leaf_tables)
+}
+
+fn initialize_tables(
+    tables: &mut NestedTables,
+    role: GuestRole,
+    leaf_tables: Option<usize>,
+) -> TableAddresses {
+    // SAFETY: The scheduler has never entered this unpopulated nested root.
+    unsafe {
         write_volatile(tables.root.as_mut_ptr(), tables.pdpt.as_ptr() as u64 | 7);
         write_volatile(tables.pdpt.as_mut_ptr(), tables.pd.as_ptr() as u64 | 7);
-        if let Some(base) = leaf_tables {
-            assert_eq!(role, GuestRole::Application);
-            assert!(base.is_multiple_of(PAGE_SIZE));
-            tables.pd.fill(0);
-            for (index, entry) in tables.pd[..GUEST_SIZE / HUGE_PAGE_SIZE]
-                .iter_mut()
-                .enumerate()
-            {
-                *entry = (base + index * PAGE_SIZE) as u64 | 7;
-            }
-        } else {
-            tables.pd = memory::guest_page_directory(GuestRam::for_role(role));
+    }
+    if let Some(base) = leaf_tables {
+        assert_eq!(role, GuestRole::Application);
+        assert!(base.is_multiple_of(PAGE_SIZE));
+        tables.pd.fill(0);
+        for (index, entry) in tables.pd[..GUEST_SIZE / HUGE_PAGE_SIZE]
+            .iter_mut()
+            .enumerate()
+        {
+            *entry = (base + index * PAGE_SIZE) as u64 | 7;
         }
-        tables.root.as_ptr() as u64
-    };
+    } else {
+        tables.pd = memory::guest_page_directory(GuestRam::for_role(role));
+    }
     TableAddresses {
         io: unsafe { addr_of!(IOPM[role.slot()]) as u64 },
         msrs: addr_of!(MSRPM) as u64,
-        nested,
+        nested: tables.root.as_ptr() as u64,
     }
+}
+
+pub(super) fn initialize_replacement() -> TableAddresses {
+    // SAFETY: The replacement owns a fresh root unavailable to either old context.
+    let tables = unsafe { &mut *addr_of_mut!(REPLACEMENT_NPT.0) };
+    initialize_tables(tables, GuestRole::Application, None)
+}
+
+pub(super) fn detach_replacement() {
+    // SAFETY: The caller has stopped the only vCPU using the replacement root.
+    unsafe { (*addr_of_mut!(REPLACEMENT_NPT.0)).detach() };
 }
 
 pub(super) fn detach_application() {
@@ -164,11 +184,16 @@ fn detach_disables_reachability_and_preserves_retired_table_contents() {
 
 #[cfg(test)]
 #[test]
-fn locks_only_application_io() {
+fn locks_only_application_io_for_both_generations() {
     initialize_permissions(true, None, false);
     // SAFETY: This contract is the sole test using the permission-table statics.
     let driver_before = unsafe { (*addr_of!(IOPM))[GuestRole::Driver.slot()].0 };
     lock_application_io();
+    let original = initialize_guest(GuestRole::Application, None);
+    let replacement = initialize_replacement();
+    assert_eq!(original.io, replacement.io);
+    assert_eq!(original.io, addr_of!(IOPM) as u64 + (3 * PAGE_SIZE) as u64);
+    assert_ne!(original.nested, replacement.nested);
     // SAFETY: The lock has completed and no test mutates these statics concurrently.
     let iopm = unsafe { &*addr_of!(IOPM) };
     assert_eq!(iopm[GuestRole::Driver.slot()].0, driver_before);
