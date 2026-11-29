@@ -18,6 +18,7 @@ pub(crate) mod clock;
 mod console_output;
 pub(crate) mod demand;
 mod exits;
+mod firmware_pci;
 mod gpr;
 mod io;
 mod legacy;
@@ -120,6 +121,8 @@ pub fn run(
         );
     }
     initialize_svm();
+    let mut firmware_pci =
+        matches!(boot, GuestBoot::Firmware(_)).then(firmware_pci::PciConfig::default);
     let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
@@ -423,6 +426,15 @@ pub fn run(
                     .as_mut()
                     .is_some_and(|storage| storage::handle(storage, role, vmcb, role_regs))
             {
+                continue;
+            }
+            if let Some(pci) = &mut firmware_pci
+                && vmcb.exit_code() == 0x7b
+                && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
+                && let Some(value) =
+                    pci.access(io.port, io.width, (!io.input).then(|| vmcb.rax() as u32))
+            {
+                vmcb.finish_io(io, value);
                 continue;
             }
             if (!virtual_legacy || !role_legacy.handle(vmcb, role_regs))
