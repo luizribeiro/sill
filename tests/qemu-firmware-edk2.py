@@ -11,9 +11,12 @@ I440FX_ENTRY = 0xFFFD3D37
 # The first instructions resumed after accessing the guest LAPIC from SEC ROM.
 LAPIC_READ = 0xFFFD0B1B
 LAPIC_WRITE = 0xFFFD0C8D
+# OVMF marks fw_cfg available here after checking the signature and revision.
+FW_CFG_READY = 0x839BDE
 TARGETS = {
     "pci": (I440FX_ENTRY,),
     "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
+    "fwcfg": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE, FW_CFG_READY),
 }
 
 

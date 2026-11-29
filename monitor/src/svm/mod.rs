@@ -19,6 +19,8 @@ mod console_output;
 pub(crate) mod demand;
 mod exits;
 mod firmware_apic;
+mod firmware_fwcfg;
+mod firmware_fwcfg_io;
 mod firmware_pci;
 mod gpr;
 mod io;
@@ -124,6 +126,10 @@ pub fn run(
     initialize_svm();
     let mut firmware_apic = match &boot {
         GuestBoot::Firmware(rom) => Some(firmware_apic::FirmwareApic::new(*rom)),
+        GuestBoot::Linux(_) => None,
+    };
+    let mut firmware_cfg = match &boot {
+        GuestBoot::Firmware(rom) => Some(firmware_fwcfg_io::FirmwareConfig::new(*rom)),
         GuestBoot::Linux(_) => None,
     };
     let mut firmware_pci =
@@ -445,9 +451,17 @@ pub fn run(
                 vmcb.finish_io(io, value);
                 continue;
             }
-            let firmware_result = firmware_apic
+            let configuration = firmware_cfg
                 .as_mut()
-                .map_or(Ok(false), |apic| apic.handle(vmcb, role_regs));
+                .map_or(Ok(false), |cfg| cfg.handle(vmcb, role_regs));
+            if matches!(configuration, Ok(true)) {
+                continue;
+            }
+            let firmware_result = configuration.and_then(|_| {
+                firmware_apic
+                    .as_mut()
+                    .map_or(Ok(false), |apic| apic.handle(vmcb, role_regs))
+            });
             if matches!(firmware_result, Ok(true)) {
                 continue;
             }
