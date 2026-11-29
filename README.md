@@ -223,6 +223,10 @@ Run `nix build .#backend-stop-smoke` to stop the storage service inside the driv
 
 Run `nix build .#checks.x86_64-linux.preemption` to verify that the monitor's QEMU APIC timer interrupts a guest that spins with interrupts disabled and lets its peer run. The test also runs the same guests without the timer and checks that the peer stalls. The `sill.preempt` boot option requires `sill.dual` and QEMU TCG. The legacy `storage-persistence` check uses nonpreemptive outer PIC routing. The selected Driver store polls PATA alongside the quantum timer.
 
+Add `sill.watchdog=ib700` to the monitor command line of a QEMU TCG launch with `sill.dual sill.preempt` and eager CPU-only guests. Supply the emulated device with `-device ib700 -action watchdog=reset` and omit QEMU's `-no-reboot` if the virtual PC should reboot on expiry. The monitor feeds the two-second virtual-time watchdog after scheduler progress, including interrupt-driven idle after all guests stop.
+
+Run `nix build -L .#checks.x86_64-linux.watchdog-monitor .#checks.x86_64-linux.watchdog-feed-proof` to check real device writes and the feed schedule.
+
 Run `nix build .#checks.x86_64-linux.sparse-boot` to boot both Linux guests with `sill.dual sill.demand` under QEMU TCG. The application guest maps zeroed 4 KiB pages on first touch within its fixed RAM window. This CPU-only profile uses eager RAM for the driver and excludes virtio network and block devices. All application backing frames remain reserved for the application, so this check measures mappings within its window.
 
 Run `nix build .#checks.x86_64-linux.demand-touch` to exercise eight distinct pages. The test requires exactly eight new mappings and verifies reads and repeated writes within each page.
