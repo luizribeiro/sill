@@ -13,10 +13,15 @@ LAPIC_READ = 0xFFFD0B1B
 LAPIC_WRITE = 0xFFFD0C8D
 # OVMF marks fw_cfg available here after checking the signature and revision.
 FW_CFG_READY = 0x839BDE
+# The PEI branch taken after a successful scan of the fw_cfg etc/e820 file.
+E820_SCANNED = 0x83E84D
+# The PEI branch taken after the firmware successfully installs permanent RAM.
+PEI_MEMORY_READY = 0x83CEAD
 TARGETS = {
     "pci": (I440FX_ENTRY,),
     "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
     "fwcfg": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE, FW_CFG_READY),
+    "e820": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE, FW_CFG_READY, E820_SCANNED, PEI_MEMORY_READY),
 }
 
 
