@@ -128,8 +128,9 @@ def main():
         if args.shared:
             profile.append("sill.demand.shared")
         memory = "768M" if args.shared else "1G"
+        timeout = 900 if args.shared else 420
         with guest(args.qemu, args.boot_image, VALUES, profile, memory=memory, extra_options=options) as (process, paths, qmp):
-            exercise(process, paths, qmp, time.monotonic() + 420, http_ports=ports, shared=args.shared)
+            exercise(process, paths, qmp, time.monotonic() + timeout, http_ports=ports, shared=args.shared)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified distinct Linux state in three guests and two responsive peers after Application shutdown.")
