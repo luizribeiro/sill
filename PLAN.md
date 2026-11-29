@@ -58,7 +58,7 @@ The managed image from `6e9a2c8` reached the first Application shell response in
 ## Verified checkpoint
 
 - The default image built from `5d8b898` measures 15,412,408 bytes as a stripped monitor ELF and 15,407,888 bytes as a raw boot image. Both include the bundled Linux payload. The `boot-image-sizes` check verifies that stripping preserves the raw image byte for byte.
-- The single-guest image reaches Linux userspace under QEMU 11.1.1 with nested KVM on an AMD Ryzen 9 5950X. The tested CPU profile uses `host,svm=on`. The monitor advertises the extended state it supports and reports the AMD FCH reset-status register as absent. The pinned `boot-epyc` TCG check also exercises the AMD guest chipset probe.
+- The single-guest and cooperative CPU-only dual profiles reach Linux userspace under QEMU 11.1.1 with nested KVM on an AMD Ryzen 9 5950X. The tested CPU profile uses `host,svm=on`. The monitor advertises the extended state it supports and reports the AMD FCH reset-status register as absent. The pinned `boot-epyc` and `boot-epyc-dual` TCG checks also exercise the AMD guest chipset probe.
 - The pinned QEMU checks boot both Linux roles in separate guest RAM ranges and reach the application over HTTP through the driver VM's emulated NIC and virtio link.
 - The standalone PATA check verifies a sector write and cache flush before reboot, then checks the bytes from a second QEMU process. The Linux volume backend passes bounded I/O and reopen tests.
 - The nested block check verifies a sector write, flush request, and direct readback through the application VM's virtio-blk device. The Linux driver VM opens a disposable raw file and independently verifies its contents.

@@ -1,6 +1,4 @@
-use crate::memory::GuestRole;
-
-use super::{Registers, Vmcb, guest_ram, mmio, mmio_decode::Access};
+use super::{Registers, Vmcb, mmio, mmio_decode::Access};
 
 const FCH_RESET_STATUS: u64 = 0xfed8_03c0;
 
@@ -20,7 +18,11 @@ impl mmio::Device for Absent {
     fn write(&mut self, _offset: u64, _value: u32) {}
 }
 
-pub(super) fn handle(vmcb: &mut Vmcb, registers: &mut Registers) -> bool {
+pub(super) fn handle(
+    vmcb: &mut Vmcb,
+    registers: &mut Registers,
+    ram: impl FnOnce() -> &'static [u8],
+) -> bool {
     const GUEST_DATA_READ: u64 = 1 << 32;
     const USER: u64 = 1 << 2;
     if vmcb.exit_code() != 0x400
@@ -31,7 +33,5 @@ pub(super) fn handle(vmcb: &mut Vmcb, registers: &mut Registers) -> bool {
     {
         return false;
     }
-    // SAFETY: The stopped single Linux guest has an exclusive eager RAM window.
-    let ram = unsafe { guest_ram(GuestRole::Single, None) };
-    mmio::handle(vmcb, registers, ram, &mut Absent).is_some()
+    mmio::handle(vmcb, registers, ram(), &mut Absent).is_some()
 }

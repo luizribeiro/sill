@@ -126,6 +126,7 @@ pub fn run(
         "sparse Application RAM requires the CPU-only dual profile"
     );
     let concurrent_applications = roles.contains(&GuestRole::ApplicationPeer);
+    let direct_ram = !demand_application && shared.is_none();
     if concurrent_applications {
         assert!(locked_application_io);
         assert!(
@@ -470,9 +471,13 @@ pub fn run(
             if matches!(demand_result, Ok(true)) {
                 continue;
             }
-            if role == GuestRole::Single
+            if direct_ram
+                && !second_app
                 && matches!(boot, GuestBoot::Linux(_))
-                && amd_chipset::handle(vmcb, role_regs)
+                && amd_chipset::handle(vmcb, role_regs, || {
+                    // SAFETY: Guest physical addresses index this stopped guest's private eager RAM.
+                    unsafe { guest_ram(role, storage_mailbox) }
+                })
             {
                 continue;
             }

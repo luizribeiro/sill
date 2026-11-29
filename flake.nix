@@ -856,6 +856,19 @@
           "-cpu"
           "EPYC,+svm"
         ];
+        boot-epyc-dual = qemuCheck "sill-qemu-epyc-dual" "${bootImage}/sill-monitor.bin" [
+          "--expect"
+          "SILL_DRIVER_USERSPACE_READY"
+          "--expect"
+          "SILL_APPLICATION_USERSPACE_READY"
+          "--"
+          "-cpu"
+          "EPYC,+svm"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual"
+        ];
         guest-serial = pkgs.runCommand "sill-guest-serial" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-serial.py ${bootImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
