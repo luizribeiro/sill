@@ -7,6 +7,9 @@ use crate::{
     serial::Serial,
 };
 
+#[path = "acpi.rs"]
+mod discovery;
+
 const INITIAL_MAPPING_END: usize = 1 << 30;
 
 /// The MB2 loader must supply an initialized information object.
@@ -28,11 +31,17 @@ pub(crate) unsafe fn read(address: u32) -> BootInfo<'static> {
 }
 
 /// The admitted ACPI reclaim ranges must be initialized firmware memory.
-pub(crate) unsafe fn verify(boot: &BootInfo<'_>, address: u32, roles: &[GuestRole]) {
+pub(crate) unsafe fn verify(boot: &BootInfo<'_>, address: u32, roles: &[GuestRole], ivrs: bool) {
     let mut output = [0; MAP_CAPACITY];
     let map = boot
         .memory_map(&mut output)
         .expect("invalid Multiboot2 memory map");
     check_layout(map, &[boot.span(address)], roles);
     let _ = writeln!(Serial, "SILL_BOOT_MULTIBOOT2_RAM_VERIFIED");
+
+    if ivrs {
+        let rsdp = boot.rsdp.expect("Multiboot2 ACPI RSDP tag is required");
+        // SAFETY: Called before any guest is started or acquires memory.
+        unsafe { discovery::report(rsdp, map) };
+    }
 }

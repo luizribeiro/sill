@@ -1,6 +1,8 @@
 #![no_std]
 #![no_main]
 
+#[path = "amdvi/acpi.rs"]
+mod acpi;
 mod boot_options;
 mod boot_ram;
 mod boot_verification;
@@ -307,9 +309,14 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         !managed_reuse || (roles.len() == 2 && !networking && !storage_mailbox),
         "sill.manage.reuse requires one CPU-only Application slot"
     );
+    let discover_ivrs = boot_options::has_argument(arguments, b"sill.boot.ivrs");
+    assert!(
+        !discover_ivrs || v2.is_some(),
+        "sill.boot.ivrs requires Multiboot2"
+    );
     if let Some(v2) = &v2 {
         // SAFETY: The trusted bootloader describes initialized PC firmware RAM.
-        unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles) };
+        unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles, discover_ivrs) };
     } else if firmware.is_some()
         || smp
         || locked_application_io
