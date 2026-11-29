@@ -67,6 +67,20 @@ Run `nix build -L .#checks.x86_64-linux.managed-lifecycle .#checks.x86_64-linux.
 
 After building the managed image, use `nix develop --command python3 tests/qemu-lifecycle.py result/sill-monitor.bin --timings` to measure Create through the first successful Application shell command. Run it several times with the same image and host load to compare QEMU results. The monitor prepares the image before Create, so this interval measures activation and boot.
 
+## Verify an appliance update
+
+An appliance bundle keeps the monitor image, its bundled Linux kernel and initramfs, and a release manifest in one Nix output. Use a distinct Nix output link for each release to keep the earlier bundles available. The updater probes the Driver in QEMU and records the selected bundle in an operator-owned state directory.
+
+```sh
+nix build .#appliance-bundle --out-link appliance-initial
+nix run .#appliance-update -- ./appliance-state ./appliance-initial
+nix run .#appliance-update -- ./appliance-state
+```
+
+Pass a separately built bundle as the candidate to try an update. When the candidate fails the bounded boot check, the updater checks the previous bundle in a fresh QEMU process, retains its selection, and reports a failed update. A directory-sync error after publication reports the release that became visible and leaves its durability uncertain. With only the state path, the command prints the selected bundle directory. Its `sill-monitor.bin` can boot with the managed QEMU command above.
+
+Run `nix build -L .#checks.x86_64-linux.appliance-rollback` to boot a known-good Linux Driver, try a release whose init fails, and verify the previous release boots again. This workflow covers an initramfs appliance. Persistent guest roots and physical bootloader recovery have separate acceptance requirements.
+
 ## Build and check
 
 Enter `nix develop` for the pinned toolchain and Git hooks. The boot image build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, loopback HTTP, file-backed virtio block I/O, monitor contracts, and pre-commit linting.
