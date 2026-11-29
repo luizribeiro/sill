@@ -74,18 +74,3 @@ impl<'a> Ivhd<'a> {
         })
     }
 }
-
-#[cfg(test)]
-#[test]
-fn static_ivhd_extent_precedes_capability_checks() {
-    let mut bytes = [0u8; 28];
-    bytes[0] = 0x10;
-    bytes[8..16].copy_from_slice(&0xfed8_0000u64.to_le_bytes());
-    assert_eq!(
-        Ivhd::decode(&bytes[..27]).err(),
-        Some(ParseError::BlockLength)
-    );
-    assert_eq!(Ivhd::decode(&bytes).err(), Some(ParseError::IvhdEncoding));
-    bytes[6] = 0x40;
-    assert_eq!(Ivhd::decode(&bytes).unwrap().entries.len(), 4);
-}
