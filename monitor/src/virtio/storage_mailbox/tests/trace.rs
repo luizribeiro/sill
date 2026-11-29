@@ -10,8 +10,10 @@ fn replays_tlc_mailbox_traces() {
         let mut monitor = Mailbox::new(&memory);
         // SAFETY: The mapping outlives both endpoints. Each action runs to completion
         // before the other endpoint or the observer accesses the mapping.
-        let (mut driver, mut volume) =
-            unsafe { crate::backend::connect(NonNull::from(&memory).cast(), MAILBOX_SIZE) };
+        let (driver, volume, mut backing) = unsafe {
+            crate::backend::connect_with_backing(NonNull::from(&memory).cast(), MAILBOX_SIZE)
+        };
+        let mut driver = driver.bind_attachment(None, volume).unwrap();
         let mut result = [0; DATA_LEN];
         for line in schedule.lines() {
             let fields: Vec<_> = line.split_whitespace().collect();
@@ -27,13 +29,13 @@ fn replays_tlc_mailbox_traces() {
                 "Submit" => {
                     let ticket = parse(issued);
                     let within_volume = ((ticket - 1) % 2) * DATA_LEN as u64;
-                    volume
+                    backing
                         .write(within_volume, &[ticket as u8; DATA_LEN])
                         .unwrap();
                     monitor.submit(read_sector(within_volume), None).unwrap();
                 }
                 "RetireFrontend" => monitor.cancel(),
-                "DriverPoll" => assert!(driver.poll(&mut volume)),
+                "DriverPoll" => assert!(driver.poll()),
                 "Drain" if was_live => {
                     assert_eq!(monitor.poll(&mut result), Ok(Poll::Read(DATA_LEN)));
                     assert_eq!(result, [previous as u8; DATA_LEN]);
