@@ -1,6 +1,17 @@
-use std::{ffi::OsString, fs, num::NonZeroU64, os::unix::fs::FileExt};
+use std::{
+    ffi::OsString,
+    fs::{self, File},
+    num::NonZeroU64,
+    os::unix::{
+        ffi::OsStringExt,
+        fs::FileExt,
+    },
+    sync::Barrier,
+};
 
-use sill_storage::{AttachmentManifest, import_attachment};
+use sill_storage::{
+    AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment,
+};
 
 use super::{ErrorKind, ScratchFile, assert_error, import::ScratchDirectory};
 
@@ -11,6 +22,45 @@ fn manifest(basename: OsString, read_only: bool) -> AttachmentManifest {
         length: 512,
         read_only,
     }
+}
+
+#[test]
+fn publishes_one_consistent_attachment_after_competing_imports() {
+    let (scratch, directory) = ScratchDirectory::create();
+    let (_left_file, left) = ScratchFile::create(512);
+    let (_right_file, right) = ScratchFile::create(512);
+    left.write_all_at(&[0x33; 512], 0).unwrap();
+    right.write_all_at(&[0xa6; 512], 0).unwrap();
+    let left_manifest = manifest(OsString::from_vec(b"left-\xff.raw".to_vec()), true);
+    let right_manifest = manifest("right.raw".into(), false);
+    let start = Barrier::new(2);
+    let publish = |source, manifest| {
+        start.wait();
+        import_attachment(&directory, source, manifest, 512)
+    };
+    let [first, second] = std::thread::scope(|scope| {
+        let first = scope.spawn(|| publish(&left, &left_manifest));
+        let second = publish(&right, &right_manifest);
+        [first.join().unwrap(), second]
+    });
+    let (expected, contents) = if first.is_ok() {
+        assert!(matches!(first.unwrap(), AttachmentPublication::Synced));
+        assert_error(second, ErrorKind::AlreadyExists);
+        (left_manifest, [0x33; 512])
+    } else {
+        assert!(matches!(second.unwrap(), AttachmentPublication::Synced));
+        assert_error(first, ErrorKind::AlreadyExists);
+        (right_manifest, [0xa6; 512])
+    };
+    let bundle = scratch.0.join("attachment-1");
+    let record = File::open(bundle.join(MANIFEST_NAME)).unwrap();
+    assert_eq!(
+        AttachmentManifest::read(&record, expected.id).unwrap(),
+        expected
+    );
+    assert_eq!(fs::read(bundle.join(expected.basename)).unwrap(), contents);
+    assert_eq!(fs::read_dir(&bundle).unwrap().count(), 2);
+    assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 1);
 }
 
 #[test]
@@ -36,17 +86,36 @@ fn failed_attachment_import_leaves_no_bundle_or_staging_directory() {
 }
 
 #[test]
-fn rejects_wrong_id_or_invalid_access() {
+fn rejects_corrupt_or_mismatched_manifest_records() {
     let id = NonZeroU64::new(1).unwrap();
     let (_scratch, file) = ScratchFile::create(0);
     let mut record = b"SILLAT01".to_vec();
     record.extend_from_slice(&1u64.to_le_bytes());
     record.extend_from_slice(&512u64.to_le_bytes());
-    record.extend_from_slice(b"\x01disk.raw");
+    record.extend_from_slice(&[1]);
+    record.extend_from_slice(b"disk-\xff.raw");
     file.write_all_at(&record, 0).unwrap();
-    assert_eq!(AttachmentManifest::read(&file, id).unwrap().basename, "disk.raw");
-    let wrong_id = NonZeroU64::new(2).unwrap();
-    assert_error(AttachmentManifest::read(&file, wrong_id), ErrorKind::InvalidData);
-    file.write_all_at(&[2], 24).unwrap();
+    assert_eq!(
+        AttachmentManifest::read(&file, id).unwrap(),
+        manifest(OsString::from_vec(b"disk-\xff.raw".to_vec()), true)
+    );
+    assert_error(
+        AttachmentManifest::read(&file, NonZeroU64::new(2).unwrap()),
+        ErrorKind::InvalidData,
+    );
+    for offset in [0, 16, 24, 25] {
+        let corrupted = if offset == 16 {
+            &[0; 8][..]
+        } else if offset == 24 {
+            &[2][..]
+        } else {
+            &[0][..]
+        };
+        file.write_all_at(corrupted, offset as u64).unwrap();
+        assert_error(AttachmentManifest::read(&file, id), ErrorKind::InvalidData);
+        file.write_all_at(&record[offset..offset + corrupted.len()], offset as u64)
+            .unwrap();
+    }
+    file.set_len(281).unwrap();
     assert_error(AttachmentManifest::read(&file, id), ErrorKind::InvalidData);
 }
