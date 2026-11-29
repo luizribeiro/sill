@@ -22,7 +22,7 @@ def command(console, text, expected, deadline):
     wait_for_console(console, expected, deadline)
 
 
-def boot(launcher, options, state, store, *, write):
+def boot(launcher, options, state, store, *, write, release=None):
     ports = NET["forwarded_ports"]()
     network = ["--http-port", str(ports["application"]), "--peer-http-port", str(ports["peer"])]
     with subprocess.Popen([launcher, *network, *options], stdout=subprocess.PIPE) as process:
@@ -45,6 +45,11 @@ def boot(launcher, options, state, store, *, write):
                             f"create accepted id={image_id}".encode(), deadline)
                 for role, payload in DATA.items():
                     wait_prompt(consoles[role], b"application# ", deadline)
+                    if release is not None:
+                        command(consoles[role],
+                                b'IFS= read -r release </etc/sill-release && '
+                                b'printf "\\nSILL_ACTIVE_RELEASE %s\\n" "$release"',
+                                f"SILL_ACTIVE_RELEASE {release}".encode(), deadline)
                     if role == "application" and not write:
                         payload = bytes(512) + payload[512:]
                     VERIFY(consoles[role], payload, role == "application", deadline,
