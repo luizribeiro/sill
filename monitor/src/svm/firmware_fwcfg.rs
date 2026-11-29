@@ -1,0 +1,63 @@
+#[cfg(kani)]
+#[path = "firmware_fwcfg_proof.rs"]
+mod proof;
+
+const SELECTOR: u16 = 0x510;
+const DATA: u16 = SELECTOR + 1;
+const WRITE_CHANNEL: u16 = 1 << 14;
+const PIO_REVISION: [u8; 4] = 1u32.to_le_bytes();
+
+#[derive(Default)]
+pub(super) struct FwCfg {
+    selector: u16,
+    offset: usize,
+}
+
+impl FwCfg {
+    pub(super) fn access(&mut self, port: u16, width: u8, output: Option<u32>) -> Option<u32> {
+        match (port, width, output) {
+            (SELECTOR, 2, Some(selector)) => {
+                self.selector = selector as u16;
+                self.offset = 0;
+                Some(0)
+            }
+            (DATA, 1, None) => Some(u32::from(self.read_byte())),
+            (DATA, 1, Some(_)) => Some(0),
+            _ => None,
+        }
+    }
+
+    pub(super) fn read_byte(&mut self) -> u8 {
+        let data: &[u8] = match self.selector & !WRITE_CHANNEL {
+            0 => b"QEMU",
+            1 => &PIO_REVISION,
+            _ => &[],
+        };
+        let Some(byte) = data.get(self.offset).copied() else {
+            return 0;
+        };
+        self.offset += 1;
+        byte
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn selects_and_reads_pio_items_in_order() {
+    let mut device = FwCfg::default();
+    assert_eq!(device.access(DATA, 1, None), Some(u32::from(b'Q')));
+    assert_eq!(device.access(DATA, 1, Some(0xff)), Some(0));
+    assert_eq!(device.access(DATA, 2, None), None);
+    assert_eq!(device.access(0x514, 4, Some(0xffff_ffff)), None);
+    assert_eq!(device.read_byte(), b'E');
+    assert_eq!(device.access(SELECTOR, 2, Some(0xfeed_0000)), Some(0));
+    for byte in *b"QEMU\0" {
+        assert_eq!(device.read_byte(), byte);
+    }
+    assert_eq!(device.access(SELECTOR, 2, Some(1)), Some(0));
+    for byte in [1, 0, 0, 0, 0] {
+        assert_eq!(device.read_byte(), byte);
+    }
+    assert_eq!(device.access(SELECTOR, 2, Some(0x8000)), Some(0));
+    assert_eq!(device.read_byte(), 0);
+}
