@@ -121,9 +121,17 @@ Use `sill-storage --import-attachment 1 SOURCE DIRECTORY disk.raw` to publish an
 
 The Linux Driver can accept an attachment over a trusted local management link with `sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE`. Provision a private 32-byte bearer token in the Driver outside the Nix store. The listener accepts a loopback bind address or the pinned QEMU Driver address. Its caller owns the attachment directory and supplies a fixed 1 MiB raw image.
 
-Each TCP connection sends `SILLUP01`, the 32 token bytes, a mode byte (`0` for writable or `1` for read-only), and a big-endian 32-bit image length. Send the image bytes and close the write side. The server replies with one status byte and a big-endian 64-bit attachment ID. Status `0` means publication succeeded. Statuses `1`, `2`, and `3` report an invalid request, failed authentication, or unavailable storage with an ID of zero. Status `4` returns the ID that became visible and leaves its durability uncertain after a directory-sync failure. Attachment selection is a separate operation.
+Each TCP connection sends `SILLUP01`, the 32 token bytes, a mode byte (`0` for writable or `1` for read-only), and a big-endian 32-bit image length. Send the image bytes and close the write side. The server replies with one status byte and a big-endian 64-bit attachment ID. Status `0` means publication succeeded. Statuses `1`, `2`, and `3` report an invalid request, failed authentication, or unavailable storage with an ID of zero. Status `4` returns the ID that became visible and leaves its durability uncertain after a directory-sync failure.
 
 Run `nix build -L .#checks.x86_64-linux.management-upload` to verify the host-loopback forwarding, invalid-request rejection, and the Driver’s saved bytes and access mode alongside the existing Application HTTP service.
+
+To attach an uploaded image, boot with `sill.dual sill.net sill.preempt sill.block sill.block.ready sill.block.select` and configure the Driver init to run `sill-storage --upload-select-server ADDRESS DIRECTORY TOKEN_FILE`. For a read-only disk, use `sill.block.ro` with the Driver's `--read-only` option and upload with mode `1`. Keep the same private token and operator-owned attachment directory as for upload.
+
+After upload, open a new connection and send `SILLSEL1`, the same 32-byte token, and the returned big-endian 64-bit ID. Close the write side. The reply uses the upload reply format. Status `0` echoes the accepted ID after the monitor authorizes Application startup. Status `3` with ID zero reports an unavailable image or selection. The 45-second startup deadline is measured by the monitor from guest startup. One image can be selected per boot. The Driver keeps serving the accepted disk and rejects later selections, including a repeated ID.
+
+Run `nix build -L .#checks.x86_64-linux.management-attach` to verify upload, selection, rejection of replacement, and a complete read of the image through the Application’s read-only `/dev/vda`.
+
+The packaged QEMU check uses a public fixture token. The selected profile requires a custom Linux Driver init that provisions the private token at runtime outside Nix and an Application init that uses the selected disk. The packaged Application discovers the disk and waits; the operator provisioning workflow is open.
 
 Run `nix build .#backend-stop-smoke` to stop the storage service inside the driver VM and verify that the application receives an I/O error while the driver VM continues running.
 

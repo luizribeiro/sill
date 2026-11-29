@@ -1,12 +1,17 @@
-# Fixed-epoch startup correspondence
+# Single-epoch startup correspondence
 
-This model covers the implemented `sill.block.ready` startup path. It starts
-with one published offer for epoch 1. The separate `storage-readiness-model`
+This model covers the implemented `sill.block.ready` startup path. The fixed
+profile first publishes image 1. With `sill.block.select`, the monitor waits
+for a Driver-selected ID before offering the single epoch. The separate
+`storage-readiness-model`
 explores a prospective second epoch and fencing, and `mailbox-model` covers
 request ownership and drain.
 
-| Fixed startup model | Implementation |
+| Startup model | Implementation |
 | --- | --- |
+| `chosen` | A validated ID written by the Driver to the selection field using a one-shot CAS. Two IDs model any nonzero ID. |
+| `offered`, `offered_at` | The monitor samples and publishes that ID before the startup deadline. After publication it reads the claim instead of the selection. |
+| `host_success` | The management server can reply successfully after it observes the monitor's acceptance epoch. |
 | `claims` | Ghost count of successful Driver CAS operations on the acknowledged epoch. The wire holds 0 before the first claim and epoch 1 afterward. |
 | `service` | Whether the successfully claiming Driver service is still present. Its exit leaves the acknowledged epoch unchanged. |
 | `phase = "pending"` | The Application is runnable only after the gate accepts the claim. The scheduler still holds `startup` and skips entry while the gate waits. |
@@ -21,7 +26,7 @@ first claim after expiry. The Application stays stopped. A claim also survives
 exit of the claiming service, so admission describes completed startup
 validation. The independent request deadline handles later backend stalls.
 
-The model assumes sequential consistency, a matching trusted offer, and
+The model assumes sequential consistency, validated selection inputs, matching trusted offers, and
 mutual exclusion of Driver service attempts by the existing device lock.
 Rejected claims and waiting samples stutter. Weak fairness for the clock and
 monitor sample gives an eventual decision without assuming the Driver responds.
@@ -47,3 +52,8 @@ rustc --edition=2024 --test monitor/tests/storage_block_contract.rs \
   --extern sill_storage="$scratch/target/debug/libsill_storage.rlib" -o "$scratch/contract"
 "$scratch/contract" readiness::
 ```
+
+Negative controls allow claim replacement, admission at the deadline, publishing
+a selected offer after the deadline, and replying to the host before admission.
+The pinned `management-attach` check exercises the production Linux services and
+monitor wire together, including rejection of a replacement after admission.
