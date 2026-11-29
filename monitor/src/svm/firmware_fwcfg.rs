@@ -1,6 +1,8 @@
 #[cfg(kani)]
 #[path = "firmware_fwcfg_proof.rs"]
 mod proof;
+#[path = "firmware_fwcfg/rep.rs"]
+mod rep;
 
 const SELECTOR: u16 = 0x510;
 const DATA: u16 = SELECTOR + 1;

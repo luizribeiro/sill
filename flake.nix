@@ -364,6 +364,7 @@
         fileset = pkgs.lib.fileset.unions [
           ./monitor/proofs/firmware_fwcfg.rs
           ./monitor/src/svm/firmware_fwcfg.rs
+          ./monitor/src/svm/firmware_fwcfg/rep.rs
           ./monitor/src/svm/firmware_fwcfg_proof.rs
         ];
       };
