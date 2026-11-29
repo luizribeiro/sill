@@ -163,3 +163,21 @@ fn walks_all_conventional_capability_slots_before_reporting_absence() {
     config[0xfd] = 0x40;
     assert_eq!(corroborate(&unit, FUNCTION, &config), Err(Error::Chain));
 }
+
+#[test]
+fn selects_only_aligned_conventional_registers_in_segment_zero() {
+    use crate::amdvi_pci::selector;
+
+    assert_eq!(selector(FUNCTION, 0x40), Some(0x8000_0840));
+    assert_eq!(selector(FUNCTION, 0x42), None);
+    assert_eq!(
+        selector(
+            Function {
+                segment: 1,
+                ..FUNCTION
+            },
+            0x40
+        ),
+        None
+    );
+}

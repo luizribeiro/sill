@@ -1,5 +1,9 @@
 use crate::ivrs::Ivhd;
 
+#[path = "pci/selector.rs"]
+mod mechanism;
+pub(crate) use mechanism::selector;
+
 #[cfg(kani)]
 #[path = "pci/proof.rs"]
 mod proof;
