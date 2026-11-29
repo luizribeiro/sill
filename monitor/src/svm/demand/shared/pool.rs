@@ -1,4 +1,7 @@
 use core::num::{NonZeroU8, NonZeroU32};
+
+use crate::memory::FRAME_SCRUB_BATCH;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Owner {
     Application,
@@ -116,6 +119,35 @@ impl<const N: usize> Pool<N> {
             return None;
         }
         Some(lease.pages)
+    }
+
+    pub(super) fn reclaim(
+        &mut self,
+        owner: Owner,
+        flush_observed: bool,
+        mut zero: impl FnMut(usize),
+    ) -> (usize, usize) {
+        let lease = &mut self.leases[owner.slot()];
+        if !lease.retired || !flush_observed {
+            return (0, lease.pages);
+        }
+
+        let before = lease.pages;
+        for _ in 0..FRAME_SCRUB_BATCH {
+            let Some(id) = lease.first else {
+                break;
+            };
+            let index = frame_index(id);
+            zero(index);
+            lease.first = self.frames[index].next;
+            self.frames[index] = Frame {
+                owner: None,
+                next: self.free,
+            };
+            self.free = Some(id);
+            lease.pages -= 1;
+        }
+        (before - lease.pages, lease.pages)
     }
 }
 

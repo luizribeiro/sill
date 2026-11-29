@@ -24,6 +24,7 @@ fn detachment_and_a_confirmed_flush_precede_cross_owner_reuse() {
     assert_eq!(pool.allocate(Owner::Application), Ok(0));
     assert_eq!(pool.allocate(Owner::Application), Ok(1));
     assert_eq!(pool.allocate(Owner::Peer), Ok(2));
+    let mut bytes = [0xaa, 0xbb, 0xcc];
 
     assert_eq!(pool.retire(Owner::Application), Some(2));
     assert_eq!(pool.retire(Owner::Application), None);
@@ -33,4 +34,54 @@ fn detachment_and_a_confirmed_flush_precede_cross_owner_reuse() {
         Err(AllocationError::Retired)
     );
     assert_eq!(pool.allocate(Owner::Peer), Err(AllocationError::Limit));
+    assert_eq!(
+        pool.reclaim(Owner::Application, false, |_| panic!("unconfirmed flush")),
+        (0, 2)
+    );
+    assert_eq!(
+        pool.reclaim(Owner::Peer, true, |_| panic!("live owner")),
+        (0, 1)
+    );
+    assert_eq!(bytes, [0xaa, 0xbb, 0xcc]);
+
+    assert_eq!(
+        pool.reclaim(Owner::Application, true, |index| bytes[index] = 0),
+        (2, 0)
+    );
+    assert_eq!(pool.allocate(Owner::Peer), Ok(0));
+    assert_eq!(bytes, [0, 0, 0xcc]);
+    assert!(!pool.owns_live(Owner::Application, 0));
+    assert!(pool.owns_live(Owner::Peer, 0));
+    assert_eq!(pool.resident(Owner::Peer), 2);
+}
+
+#[test]
+fn each_turn_releases_only_a_bounded_prefix_of_the_retired_list() {
+    use crate::memory::FRAME_SCRUB_BATCH;
+
+    const PAGES: usize = FRAME_SCRUB_BATCH + 2;
+    let mut pool = Pool::<PAGES>::new();
+    pool.set_limit(PAGES);
+    for index in 0..PAGES {
+        assert_eq!(pool.allocate(Owner::Application), Ok(index));
+    }
+    assert_eq!(pool.retire(Owner::Application), Some(PAGES));
+    let mut bytes = [7; PAGES];
+    assert_eq!(
+        pool.reclaim(Owner::Application, true, |index| bytes[index] = 0),
+        (FRAME_SCRUB_BATCH, 2)
+    );
+    assert_eq!(bytes[..2], [7, 7]);
+    assert!(bytes[2..].iter().all(|byte| *byte == 0));
+    assert_eq!(pool.allocate(Owner::Peer), Ok(2));
+    assert_eq!(
+        pool.reclaim(Owner::Application, true, |index| bytes[index] = 0),
+        (2, 0)
+    );
+    assert_eq!(bytes, [0; PAGES]);
+    assert_eq!(pool.allocate(Owner::Peer), Ok(0));
+    assert_eq!(
+        pool.reclaim(Owner::Application, true, |_| panic!("empty")),
+        (0, 0)
+    );
 }
