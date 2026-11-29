@@ -1,5 +1,9 @@
 use super::PAGE_SIZE;
 
+#[cfg(kani)]
+#[path = "firmware_proof.rs"]
+mod proof;
+
 pub(super) const ROM_TOP: usize = 1 << 32;
 pub(super) const ROM_MAX: usize = 4 << 20;
 const LEGACY_TOP: usize = 1 << 20;
@@ -13,7 +17,7 @@ pub(crate) struct FirmwareRom {
 }
 
 impl FirmwareRom {
-    #[cfg(any(test, feature = "firmware-image"))]
+    #[cfg(any(kani, test, feature = "firmware-image"))]
     pub(super) fn new(host: usize, size: usize) -> Option<Self> {
         (host >= PAGE_SIZE
             && host.is_multiple_of(PAGE_SIZE)
