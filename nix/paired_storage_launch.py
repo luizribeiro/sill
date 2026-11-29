@@ -1,6 +1,7 @@
 import argparse
 from contextlib import ExitStack
 import signal
+import sys
 
 from appliance_state import lock_state
 from driver_store import claim_store
@@ -10,13 +11,21 @@ from paired_storage_state import PairedStorageState
 from storage_client import IMAGE_SIZE, disk_capacity
 
 
-def replay(qemu, monitor, state_fd, resources, ports):
+def replay(qemu, monitor, state_fd, resources, ports, *, restart_on_failure=False):
     saved = PairedStorageState.load(state_fd)
     store = resources.enter_context(claim_store(saved.store))
     if store.path != saved.store or store.uuid() != saved.store_uuid:
         raise ValueError("the saved paired Driver store identity changed")
-    relay_guest(stored_pair(qemu, monitor, store, saved.capacities, ports, state_fd=state_fd),
-                require_paired_storage=True)
+    def boot():
+        return relay_guest(stored_pair(qemu, monitor, store, saved.capacities, ports, state_fd=state_fd),
+                           require_paired_storage=True, report_exit=restart_on_failure)
+
+    status = boot()
+    if restart_on_failure and status != 0:
+        print(f"QEMU exited with status {status}. Restarting the selected paired appliance once.",
+              file=sys.stderr, flush=True)
+        return boot()
+    return status
 
 
 def launch(args, resources):

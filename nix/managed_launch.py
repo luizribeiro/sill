@@ -2,6 +2,7 @@ import argparse
 import os
 import selectors
 import signal
+import subprocess
 import sys
 import time
 from contextlib import ExitStack
@@ -24,6 +25,10 @@ PAIRED_STORAGE_READY = {
 }
 
 
+class MonitorClosed(RuntimeError):
+    pass
+
+
 class Monitor:
     def __init__(self, pipe, consoles):
         self.pipe = pipe
@@ -36,7 +41,7 @@ class Monitor:
     def read(self, _events):
         data = os.read(self.pipe.fileno(), 4096)
         if not data:
-            raise RuntimeError("The monitor console closed")
+            raise MonitorClosed("The monitor console closed")
         self.recent = (self.recent + data)[-8192:]
         *lines, self.pending = (self.pending + data).split(b"\n")
         if len(self.pending) > 4096:
@@ -78,7 +83,7 @@ def launch(qemu, image, *, kvm=False):
     return relay_guest(guest(qemu, image, ROLES, PROFILE, memory="1G"))
 
 
-def relay_guest(boot, *, require_paired_storage=False, prepare=None):
+def relay_guest(boot, *, require_paired_storage=False, prepare=None, report_exit=False):
     with TemporaryDirectory(prefix="sill-managed-") as directory, ExitStack() as stack:
         process, paths, qmp = stack.enter_context(boot)
         selector = stack.enter_context(selectors.DefaultSelector())
@@ -108,12 +113,24 @@ def relay_guest(boot, *, require_paired_storage=False, prepare=None):
             while process.poll() is None:
                 for key, events in selector.select(timeout=1):
                     key.data(events)
-        except RuntimeError:
-            sys.stderr.buffer.write(monitor.recent)
-            raise
+        except RuntimeError as error:
+            if not (report_exit and isinstance(error, MonitorClosed) and reaped_after_eof(process)):
+                sys.stderr.buffer.write(monitor.recent)
+                raise
         if process.returncode:
             sys.stderr.buffer.write(monitor.recent)
-            raise RuntimeError(f"QEMU exited with status {process.returncode}")
+            if not report_exit:
+                raise RuntimeError(f"QEMU exited with status {process.returncode}")
+        if report_exit:
+            return process.returncode
+
+
+def reaped_after_eof(process):
+    try:
+        process.wait(timeout=1)
+    except subprocess.TimeoutExpired:
+        return False
+    return True
 
 
 def terminate(signum, _frame):
