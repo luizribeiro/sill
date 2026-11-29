@@ -32,6 +32,7 @@ struct BootProfile<'a> {
     storage_read_only: bool,
     peer_storage_read_only: bool,
     storage_geometry: [DiskGeometry; 2],
+    storage_manual: bool,
     disk_smoke: Option<boot_options::DiskSmoke<'a>>,
     preemption: bool,
     demand: bool,
@@ -79,6 +80,7 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
             },
             profile.storage_ready,
             profile.storage_select,
+            profile.storage_manual,
             profile.persistent_store,
             profile.guest_serial,
             profile.disk_smoke.as_ref(),
@@ -228,12 +230,17 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     let guest_serial = boot_options::has_argument(arguments, b"sill.serial");
     let custom_geometry = block_geometry(
         arguments,
-        storage_ready && !storage_select && guest_serial && storage_pair,
+        storage_ready && !storage_select && guest_serial,
         storage_pair,
     );
     assert!(
         !guest_serial
-            || (preemption && !demand && (!storage_mailbox || storage_select || storage_pair)),
+            || (preemption
+                && !demand
+                && (!storage_mailbox
+                    || storage_select
+                    || storage_pair
+                    || custom_geometry.is_some())),
         "sill.serial requires preemptive eager guests with a supported storage profile"
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
@@ -278,7 +285,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         "sill.manage.reuse requires sill.manage"
     );
     assert!(
-        !managed_reuse || (roles.len() == 2 && !networking),
+        !managed_reuse || (roles.len() == 2 && !networking && !storage_mailbox),
         "sill.manage.reuse requires one CPU-only Application slot"
     );
     if smp
@@ -318,6 +325,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         storage_read_only,
         peer_storage_read_only: storage_read_only || peer_storage_read_only,
         storage_geometry: custom_geometry.unwrap_or([DiskGeometry::DEFAULT; 2]),
+        storage_manual: custom_geometry.is_some() && !storage_pair,
         disk_smoke,
         preemption,
         demand,

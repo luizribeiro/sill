@@ -10,6 +10,7 @@ role=
 network=
 block=
 block_pair=
+block_manual=
 block_select=
 serial=
 network_peer=
@@ -21,12 +22,16 @@ for argument in $cmdline; do
     sill.network=*) network=${argument#*=} ;;
     sill.block=*) block=${argument#*=} ;;
     sill.block.pair=*) block_pair=${argument#*=} ;;
+    sill.block.manual=*) block_manual=${argument#*=} ;;
     sill.block.select=*) block_select=${argument#*=} ;;
     sill.serial) serial=1 ;;
     sill.net.peer) network_peer=1 ;;
     virtio_mmio.device=*) set -- "$@" "device=${argument#*=}" ;;
   esac
 done
+if [ "$block_pair" = 1 ]; then
+  block_manual=1
+fi
 if [ "$#" -eq 0 ]; then
   set -- device=4K@0xf0000000:10
 fi
@@ -38,15 +43,19 @@ case "$role" in
   *) printf 'Invalid Sill guest role: %s\n' "$role" >&2; exec halt -f ;;
 esac
 
-if [ "$block_pair" = 1 ] && [ "$role" = driver ]; then
-  insmod /modules/sill_storage.ko peer=1
+if [ "$block_manual" = 1 ] && [ "$role" = driver ]; then
+  if [ "$block_pair" = 1 ]; then
+    insmod /modules/sill_storage.ko peer=1
+  else
+    insmod /modules/sill_storage.ko
+  fi
   if [ "$network" != 1 ]; then
     printf '\n%s\n' "$marker"
     exec /console-shell "$role"
   fi
 elif [ "$block" = 1 ] && [ -n "$role" ] &&
   { [ "$role" != driver ] || [ "$block_select" != 1 ]; } &&
-  { [ "$block_pair" != 1 ] || [ "$network" != 1 ]; }; then
+  { [ "$block_manual" != 1 ] || [ "$network" != 1 ]; }; then
   printf '\n%s\n' "$marker"
   exec /storage-smoke "$role"
 fi
@@ -75,7 +84,7 @@ configure_interface() {
 }
 
 ip link set lo up
-if [ "$block_pair" = 1 ] && [ "$role" = application ]; then
+if [ "$block_manual" = 1 ] && [ "$role" = application ]; then
   timeout 60 sh -c 'until test -b /dev/vda; do sleep 1; done'
 fi
 if [ "$serial" = 1 ] && [ "$block_select" != 1 ]; then

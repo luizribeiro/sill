@@ -58,6 +58,7 @@ pub fn load(
     storage_read_only: bool,
     storage_ready: bool,
     storage_select: bool,
+    storage_manual: bool,
     persistent_store: bool,
     guest_serial: bool,
     disk_smoke: Option<&DiskSmoke<'_>>,
@@ -90,12 +91,18 @@ pub fn load(
     }
     if storage_mailbox == Some(MailboxLayout::Pair) {
         write!(command, " sill.block.pair=1").map_err(|_| "Linux command line overflow")?;
-        if role.is_application() && network_guests.is_some() {
-            let base = crate::svm::storage::MMIO_BASE;
-            let irq = crate::svm::storage::IRQ;
-            write!(command, " virtio_mmio.device=4K@{base:#x}:{irq}")
-                .map_err(|_| "Linux command line overflow")?;
-        }
+    }
+    if storage_manual {
+        write!(command, " sill.block.manual=1").map_err(|_| "Linux command line overflow")?;
+    }
+    if (storage_manual || storage_mailbox == Some(MailboxLayout::Pair))
+        && role.is_application()
+        && network_guests.is_some()
+    {
+        let base = crate::svm::storage::MMIO_BASE;
+        let irq = crate::svm::storage::IRQ;
+        write!(command, " virtio_mmio.device=4K@{base:#x}:{irq}")
+            .map_err(|_| "Linux command line overflow")?;
     }
     if storage_read_only {
         write!(command, " sill.block.ro=1").map_err(|_| "Linux command line overflow")?;
