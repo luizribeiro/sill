@@ -35,12 +35,12 @@ def launcher_output(process, deadline):
     raise RuntimeError(f"storage launcher never attached an image: {output!r}")
 
 
-def verify_disk(shell, payload, writable, deadline):
+def verify_disk(shell, payload, writable, deadline, *, write=False):
     command = (
         b"mkdir -p /sys; mount -t sysfs sysfs /sys; "
         b"printf '\nSILL_PROVISIONED_DISK_RO %s\n' \"$(cat /sys/class/block/vda/ro)\"; "
     )
-    if writable:
+    if write:
         command += (
             b"dd if=/dev/zero of=/dev/vda bs=512 count=1 conv=fsync,notrunc status=none && "
             b"dd if=/dev/vda of=/observed bs=65536 count=16 iflag=direct status=none && "
@@ -51,7 +51,10 @@ def verify_disk(shell, payload, writable, deadline):
     else:
         command += b"sha256sum /dev/vda"
         digest = hashlib.sha256(payload).hexdigest()
-        expected = {b"SILL_PROVISIONED_DISK_RO 1", f"{digest}  /dev/vda".encode()}
+        expected = {
+            f"SILL_PROVISIONED_DISK_RO {int(not writable)}".encode(),
+            f"{digest}  /dev/vda".encode(),
+        }
     shell.sendall(command + b"\n")
     output = bytearray()
     while not expected.issubset(bytes(output).splitlines()):
@@ -77,7 +80,7 @@ def verify_launcher(launcher, source, payload, *, writable):
             if denied != (2, 0):
                 raise RuntimeError(f"fixture credential should be unauthorized, got {denied}")
             with connect(path, process, deadline) as shell:
-                verify_disk(shell, payload, writable, deadline)
+                verify_disk(shell, payload, writable, deadline, write=writable)
             if source.read_bytes() != payload:
                 raise RuntimeError("the launcher changed the original host image")
             verified = "write, flush, and readback" if writable else "read"

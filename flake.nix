@@ -379,6 +379,7 @@
           packages = hooks.enabledPackages ++ [
             toolchain
             pkgs.binutils
+            pkgs.e2fsprogs
             pkgs.gdb
             pkgs.git
             pkgs.python3
@@ -406,6 +407,18 @@
           PYTHONPATH=${./nix} python3 ${./tests}/qemu-storage-launch.py ${storageLaunch}/bin/sill-storage-launch
           touch "$out"
         '';
+        storage-reopen =
+          pkgs.runCommand "sill-storage-reopen"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-storage-reopen.py ${storageLaunch}/bin/sill-storage-launch
+              touch "$out"
+            '';
         appliance-selector =
           pkgs.runCommand "sill-appliance-selector" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
