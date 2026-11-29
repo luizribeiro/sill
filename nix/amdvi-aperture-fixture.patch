@@ -1,0 +1,12 @@
+diff --git a/hw/i386/amd_iommu.c b/hw/i386/amd_iommu.c
+--- a/hw/i386/amd_iommu.c
++++ b/hw/i386/amd_iommu.c
+@@ -2397,7 +2397,7 @@ static void amdvi_pci_realize(PCIDevice *pdev, Error **errp)
+     /* reset AMDVI specific capabilities, all r/o */
+     pci_set_long(pdev->config + s->capab_offset, AMDVI_CAPAB_FEATURES);
+     pci_set_long(pdev->config + s->capab_offset + AMDVI_CAPAB_BAR_LOW,
+-                 AMDVI_BASE_ADDR & MAKE_64BIT_MASK(14, 18));
++                 (AMDVI_BASE_ADDR & MAKE_64BIT_MASK(14, 18)) | 1);
+     pci_set_long(pdev->config + s->capab_offset + AMDVI_CAPAB_BAR_HIGH,
+                  AMDVI_BASE_ADDR >> 32);
+     pci_set_long(pdev->config + s->capab_offset + AMDVI_CAPAB_RANGE,

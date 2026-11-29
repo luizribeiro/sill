@@ -289,10 +289,19 @@
           '';
         in
         firmwareImage { inherit rom vars; };
+      amdviApertureFixtureQemu =
+        (pkgs.qemu.override {
+          hostCpuTargets = [ "x86_64-softmmu" ];
+          enableDocs = false;
+        }).overrideAttrs
+          (old: {
+            patches = (old.patches or [ ]) ++ [ ./nix/amdvi-aperture-fixture.patch ];
+          });
       multiboot2Image = pkgs.callPackage ./nix/multiboot2-image.nix {
         monitor = bootImage.override { cargoFeatures = [ "ovmf-boot" ]; };
       };
       multiboot2PciImage = multiboot2Image.override { pciCorroboration = true; };
+      multiboot2MmioImage = multiboot2PciImage.override { mmioInspection = true; };
       edk2Firmware = pkgs.runCommand "sill-qemu-edk2-firmware" { } ''
         cd ${pkgs.qemu}/share/qemu
         test "$(wc -c < edk2-i386-vars.fd)" -eq 540672
@@ -467,6 +476,7 @@
         boot-image = bootImage;
         multiboot2-image = multiboot2Image;
         multiboot2-pci-image = multiboot2PciImage;
+        multiboot2-mmio-image = multiboot2MmioImage;
         uefi-boot-disk = uefiBootDisk;
         boot-image-sizes = bootImageSizes;
         linux-smp-image = linuxSmpImage;
@@ -675,6 +685,15 @@
             ${multiboot2PciImage}/sill.iso --pci
           touch "$out"
         '';
+        multiboot2-mmio =
+          pkgs.runCommand "sill-multiboot2-mmio" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${multiboot2MmioImage}/sill.iso --mmio disabled
+              python3 ${./tests}/qemu-multiboot2.py ${amdviApertureFixtureQemu}/bin/qemu-system-x86_64 \
+                ${multiboot2MmioImage}/sill.iso --mmio enabled
+              touch "$out"
+            '';
         multiboot2-contract =
           pkgs.runCommandCC "sill-multiboot2-contract" { nativeBuildInputs = [ toolchain ]; }
             ''
