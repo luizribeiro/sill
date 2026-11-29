@@ -159,6 +159,9 @@ pub fn run(
         "sparse Application RAM requires the CPU-only dual profile"
     );
     let concurrent_applications = roles.contains(&GuestRole::ApplicationPeer);
+    let firmware_application = boot
+        .firmware
+        .is_some_and(|(owner, _)| owner.owns(GuestRole::Application));
     let direct_ram = !demand_application && shared.is_none();
     if concurrent_applications {
         assert!(locked_application_io);
@@ -195,10 +198,11 @@ pub fn run(
             .expect("firmware requires a calibrated TSC")
     });
     let mut firmware_pci = firmware_rate.map(|rate| {
-        (
-            firmware_pci::PciConfig::new(guest_serial),
-            firmware_pm_timer::Timer::new(clock::timestamp(), rate),
-        )
+        let mut pci = firmware_pci::PciConfig::new(guest_serial);
+        if firmware_application {
+            pci.enable_block();
+        }
+        (pci, firmware_pm_timer::Timer::new(clock::timestamp(), rate))
     });
     let virtual_legacy = roles.len() > 1 || boot.firmware.is_some();
     let xstate = virtual_legacy.then(XstatePolicy::detect);
@@ -221,7 +225,7 @@ pub fn run(
             layout,
             storage_read_only,
             storage_geometry,
-            false,
+            firmware_application,
         )
     });
     let pata = driver_pata.then(|| pata::Pata::initialize(preemption.is_some()));
@@ -374,6 +378,9 @@ pub fn run(
                         } else {
                             let _ = writeln!(Serial, "\nSILL_STORAGE_ATTACHMENT_READY");
                         }
+                        if firmware_target.is_some() {
+                            let _ = writeln!(Serial, "SILL_FIRMWARE_ATTACHMENT_READY");
+                        }
                     }
                     storage_admission::Update::Expired => {
                         if storage_mailbox == Some(MailboxLayout::Pair) {
@@ -450,8 +457,18 @@ pub fn run(
                                         .is_none())
                         });
                     }
-                    if let Some(storage) = &mut storage {
-                        storage::poll(storage, role, role_legacy);
+                    if let Some(ports) = &mut storage {
+                        if let Some((owner, _)) = firmware_target {
+                            if firmware_pci
+                                .as_ref()
+                                .is_some_and(|(pci, _)| pci.block_dma_enabled())
+                                && let Some(disk) = ports.by_role(role)
+                            {
+                                firmware_block::poll(owner, disk);
+                            }
+                        } else {
+                            storage::poll(ports, role, role_legacy);
+                        }
                     }
                     if role == GuestRole::Driver
                         && pata.as_ref().is_some_and(pata::Pata::take_interrupt)
