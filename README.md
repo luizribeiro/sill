@@ -137,6 +137,36 @@ For one Application, add `sill.block sill.block.ready sill.block.bytes=2097152` 
 
 Run `nix build -L .#checks.x86_64-linux.independent-disks-network` to check distinct HTTP responses, independent disks, read-only rejection, and fresh HTTP and direct disk reads after stopping one Application.
 
+### Keep both managed Application disks across boots
+
+Prepare an ext4 store from two existing 1 MiB raw files, `first.raw` and `peer.raw`. Attachment 1 is writable and belongs to the Application. Attachment 2 is read-only and belongs to its peer.
+
+```sh
+nix build .#storage-service -o storage-tools
+stage=$(mktemp -d)
+install -d -m 700 "$stage/attachments"
+storage-tools/bin/sill-storage --import-attachment 1 ./first.raw "$stage/attachments" disk.raw
+storage-tools/bin/sill-storage --import-attachment 2 ./peer.raw "$stage/attachments" disk.raw --read-only
+tar --numeric-owner --owner=0 --group=0 -C "$stage" -cf "$stage/seed.tar" attachments
+store=$(mktemp "$PWD/paired-store.XXXXXX")
+truncate -s 32M "$store"
+nix develop --command mkfs.ext4 -q -F -d "$stage/seed.tar" "$store"
+nix run .#paired-storage-launch -- "$store"
+```
+
+Connect to the `driver` socket in the printed private console directory. Run these commands when the Driver prompt appears on each boot. The attachment claims have a boot deadline.
+
+```sh
+sill-storage --attach-manifest 1 /store/attachments &
+sill-storage --peer-mailbox --attach-manifest 2 /store/attachments &
+sillctl create 1
+sillctl create 2
+```
+
+The guests serve HTTP at `127.0.0.1:8080` and `127.0.0.1:8082`. Use the same store for later launches. The launcher's exclusive lease follows the opened store file. For different image sizes, pass `--disk-bytes` and `--peer-disk-bytes` with the exact lengths and size the ext4 store to fit.
+
+Run `nix build -L .#checks.x86_64-linux.independent-disks-persistent` to verify both disks and HTTP routes across fresh QEMU boots.
+
 ## Start and stop the Application VM
 
 Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.

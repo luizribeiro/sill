@@ -1109,6 +1109,20 @@
               python3 ${./tests}/qemu-independent-disks.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --network --managed
               touch "$out"
             '';
+        independent-disks-persistent =
+          pkgs.runCommand "sill-independent-disks-persistent"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-independent-disks.py \
+                ${pairedStoreImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                --network --managed --vary-capacity --persistent
+              touch "$out"
+            '';
         independent-disk-capacities =
           pkgs.runCommand "sill-independent-disk-capacities" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
