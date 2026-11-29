@@ -15,6 +15,7 @@ const INITIAL_MAPPING_END: usize = 1 << 30;
 pub(crate) enum Discovery {
     Firmware,
     Pci,
+    Mmio,
 }
 
 /// The MB2 loader must supply an initialized information object.
@@ -52,6 +53,6 @@ pub(crate) unsafe fn verify(
     if let Some(mode) = discovery {
         let rsdp = boot.rsdp.expect("Multiboot2 ACPI RSDP tag is required");
         // SAFETY: Called before any guest is started or acquires memory.
-        unsafe { discovery::report(rsdp, map, matches!(mode, Discovery::Pci)) };
+        unsafe { discovery::report(rsdp, map, mode) };
     }
 }

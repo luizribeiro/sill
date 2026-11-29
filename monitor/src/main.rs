@@ -8,6 +8,8 @@ mod amdvi_pci;
 mod boot_options;
 mod boot_ram;
 mod boot_verification;
+#[path = "amdvi/inspection.rs"]
+mod inspection;
 #[path = "amdvi/ivrs.rs"]
 mod ivrs;
 mod linux;
@@ -325,16 +327,22 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let ivrs = boot_options::has_argument(arguments, b"sill.boot.ivrs");
     let ivrs_pci = boot_options::has_argument(arguments, b"sill.boot.ivrs-pci");
+    let ivrs_mmio = boot_options::has_argument(arguments, b"sill.boot.ivrs-mmio");
+    assert!(
+        !ivrs_mmio || ivrs_pci,
+        "sill.boot.ivrs-mmio requires sill.boot.ivrs-pci"
+    );
     assert!(
         !ivrs_pci || ivrs,
         "sill.boot.ivrs-pci requires sill.boot.ivrs"
     );
     assert!(!ivrs || v2.is_some(), "sill.boot.ivrs requires Multiboot2");
     if let Some(v2) = &v2 {
-        let discovery = ivrs.then_some(if ivrs_pci {
-            boot_verification::v2::Discovery::Pci
-        } else {
-            boot_verification::v2::Discovery::Firmware
+        use boot_verification::v2::Discovery;
+        let discovery = ivrs.then_some(match (ivrs_pci, ivrs_mmio) {
+            (_, true) => Discovery::Mmio,
+            (true, false) => Discovery::Pci,
+            _ => Discovery::Firmware,
         });
         // SAFETY: The trusted bootloader describes initialized PC firmware RAM.
         unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles, discovery) };

@@ -15,6 +15,7 @@ use crate::{
 };
 
 mod amd_chipset;
+mod amdvi_probe;
 pub(crate) mod clock;
 mod console_output;
 pub(crate) mod demand;
@@ -56,6 +57,7 @@ mod upstream;
 pub(crate) mod vmcb;
 mod watchdog;
 mod xstate;
+pub(crate) use amdvi_probe::inspect_amdvi;
 use demand::{eager_retirement::EagerRetirement, shared::Shared};
 pub(crate) use tables::FirmwareRom;
 use vmcb::Vmcb;
