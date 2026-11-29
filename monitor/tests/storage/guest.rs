@@ -6,10 +6,12 @@ const USED: usize = 0x300;
 const HEADER: usize = 0x400;
 pub(super) const DATA: usize = 0x1000;
 pub(super) const STATUS: usize = 0x3000;
+pub(super) const FIRMWARE_STATUS: usize = DATA + BlockMailbox::FIRMWARE_READ_BYTES + 1024;
 
 pub(super) struct Guest<'a> {
     pub block: BlockMailbox<'a>,
     pub ram: Vec<u8>,
+    status: usize,
 }
 
 impl<'a> Guest<'a> {
@@ -17,6 +19,17 @@ impl<'a> Guest<'a> {
         let mut guest = Self {
             block: BlockMailbox::new(8, memory),
             ram: vec![0; 0x4000],
+            status: STATUS,
+        };
+        guest.initialize();
+        guest
+    }
+
+    pub fn firmware(memory: &'a MailboxMemory, sectors: u64) -> Self {
+        let mut guest = Self {
+            block: BlockMailbox::for_firmware_read_only(sectors, memory),
+            ram: vec![0; FIRMWARE_STATUS + 1],
+            status: FIRMWARE_STATUS,
         };
         guest.initialize();
         guest
@@ -53,8 +66,8 @@ impl<'a> Guest<'a> {
             self.descriptor(1, DATA, len, op == 0, Some(2));
             2
         };
-        self.ram[STATUS] = 0xff;
-        self.descriptor(last, STATUS, 1, true, None);
+        self.ram[self.status] = 0xff;
+        self.descriptor(last, self.status, 1, true, None);
         let available = self.ring_index(AVAIL);
         let entry = AVAIL + 4 + usize::from(available % 8) * 2;
         self.ram[entry..entry + 2].fill(0);
@@ -64,6 +77,16 @@ impl<'a> Guest<'a> {
 
     pub fn used(&self) -> u16 {
         self.ring_index(USED)
+    }
+
+    pub fn change_data_address(&mut self, address: u64) {
+        let descriptor = DESC + 16;
+        self.ram[descriptor..descriptor + 8].copy_from_slice(&address.to_le_bytes());
+    }
+
+    pub fn last_used_length(&self) -> u32 {
+        let entry = USED + 4 + usize::from((self.used() - 1) % 8) * 8;
+        u32::from_le_bytes(self.ram[entry + 4..entry + 8].try_into().unwrap())
     }
 
     fn ring_index(&self, ring: usize) -> u16 {

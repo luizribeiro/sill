@@ -1,7 +1,7 @@
 use super::{
     Error,
     block::{Block, Completion},
-    storage_mailbox::{self, Mailbox, MailboxMemory, Poll},
+    storage_mailbox::{self, Mailbox, MailboxMemory, PAYLOAD_SIZE, Poll},
 };
 
 const BOUNCE_SIZE: usize = 4096;
@@ -20,6 +20,8 @@ pub struct BlockMailbox<'a> {
 }
 
 impl<'a> BlockMailbox<'a> {
+    pub const FIRMWARE_READ_BYTES: usize = PAYLOAD_SIZE;
+
     pub fn new(capacity_sectors: u64, memory: &'a MailboxMemory) -> Self {
         Self::with_read_only(capacity_sectors, memory, false)
     }
@@ -31,6 +33,15 @@ impl<'a> BlockMailbox<'a> {
     ) -> Self {
         Self {
             block: Block::new(capacity_sectors, read_only),
+            mailbox: Mailbox::new(memory),
+            timeout_ticks: None,
+            lease: Lease::Idle,
+        }
+    }
+
+    pub fn for_firmware_read_only(capacity_sectors: u64, memory: &'a MailboxMemory) -> Self {
+        Self {
+            block: Block::with_large_read_limit(capacity_sectors, PAYLOAD_SIZE),
             mailbox: Mailbox::new(memory),
             timeout_ticks: None,
             lease: Lease::Idle,
@@ -57,12 +68,34 @@ impl<'a> BlockMailbox<'a> {
     }
 
     pub fn poll(&mut self, ram: &mut [u8], now: u64) -> Result<(), Error> {
+        self.poll_with_buffer(ram, now, None)
+    }
+
+    /// The caller lends one monitor-private staging buffer only while this vCPU is stopped.
+    pub fn poll_firmware(
+        &mut self,
+        ram: &mut [u8],
+        now: u64,
+        staging: &mut [u8; PAYLOAD_SIZE],
+    ) -> Result<(), Error> {
+        self.poll_with_buffer(ram, now, Some(staging))
+    }
+
+    fn poll_with_buffer(
+        &mut self,
+        ram: &mut [u8],
+        now: u64,
+        mut staging: Option<&mut [u8; PAYLOAD_SIZE]>,
+    ) -> Result<(), Error> {
+        if staging.is_some() != self.block.needs_external_buffer() {
+            return Err(Error::Storage);
+        }
+        self.block.check_pending_ram(ram)?;
         if let Lease::InFlight(submitted) = self.lease
             && self
                 .timeout_ticks
                 .is_some_and(|timeout| now.wrapping_sub(submitted) >= timeout)
         {
-            self.block.read_buffer(ram)?;
             // The driver retains the slot until it publishes the old response.
             self.mailbox.cancel();
             self.lease = Lease::Quarantined;
@@ -73,7 +106,11 @@ impl<'a> BlockMailbox<'a> {
                     .map(|_| ());
             }
         }
-        let completion = match self.mailbox.poll(self.block.read_buffer(ram)?) {
+        let output = match &mut staging {
+            Some(staging) => &mut staging[..],
+            None => self.block.read_buffer(),
+        };
+        let completion = match self.mailbox.poll(output) {
             Ok(Poll::Pending) => {
                 if matches!(self.lease, Lease::Quarantined)
                     && let Some(dispatch) = self.block.dispatch(ram)?
@@ -84,7 +121,12 @@ impl<'a> BlockMailbox<'a> {
                 return Ok(());
             }
             Ok(Poll::Idle | Poll::Canceled) => None,
-            Ok(Poll::Read(len)) => Some(Completion::BufferedRead(len)),
+            Ok(Poll::Read(len)) => Some(match staging {
+                Some(staging) => staging
+                    .get(..len)
+                    .map_or(Completion::IoError, Completion::Read),
+                None => Completion::BufferedRead(len),
+            }),
             Ok(Poll::Ack) => Some(Completion::Ack),
             Ok(Poll::IoError) | Err(storage_mailbox::Error::MalformedResponse) => {
                 Some(Completion::IoError)

@@ -116,11 +116,15 @@ impl<const BOUNCE: usize> Block<BOUNCE> {
         self.pending.as_ref().map(|pending| pending.id)
     }
 
-    pub(super) fn read_buffer(&mut self, ram: &[u8]) -> Result<&mut [u8], Error> {
+    pub(super) fn check_pending_ram(&self, ram: &[u8]) -> Result<(), Error> {
         match self.pending.as_ref() {
             Some(pending) if pending.ram != ram_identity(ram) => Err(Error::Memory),
-            _ => Ok(&mut self.bounce),
+            _ => Ok(()),
         }
+    }
+
+    pub(super) fn read_buffer(&mut self) -> &mut [u8] {
+        &mut self.bounce
     }
 }
 
