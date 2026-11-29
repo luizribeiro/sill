@@ -97,6 +97,10 @@ sillctl create 2
 
 Each Application waits for the Driver to claim its attachment and for its own Create. Start the attachment services soon after the Driver shell appears because each claim has a boot deadline. If a claim expires, `sillctl status ID` reports failure reason `4`. Each guest sees its own `/dev/vda`, and only the first disk accepts writes. This profile keeps the imported copies in Driver RAM for the QEMU session.
 
+Set `sill.block.bytes=2097152 sill.block.peer-bytes=524288` in the manual launch to use a 2 MiB primary disk and a 512 KiB peer disk. Set the two `truncate` lengths to the same values when creating the files. Capacity is specified in bytes and must be a positive multiple of 512. The Driver records the source length at import and checks the opened image against it. Sill accepts the attachment only when its length matches the corresponding guest disk.
+
+For one Application, add `sill.block sill.block.ready sill.block.bytes=2097152` to the two-console QEMU command. In the Driver shell, create and import the 2 MiB image as attachment `1` and start its primary mailbox service. Run `nix build -L .#checks.x86_64-linux.single-disk-capacity` to verify a mismatched claim is rejected and Linux can read the final sector of the correct image.
+
 Run `nix build -L .#checks.x86_64-linux.independent-disks-network` to check distinct HTTP responses, independent disks, read-only rejection, and fresh HTTP and direct disk reads after stopping one Application.
 
 ## Start and stop the Application VM
