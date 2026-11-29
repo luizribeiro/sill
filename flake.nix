@@ -542,24 +542,23 @@
         ];
       };
 
-      apps.${system}.appliance-update = {
-        type = "app";
-        program = "${applianceUpdate}/bin/sill-appliance-update";
-      };
-
-      apps.${system}.appliance-run = {
-        type = "app";
-        program = "${applianceRun}/bin/sill-appliance-run";
-      };
-
-      apps.${system}.storage-launch = {
-        type = "app";
-        program = "${storageLaunch}/bin/sill-storage-launch";
-      };
-
-      apps.${system}.managed-launch = {
-        type = "app";
-        program = "${managedLaunch}/bin/sill-managed-launch";
+      apps.${system} = {
+        appliance-update = {
+          type = "app";
+          program = "${applianceUpdate}/bin/sill-appliance-update";
+        };
+        appliance-run = {
+          type = "app";
+          program = "${applianceRun}/bin/sill-appliance-run";
+        };
+        storage-launch = {
+          type = "app";
+          program = "${storageLaunch}/bin/sill-storage-launch";
+        };
+        managed-launch = {
+          type = "app";
+          program = "${managedLaunch}/bin/sill-managed-launch";
+        };
       };
 
       devShells.${system}.default = pkgs.mkShell (
