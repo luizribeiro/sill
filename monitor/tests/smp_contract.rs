@@ -83,3 +83,16 @@ fn sipi_resets_to_real_mode_with_the_application_tables() {
         (0, 0, 0, 0, 0)
     );
 }
+
+#[test]
+fn linux_register_state_is_local_to_each_vcpu() {
+    let addr = LAPIC_BASE + 0xf0;
+    let mut linux = GuestLapic::linux();
+    assert_eq!(
+        linux.write(AppCpu::Bsp, addr, 4, u32::MAX),
+        Some(Effect::Ignored)
+    );
+    assert_eq!(linux.read(AppCpu::Bsp, addr, 4), Some(0x1ff));
+    assert_eq!(linux.read(AppCpu::Ap, addr, 4), Some(0xff));
+    assert_eq!(GuestLapic::new().read(AppCpu::Bsp, addr, 4), None);
+}

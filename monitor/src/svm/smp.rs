@@ -1,3 +1,13 @@
+#[path = "smp/interrupts.rs"]
+mod interrupts;
+#[path = "smp/linux_lapic.rs"]
+mod linux_lapic;
+#[path = "smp/local_config.rs"]
+mod local_config;
+#[path = "smp/timer.rs"]
+mod timer;
+use linux_lapic::LinuxLapic;
+
 pub const LAPIC_BASE: u64 = 0xfee00000;
 pub const AP_TRAMPOLINE_VECTOR: u8 = 0x80;
 const AP_DESTINATION: u32 = 1 << 24;
@@ -24,7 +34,17 @@ enum ApState {
     Stopped,
 }
 
+impl AppCpu {
+    pub(super) const fn index(self) -> usize {
+        match self {
+            Self::Bsp => 0,
+            Self::Ap => 1,
+        }
+    }
+}
+
 pub struct GuestLapic {
+    linux: Option<LinuxLapic>,
     destination: u32,
     command: u32,
     ap: ApState,
@@ -33,13 +53,56 @@ pub struct GuestLapic {
 impl GuestLapic {
     pub const fn new() -> Self {
         Self {
+            linux: None,
             destination: 0,
             command: 0,
             ap: ApState::AwaitInit,
         }
     }
 
+    pub const fn linux() -> Self {
+        Self {
+            linux: Some(LinuxLapic::new()),
+            ..Self::new()
+        }
+    }
+
+    pub(super) fn update_timer(&mut self, cpu: AppCpu, now: u64) {
+        if let Some(linux) = &mut self.linux {
+            linux.update_timer(cpu, now);
+        }
+    }
+
+    pub(super) fn accept_irq(&mut self, cpu: AppCpu) -> Option<u8> {
+        self.linux.as_mut()?.accept_irq(cpu)
+    }
+
+    pub(super) fn accepts(&self, gpa: u64, width: u8, write: bool) -> bool {
+        if !write {
+            return self.read(AppCpu::Bsp, gpa, width).is_some();
+        }
+        if width != 4 {
+            return false;
+        }
+        let Some(offset) = gpa.checked_sub(LAPIC_BASE) else {
+            return false;
+        };
+        self.linux
+            .as_ref()
+            .is_some_and(|linux| linux.writable(offset))
+            || matches!(offset, 0x300 | 0x310)
+    }
+
     pub fn read(&self, cpu: AppCpu, gpa: u64, width: u8) -> Option<u32> {
+        if width == 4
+            && let Some(offset) = gpa.checked_sub(LAPIC_BASE)
+            && let Some(value) = self
+                .linux
+                .as_ref()
+                .and_then(|linux| linux.read(cpu, offset))
+        {
+            return Some(value);
+        }
         match register(gpa, width)? {
             0x20 => Some(match cpu {
                 AppCpu::Bsp => 0,
@@ -56,6 +119,13 @@ impl GuestLapic {
     }
 
     pub fn write(&mut self, cpu: AppCpu, gpa: u64, width: u8, value: u32) -> Option<Effect> {
+        if width == 4
+            && let Some(offset) = gpa.checked_sub(LAPIC_BASE)
+            && let Some(linux) = &mut self.linux
+            && linux.write(cpu, offset, value, self.ap == ApState::Runnable)
+        {
+            return Some(Effect::Ignored);
+        }
         let offset = register(gpa, width)?;
         if offset == 0x20 {
             return None;
@@ -72,6 +142,9 @@ impl GuestLapic {
         }
         let effect = match (self.ap, value) {
             (ApState::AwaitInit, INIT_ASSERT) => {
+                if let Some(linux) = &mut self.linux {
+                    linux.reset_ap();
+                }
                 self.ap = ApState::AwaitSipi;
                 Effect::ResetAp
             }

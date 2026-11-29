@@ -1,7 +1,7 @@
 use super::{
     Registers, Vmcb, mmio,
     mmio_decode::Access,
-    smp::{self, AppCpu, Effect, GuestLapic, LAPIC_BASE},
+    smp::{AppCpu, Effect, GuestLapic, LAPIC_BASE},
 };
 
 struct Device<'a> {
@@ -14,8 +14,8 @@ impl mmio::Device for Device<'_> {
     const BASE: u64 = LAPIC_BASE;
 
     fn valid_access(&self, offset: u64, access: &Access) -> bool {
-        smp::register(LAPIC_BASE + offset, access.width).is_some()
-            && (!access.write || offset != 0x20)
+        self.lapic
+            .accepts(LAPIC_BASE + offset, access.width, access.write)
     }
 
     fn read(&self, offset: u64) -> u32 {
