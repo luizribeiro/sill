@@ -1,6 +1,6 @@
 use crate::{
     amdvi_pci::{Capability, Function},
-    inspection::{Aperture, Error},
+    inspection::{Aperture, Error, Observation},
 };
 
 const CAPABILITY: Capability = Capability {
@@ -12,15 +12,19 @@ const CAPABILITY: Capability = Capability {
     mmio_base: 0xfed8_0000,
     aperture_enabled: true,
 };
+const PLAN: [u64; 5] = [
+    0xfed8_0018,
+    0xfed8_0000,
+    0xfed8_0008,
+    0xfed8_0010,
+    0xfed8_0030,
+];
+
 #[test]
 fn rejects_physical_disabled_and_unqualified_targets_without_a_reader() {
     assert_eq!(
         Aperture::admit(false, &CAPABILITY).err(),
         Some(Error::Platform)
-    );
-    assert_eq!(
-        Aperture::admit(true, &CAPABILITY).unwrap().page(),
-        0xfed8_0000..0xfed8_1000
     );
     let mut capability = CAPABILITY;
     capability.aperture_enabled = false;
@@ -41,5 +45,41 @@ fn rejects_physical_disabled_and_unqualified_targets_without_a_reader() {
             Aperture::admit(true, &capability).err(),
             Some(Error::Location)
         );
+    }
+}
+
+#[test]
+fn reports_features_after_control_and_configured_bases_check_zero() {
+    let ap = Aperture::admit(true, &CAPABILITY).unwrap();
+    let mut read = Vec::new();
+    let result = ap.observe(|address| {
+        read.push(address);
+        Some(if address == 0xfed8_0030 { 0x2dd3 } else { 0 })
+    });
+    assert_eq!(ap.page(), 0xfed8_0000..0xfed8_1000);
+    assert_eq!(read, PLAN);
+    assert_eq!(
+        result,
+        Ok(Observation {
+            extended_features: 0x2dd3
+        })
+    );
+}
+
+#[test]
+fn aborts_on_the_first_inaccessible_or_configured_register() {
+    let ap = Aperture::admit(true, &CAPABILITY).unwrap();
+    for (fault, failed) in [(None, Error::Unavailable), (Some(1), Error::Configured)] {
+        let limit = if fault.is_none() { 5 } else { 4 };
+        for stop_at in &PLAN[..limit] {
+            let mut read = Vec::new();
+            let result = ap.observe(|address| {
+                read.push(address);
+                if address == *stop_at { fault } else { Some(0) }
+            });
+            assert_eq!(result.as_ref().err(), Some(&failed));
+            assert_eq!(read.last(), Some(stop_at));
+            assert!(PLAN.starts_with(&read));
+        }
     }
 }

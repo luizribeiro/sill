@@ -10,9 +10,25 @@ pub(crate) enum Error {
     Platform,
     Location,
     Disabled,
+    Unavailable,
+    Configured,
 }
 
 pub(crate) struct Aperture(u64);
+
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct Observation {
+    pub extended_features: u64,
+}
+
+#[repr(u64)]
+enum Register {
+    DeviceTable = 0,
+    CommandBuffer = 8,
+    EventLog = 0x10,
+    Control = 0x18,
+    ExtendedFeatures = 0x30,
+}
 
 impl Aperture {
     /// The probe target must already be corroborated against the Q35 PCI function.
@@ -31,5 +47,26 @@ impl Aperture {
 
     pub(crate) fn page(&self) -> Range<u64> {
         self.0..self.0 + PAGE_BYTES
+    }
+
+    /// The caller supplies ordered, naturally aligned 64-bit reads of the admitted page.
+    pub(crate) fn observe(
+        &self,
+        mut read: impl FnMut(u64) -> Option<u64>,
+    ) -> Result<Observation, Error> {
+        let mut register = |reg: Register| read(self.0 + reg as u64).ok_or(Error::Unavailable);
+        for reg in [
+            Register::Control,
+            Register::DeviceTable,
+            Register::CommandBuffer,
+            Register::EventLog,
+        ] {
+            if register(reg)? != 0 {
+                return Err(Error::Configured);
+            }
+        }
+        Ok(Observation {
+            extended_features: register(Register::ExtendedFeatures)?,
+        })
     }
 }
