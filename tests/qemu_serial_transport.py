@@ -26,7 +26,8 @@ def connect(path, qemu, deadline):
     raise RuntimeError(f"Could not connect to {path} (QEMU status {qemu.poll()})")
 
 
-def resume(qmp, qemu, deadline):
+@contextmanager
+def qmp_session(qmp, qemu, deadline):
     with connect(qmp, qemu, deadline) as port, port.makefile("rwb") as stream:
         def receive():
             remaining = deadline - time.monotonic()
@@ -40,13 +41,25 @@ def resume(qmp, qemu, deadline):
 
         if "QMP" not in receive():
             raise RuntimeError("Missing QMP greeting")
-        for command in ("qmp_capabilities", "cont"):
-            stream.write(json.dumps({"execute": command}).encode() + b"\n")
+        def execute(command, arguments=None):
+            request = {"execute": command}
+            if arguments is not None:
+                request["arguments"] = arguments
+            stream.write(json.dumps(request).encode() + b"\n")
             stream.flush()
             while "event" in (reply := receive()):
                 pass
             if "return" not in reply:
                 raise RuntimeError(f"QMP {command} failed: {reply!r}")
+            return reply["return"]
+
+        execute("qmp_capabilities")
+        yield execute
+
+
+def resume(qmp, qemu, deadline):
+    with qmp_session(qmp, qemu, deadline) as execute:
+        execute("cont")
 
 
 def read_output(selector, qemu, output, timeout):
