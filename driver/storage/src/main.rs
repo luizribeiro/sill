@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use sill_storage::{MAILBOX_SIZE, Mailbox, image};
+use sill_storage::{MAILBOX_SIZE, Mailbox, image, upload};
 
 const O_NOFOLLOW: i32 = 0o400000;
 const PROT_READ_WRITE: c_int = 3;
@@ -68,6 +68,26 @@ fn main() -> io::Result<()> {
     }
     if args.next_if(|arg| arg == "--import-attachment").is_some() {
         return manifest_command::import(args);
+    }
+    if args.next_if(|arg| arg == "--upload-server").is_some() {
+        let (Some(address), Some(directory), Some(token), None) =
+            (args.next(), args.next(), args.next(), args.next())
+        else {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "usage: sill-storage --upload-server ADDRESS DIRECTORY TOKEN_FILE",
+            ));
+        };
+        let address = address
+            .to_str()
+            .and_then(|text| text.parse().ok())
+            .ok_or_else(|| {
+                io::Error::new(
+                    ErrorKind::InvalidInput,
+                    "invalid numeric upload listener address",
+                )
+            })?;
+        return upload::serve(address, &directory, &token);
     }
     let (volume, attachment) = if args.next_if(|arg| arg == "--attach-manifest").is_some() {
         manifest_command::open(args)?

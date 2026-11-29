@@ -8,8 +8,7 @@ mod attachment;
 pub mod image;
 mod import;
 mod mailbox;
-#[cfg(test)]
-mod upload;
+pub mod upload;
 
 pub use attachment::{
     AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment, open_attachment,
