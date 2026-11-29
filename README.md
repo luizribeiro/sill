@@ -226,7 +226,7 @@ nix run .#storage-launch -- --save-state ./storage-state --driver-store "$store"
 nix run .#storage-launch -- --resume-state ./storage-state
 ```
 
-The launcher saves the store path and ext4 UUID, attachment ID, capacity, and access mode. Each new boot establishes a fresh management credential and opens the saved attachment. The state directory and store are exclusive while a launch is active.
+The launcher saves the store path and ext4 UUID, attachment ID, capacity, and access mode. Each new boot establishes a fresh management credential and opens the saved attachment. The state directory and store stay exclusive while QEMU is running, including if the launcher exits first.
 
 Run `nix build -L .#checks.x86_64-linux.storage-reopen .#checks.x86_64-linux.storage-reopen-sized` to verify that a fresh QEMU instance reopens the same ID and reads a flushed guest write after the upload source is removed. The store uses the pinned QEMU PIO ATA path. Physical power-loss recovery remains open.
 
