@@ -1,8 +1,31 @@
 use std::{fs::File, num::NonZeroU64};
 
-use crate::{IMAGE_SIZE, Volume, open_attachment};
+use crate::{
+    IMAGE_SIZE, Volume,
+    device::{Device, Session},
+    open_attachment,
+};
 
 use super::Status;
+
+pub(super) struct Selection {
+    pub(super) device: Device,
+    pub(super) read_only: bool,
+}
+
+impl Selection {
+    pub(super) fn attach(
+        &self,
+        directory: &File,
+        image: NonZeroU64,
+    ) -> Result<Session<'_>, Status> {
+        let volume = load(directory, image, self.read_only)?;
+        self.device.select(image).map_err(|_| Status::Unavailable)?;
+        self.device
+            .bind(Some(image.get()), volume)
+            .map_err(|_| Status::Unavailable)
+    }
+}
 
 pub(super) fn load(directory: &File, id: NonZeroU64, read_only: bool) -> Result<Volume, Status> {
     let volume = open_attachment(directory, id, IMAGE_SIZE).map_err(|_| Status::Unavailable)?;

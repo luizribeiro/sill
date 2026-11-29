@@ -11,18 +11,42 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     net::{IpAddr, Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream},
+    thread,
     time::{Duration, Instant},
 };
 
-use crate::{image, import::owned_directory};
+use crate::{device::Device, image, import::owned_directory};
 
 use protocol::{Request, Status};
+use select::Selection;
 
 const DRIVER_MANAGEMENT_IP: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 2, 15));
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub fn serve(address: SocketAddr, directory: &OsStr, token_path: &OsStr) -> io::Result<()> {
+    serve_requests(address, directory, token_path, None)
+}
+
+pub fn serve_selecting(
+    address: SocketAddr,
+    directory: &OsStr,
+    token_path: &OsStr,
+    read_only: bool,
+) -> io::Result<()> {
+    let selection = Selection {
+        device: Device::open()?,
+        read_only,
+    };
+    serve_requests(address, directory, token_path, Some(selection))
+}
+
+fn serve_requests(
+    address: SocketAddr,
+    directory: &OsStr,
+    token_path: &OsStr,
+    selection: Option<Selection>,
+) -> io::Result<()> {
     if !address.ip().is_loopback() && address.ip() != DRIVER_MANAGEMENT_IP {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -35,7 +59,7 @@ pub fn serve(address: SocketAddr, directory: &OsStr, token_path: &OsStr) -> io::
     let entropy = File::open("/dev/urandom")?;
     let listener = TcpListener::bind(address)?;
     println!("SILL_DRIVER_UPLOAD_LISTENING {}", listener.local_addr()?);
-    listen(listener, directory, token, entropy)
+    listen(listener, directory, token, entropy, selection.as_ref())
 }
 
 fn listen(
@@ -43,6 +67,7 @@ fn listen(
     directory: File,
     token: [u8; protocol::TOKEN_SIZE],
     mut entropy: File,
+    selection: Option<&Selection>,
 ) -> io::Result<()> {
     loop {
         let (mut stream, _) = listener.accept()?;
@@ -51,7 +76,30 @@ fn listen(
             Ok(Request::Upload { read_only }) => {
                 upload(&mut input, &directory, read_only, &mut entropy)
             }
-            Ok(Request::Select(_)) => (Status::Unavailable, 0),
+            Ok(Request::Select(id)) => match selection
+                .ok_or(Status::Unavailable)
+                .and_then(|selection| selection.attach(&directory, id))
+            {
+                Ok(session) => {
+                    // A network peer may stall. Keep network requests off the polling thread.
+                    let worker = thread::Builder::new().spawn(move || {
+                        if let Err(error) = listen(listener, directory, token, entropy, None) {
+                            eprintln!("sill-storage: upload listener stopped: {error}");
+                        }
+                    });
+                    if let Err(error) = worker {
+                        eprintln!("sill-storage: cannot continue upload listener: {error}");
+                    }
+                    let (status, id) = match session.wait_for_acceptance() {
+                        Ok(()) => (Status::Success, id.get()),
+                        Err(_) => (Status::Unavailable, 0),
+                    };
+                    respond(&mut stream, status, id);
+                    drop(stream);
+                    session.serve();
+                }
+                Err(status) => (status, 0),
+            },
             Err(status) => (status, 0),
         };
         respond(&mut stream, status, id);
