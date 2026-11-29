@@ -281,6 +281,7 @@
         boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
         lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
+        smp-interrupt-proof = rustProof "sill-smp-interrupt-proof" "smp_interrupts";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
         multiboot-map-proof = rustProof "sill-multiboot-map-proof" "multiboot_mmap";
