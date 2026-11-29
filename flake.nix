@@ -135,6 +135,7 @@
             SILL_GUEST_INITRD = "${guest}/initrd";
           };
         };
+      lockedAppSpinImage = capsuleImage "sill-locked-app-spin-capsule" ./tests/locked-app-spin.S;
       preemptionImage = capsuleImage "sill-preemption-capsule" ./tests/preemption-capsule.S;
       smpImage = capsuleImage "sill-smp-capsule" ./tests/smp-startup.S;
       linuxSmpAcpi = pkgs.runCommand "sill-linux-smp-acpi" { nativeBuildInputs = [ pkgs.python3 ]; } ''
@@ -177,6 +178,33 @@
           python3 ${./tests}/qemu-smoke.py ${image} ${pkgs.qemu}/bin/qemu-system-x86_64 ${pkgs.lib.escapeShellArgs extraArgs}
           touch "$out"
         '';
+      lockedIoCheck =
+        name: profile:
+        qemuCheck name "${bootImage}/sill-monitor.bin" [
+          "--timeout"
+          "240"
+          "--expect"
+          "SILL_BOOT_RAM_VERIFIED"
+          "--expect"
+          "SILL_APPLICATION_IO_LOCKED"
+          "--expect"
+          "SILL_DRIVER_USERSPACE_READY"
+          "--expect"
+          "SILL_APPLICATION_USERSPACE_READY"
+          "--"
+          "-m"
+          "768M"
+          "-machine"
+          "q35"
+          "-icount"
+          "shift=3,align=off,sleep=off"
+          "-seed"
+          "3"
+          "-rtc"
+          "base=2026-01-01T00:00:00,clock=vm"
+          "-append"
+          "sill.dual sill.app.lock-io ${profile}"
+        ];
       proofSources.boot_ram = pkgs.lib.fileset.toSource {
         root = ./monitor;
         fileset = pkgs.lib.fileset.unions [
@@ -455,6 +483,27 @@
           "-rtc"
           "base=2026-01-01T00:00:00,clock=vm"
         ];
+        locked-app-io = lockedIoCheck "sill-locked-app-io" "";
+        locked-app-io-preemptive = lockedIoCheck "sill-locked-app-io-preemptive" "sill.preempt";
+        locked-app-io-gate = qemuCheck "sill-locked-app-io-gate" "${bootImage}/sill-monitor.bin" [
+          "--expect"
+          "sill.app.lock-io requires QEMU TCG"
+          "--reject"
+          "SILL_GUEST_START"
+          "--"
+          "-m"
+          "768M"
+          "-append"
+          "sill.dual sill.app.lock-io"
+          "-cpu"
+          "max,+svm,-hypervisor"
+        ];
+        locked-app-spin =
+          pkgs.runCommand "sill-locked-app-spin" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-preemption-smoke.py ${lockedAppSpinImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 sill.app.lock-io
+              touch "$out"
+            '';
         demand-touch = pkgs.runCommand "sill-demand-touch" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-demand-touch.py ${demandTouchImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
           touch "$out"
