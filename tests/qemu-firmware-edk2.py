@@ -8,16 +8,25 @@ from qemu_common import qemu_command, serial_lines, stop
 
 # The pinned OVMF SEC branch entered after identifying PCI device 0x1237.
 I440FX_ENTRY = 0xFFFD3D37
+# The first instructions resumed after accessing the guest LAPIC from SEC ROM.
+LAPIC_READ = 0xFFFD0B1B
+LAPIC_WRITE = 0xFFFD0C8D
+TARGETS = {
+    "pci": (I440FX_ENTRY,),
+    "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
+}
 
 
-def exercise(qemu, image):
+def exercise(qemu, image, check):
+    targets = TARGETS[check]
+    filters = ",".join(f"{address:#x}..{address + 1:#x}" for address in targets)
     options = [
         "-machine", "q35", "-append", "sill.firmware",
-        "-d", "exec,nochain", "-dfilter", f"{I440FX_ENTRY:#x}..{I440FX_ENTRY + 1:#x}",
+        "-d", "exec,nochain", "-dfilter", filters,
     ]
     command = qemu_command(qemu, image, "512M", options)
     milestones = deque([b"SILL_BOOT_RAM_VERIFIED", b"SILL_MONITOR_READY", b"SILL_GUEST_START"])
-    entry = f"/{I440FX_ENTRY:016x}/".encode()
+    entries = deque(f"/{address:016x}/".encode() for address in targets)
     with subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
     ) as process:
@@ -25,11 +34,13 @@ def exercise(qemu, image):
             for line in serial_lines(process, time.monotonic() + 120):
                 if milestones and line == milestones[0]:
                     milestones.popleft()
-                elif not milestones and line.startswith(b"Trace ") and entry in line:
-                    return
+                elif not milestones and line.startswith(b"Trace ") and entries[0] in line:
+                    entries.popleft()
+                    if not entries:
+                        return
         finally:
             stop(process)
-    raise RuntimeError("nested EDK II did not execute its i440fx host-bridge path")
+    raise RuntimeError(f"nested EDK II did not reach execution milestones for {check}: {list(entries)}")
 
 
 if __name__ == "__main__":

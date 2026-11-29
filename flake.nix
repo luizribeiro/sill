@@ -479,7 +479,13 @@
         firmware-edk2-pci =
           pkgs.runCommand "sill-firmware-edk2-pci" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
-              python3 ${./tests}/qemu-firmware-edk2-pci.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin
+              python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin pci
+              touch "$out"
+            '';
+        firmware-edk2-apic =
+          pkgs.runCommand "sill-firmware-edk2-apic" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin apic
               touch "$out"
             '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
