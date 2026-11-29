@@ -8,14 +8,14 @@ import time
 from qemu_common import serial_lines, stop
 
 
-def boot(qemu, image, device, *, cpu="max,+svm", failure=None):
+def boot(qemu, image, device, *, accel="tcg", cpu="max,+svm", failure=None, dual=False):
     firmware = pathlib.Path(qemu).parent.parent / "share/qemu"
     with tempfile.TemporaryDirectory() as directory:
         variables = pathlib.Path(directory) / "OVMF_VARS.fd"
         shutil.copyfile(firmware / "edk2-i386-vars.fd", variables)
         command = [
-            qemu, "-machine", "q35", "-accel", "tcg", "-cpu", cpu,
-            "-m", "512M", "-smp", "1", "-display", "none", "-monitor", "none",
+            qemu, "-machine", "q35", "-accel", accel, "-cpu", cpu,
+            "-m", "768M" if dual else "512M", "-smp", "1", "-display", "none", "-monitor", "none",
             "-serial", "stdio", "-nic", "none", "-no-reboot", "-boot", "d",
             "-cdrom", image,
             "-drive", f"if=pflash,format=raw,readonly=on,file={firmware / 'edk2-x86_64-code.fd'}",
@@ -26,6 +26,9 @@ def boot(qemu, image, device, *, cpu="max,+svm", failure=None):
         with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as process:
             try:
                 events = []
+                ready = {b"SILL_LINUX_USERSPACE_READY"}
+                if dual:
+                    ready = {b"SILL_DRIVER_USERSPACE_READY", b"SILL_APPLICATION_USERSPACE_READY"}
                 for line in serial_lines(process, time.monotonic() + 90):
                     # GRUB leaves a trailing carriage return before the monitor's first line.
                     line = line.lstrip(b"\r")
@@ -38,7 +41,8 @@ def boot(qemu, image, device, *, cpu="max,+svm", failure=None):
                         b"SILL_HOST_AMDVI_PCI", b"SILL_HOST_AMDVI_MMIO", b"SILL_MONITOR_READY",
                     )):
                         events.append(line)
-                    if line == b"SILL_LINUX_USERSPACE_READY":
+                    ready.discard(line)
+                    if not ready:
                         if failure is not None:
                             raise RuntimeError(f"Boot bypassed expected admission error {failure!r}")
                         return events
@@ -51,9 +55,21 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("qemu")
     parser.add_argument("image")
-    parser.add_argument("--pci", action="store_true")
-    parser.add_argument("--mmio", choices=("disabled", "enabled"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--pci", action="store_true")
+    mode.add_argument("--mmio", choices=("disabled", "enabled"))
+    mode.add_argument("--boot-only", choices=("single", "dual"))
+    parser.add_argument("--kvm", action="store_true")
     args = parser.parse_args()
+    if args.kvm and not args.boot_only:
+        parser.error("--kvm requires --boot-only")
+    if args.boot_only:
+        accel, cpu = ("kvm", "host,svm=on") if args.kvm else ("tcg", "max,+svm,-hypervisor")
+        expected = [b"SILL_BOOT_MULTIBOOT2_RAM_VERIFIED", b"SILL_MONITOR_READY"]
+        observed = boot(args.qemu, args.image, False, accel=accel, cpu=cpu, dual=args.boot_only == "dual")
+        if observed != expected:
+            raise RuntimeError(f"Unexpected CPU-only Multiboot2 boot sequence: {observed!r}")
+        raise SystemExit(0)
 
     identity = b" segment=0000 requester=0010 cap=40 mmio=fed80000"
     for device in [True, False]:
@@ -84,7 +100,7 @@ if __name__ == "__main__":
 
     if args.mmio == "enabled":
         for cpu, failure, before_failure in [
-            ("max,+svm,-hypervisor", b"Multiboot2 requires QEMU TCG", []),
+            ("max,+svm,-hypervisor", b"Multiboot2 options require QEMU TCG", []),
             ("max,+svm,-nx", b"AMD-Vi inspection failed: Cpu", [
                 b"SILL_BOOT_MULTIBOOT2_RAM_VERIFIED", b"SILL_HOST_IVRS_PRESENT",
                 b"SILL_HOST_IVHD kind=10" + identity,

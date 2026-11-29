@@ -302,6 +302,8 @@
       };
       multiboot2PciImage = multiboot2Image.override { pciCorroboration = true; };
       multiboot2MmioImage = multiboot2PciImage.override { mmioInspection = true; };
+      multiboot2BootImage = multiboot2Image.override { discoverIommu = false; };
+      multiboot2DualBootImage = multiboot2BootImage.override { dualGuests = true; };
       edk2Firmware = pkgs.runCommand "sill-qemu-edk2-firmware" { } ''
         cd ${pkgs.qemu}/share/qemu
         test "$(wc -c < edk2-i386-vars.fd)" -eq 540672
@@ -477,6 +479,8 @@
         multiboot2-image = multiboot2Image;
         multiboot2-pci-image = multiboot2PciImage;
         multiboot2-mmio-image = multiboot2MmioImage;
+        multiboot2-boot-image = multiboot2BootImage;
+        multiboot2-dual-boot-image = multiboot2DualBootImage;
         uefi-boot-disk = uefiBootDisk;
         boot-image-sizes = bootImageSizes;
         linux-smp-image = linuxSmpImage;
@@ -680,6 +684,15 @@
             ${multiboot2Image}/sill.iso
           touch "$out"
         '';
+        multiboot2-boot =
+          pkgs.runCommand "sill-multiboot2-boot" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${multiboot2BootImage}/sill.iso --boot-only single
+              python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${multiboot2DualBootImage}/sill.iso --boot-only dual
+              touch "$out"
+            '';
         multiboot2-pci = pkgs.runCommand "sill-multiboot2-pci" { nativeBuildInputs = [ pkgs.python3 ]; } ''
           python3 ${./tests}/qemu-multiboot2.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
             ${multiboot2PciImage}/sill.iso --pci

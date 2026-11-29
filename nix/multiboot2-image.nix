@@ -5,15 +5,21 @@
   runCommand,
   xorriso,
   monitor,
+  discoverIommu ? true,
+  dualGuests ? false,
   pciCorroboration ? false,
   mmioInspection ? false,
 }:
 
 let
-  discovery =
-    lib.optionalString pciCorroboration " sill.boot.ivrs-pci"
+  bootOptions =
+    lib.optionalString dualGuests " sill.dual"
+    + lib.optionalString discoverIommu " sill.boot.ivrs"
+    + lib.optionalString pciCorroboration " sill.boot.ivrs-pci"
     + lib.optionalString mmioInspection " sill.boot.ivrs-mmio";
 in
+assert !pciCorroboration || discoverIommu;
+assert !mmioInspection || pciCorroboration;
 runCommand "sill-multiboot2-image"
   {
     nativeBuildInputs = [
@@ -30,7 +36,7 @@ runCommand "sill-multiboot2-image"
     serial --unit=0 --speed=115200
     terminal_output serial
     menuentry Sill {
-      multiboot2 /boot/sill-monitor.bin sill.boot.ivrs${discovery}
+      multiboot2 /boot/sill-monitor.bin${bootOptions}
       boot
     }
     GRUB

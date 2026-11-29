@@ -161,12 +161,18 @@ fn load_linux(
 
 fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootProfile<'_> {
     let v2 = (boot_magic == multiboot2::MAGIC).then(|| {
-        assert!(svm::platform::is_qemu_tcg(), "Multiboot2 requires QEMU TCG");
         // SAFETY: The boot entry supplies the pointer from the trusted bootloader.
         unsafe { boot_verification::v2::read(boot_info) }
     });
     let (length, physical_end) = if let Some(v2) = &v2 {
         let arguments = v2.command();
+        assert!(
+            svm::platform::is_qemu_tcg()
+                || arguments
+                    .split(u8::is_ascii_whitespace)
+                    .all(|argument| argument.is_empty() || argument == b"sill.dual"),
+            "Multiboot2 options require QEMU TCG"
+        );
         assert!(
             arguments.len() < command.len(),
             "Multiboot2 command line is too long"
