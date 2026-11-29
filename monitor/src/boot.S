@@ -94,5 +94,5 @@ boot_pd: .skip 4096
 boot_apic_pd: .skip 4096
 boot_apic_pt: .skip 4096
 .balign 16
-boot_stack: .skip 32768
+boot_stack: .skip 65536
 boot_stack_end:
