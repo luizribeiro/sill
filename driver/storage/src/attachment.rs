@@ -1,4 +1,5 @@
 mod rename;
+mod stage;
 
 use std::{
     ffi::{OsStr, OsString},
