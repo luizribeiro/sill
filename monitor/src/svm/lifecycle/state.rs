@@ -43,7 +43,7 @@ impl State {
             (Self::Empty, Event::Create) => Self::Starting,
             (Self::Empty, Event::PrepareFailed) => Self::Failed(Failure::Prepare),
             (Self::Starting, Event::Entered) => Self::Running,
-            (Self::Starting, Event::EntryFailed) => Self::Failed(Failure::Entry),
+            (Self::Starting | Self::Running, Event::EntryFailed) => Self::Failed(Failure::Entry),
             (Self::Empty | Self::Starting, Event::StorageStartupExpired) => {
                 Self::Failed(Failure::StorageStartup)
             }

@@ -1,3 +1,5 @@
+#[cfg(any(kani, test))]
+mod entry_failure_contract;
 mod slots;
 mod state;
 mod wire;
