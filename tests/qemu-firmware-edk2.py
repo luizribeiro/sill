@@ -27,6 +27,10 @@ TPM_PROBE_INTERFACE = 0x0FD36929
 FLASH_WRITABLE = 0x0F8E76FF
 PC_RTC_READY = 0x0F8B8CBB
 PC_RTC_DEVICE_ERROR = 0x0F8B8C88
+# VirtHsti accepts the code bank as ROM after matching unchanged readback.
+CODE_ROM_DETECTED = 0x0ED432E2
+CODE_ROM_RESULT = 0x0ED432FE
+CODE_FLASH_WRITABLE = 0x0ED43380
 TARGETS = {
     "pci": (I440FX_ENTRY,),
     "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
@@ -39,6 +43,8 @@ TARGETS["flash"] = (*TARGETS["tpm-absent"], FLASH_WRITABLE)
 TARGETS["rtc"] = (*TARGETS["flash"], PC_RTC_READY)
 REJECT = {check: (TPM_PROBE_INTERFACE,) for check in ("tpm-absent", "flash")}
 REJECT["rtc"] = (TPM_PROBE_INTERFACE, PC_RTC_DEVICE_ERROR)
+TARGETS["rom-bus"] = (*TARGETS["rtc"], CODE_ROM_DETECTED, CODE_ROM_RESULT)
+REJECT["rom-bus"] = (*REJECT["rtc"], CODE_FLASH_WRITABLE)
 
 
 def exercise(qemu, image, check):
