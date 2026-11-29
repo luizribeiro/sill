@@ -1,12 +1,25 @@
+import argparse
+import hashlib
+from pathlib import Path
+import runpy
 import selectors
 import time
 from contextlib import ExitStack
 
-from qemu_serial_transport import connect, read_output, resume, write_console
+from qemu_serial_transport import connect, guest, read_output, resume, write_console
 
 DRIVER, FIRST, PEER = "driver", "application", "peer"
+MIB = 1024 * 1024
 BOOT_TIMEOUT_SECONDS = 600
 IO_TIMEOUT_SECONDS = 90
+PROFILE = ("sill.app.lock-io", "sill.apps=2", "sill.block", "sill.block.ready",
+           "sill.block.pair", "sill.block.peer-ro")
+PANIC = (b"mkdir -p /sys && mount -t sysfs sysfs /sys && printf 'triple\\n' >/sys/kernel/reboot/type && "
+         b"printf '1\\n' >/proc/sys/kernel/panic && printf 'c\\n' >/proc/sysrq-trigger\n")
+
+
+def hash_with_prefix(prefix):
+    return hashlib.sha256(prefix.ljust(MIB, b"\0")).hexdigest().encode()
 
 
 def run(process, paths, qmp, *, request=None, managed=False):
@@ -80,8 +93,69 @@ def run(process, paths, qmp, *, request=None, managed=False):
             wait(FIRST, b"application# ", exact=False, timeout=BOOT_TIMEOUT_SECONDS)
             wait(PEER, b"application# ", exact=False, timeout=BOOT_TIMEOUT_SECONDS)
             print(f"Both Linux Application shells ready at {time.monotonic() - started:.1f} s.", flush=True)
+            peer_digest = hash_with_prefix(b"peer-volume")
+            command(FIRST, b"sha256sum /dev/vda", hash_with_prefix(b"first-volume") + b"  /dev/vda")
+            command(PEER, b"sha256sum /dev/vda", peer_digest + b"  /dev/vda")
+            command(FIRST, b"dd if=/dev/zero of=/dev/vda bs=512 count=1 conv=fsync,notrunc status=none && sha256sum /dev/vda",
+                    hash_with_prefix(b"") + b"  /dev/vda")
+            command(PEER, b"mkdir -p /sys && mount -t sysfs sysfs /sys && cat /sys/class/block/vda/ro", b"1")
+            command(PEER, b"dd if=/dev/zero of=/dev/vda bs=512 count=1 conv=fsync,notrunc status=none", None, status=1)
+            if request is not None:
+                for name, value in ((FIRST, b"first-http"), (PEER, b"peer-http")):
+                    command(name, b"printf %s " + value + b" >/www/volume-owner", None)
+                    request(name, value)
+            if managed:
+                control(b"status 1", b"state=running id=1 reason=0")
+                control(b"status 2", b"state=running id=2 reason=0")
+                control(b"stop 1", b"stop accepted id=1")
+                control(b"status 1", b"state=stopped id=1 reason=1")
+                control(b"status 2", b"state=running id=2 reason=0")
+            else:
+                send(FIRST, PANIC)
+                wait("monitor", b"SILL_GUEST_STOPPED Application Shutdown")
+            command(PEER, b"dd if=/dev/vda of=/peer-after bs=65536 count=16 iflag=direct status=none && sha256sum /peer-after",
+                    peer_digest + b"  /peer-after")
+            command(DRIVER, b"sha256sum /attachments/attachment-1/first.raw", hash_with_prefix(b"") + b"  /attachments/attachment-1/first.raw")
+            command(DRIVER, b"sha256sum /attachments/attachment-2/peer.raw", peer_digest + b"  /attachments/attachment-2/peer.raw")
+            if request is not None:
+                command(PEER, b"printf %s peer-after-stop >/www/volume-owner", None)
+                request(PEER, b"peer-after-stop")
+                print("Peer served fresh HTTP and direct disk I/O after the other Application stopped.", flush=True)
         except (OSError, RuntimeError, ValueError):
             for name, data in output.items():
                 tail = data[-8192:].replace(b"\r", b"").decode(errors="replace")
                 print(f"--- {name} ---\n{tail}", flush=True)
             raise
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("image")
+    parser.add_argument("qemu")
+    parser.add_argument("--network", action="store_true")
+    parser.add_argument("--managed", action="store_true")
+    args = parser.parse_args()
+    profile, options, ports = PROFILE, [], {}
+    if args.managed:
+        profile += ("sill.manage",)
+    if args.network:
+        net = runpy.run_path(Path(__file__).with_name("qemu-concurrent-apps.py"))
+        http = net["HTTP"]
+        ports = net["forwarded_ports"]()
+        forwards = ",".join(f"hostfwd=tcp:{http['HOST']}:{ports[name]}-10.0.2.15:{target}"
+                            for name, target in ((FIRST, 8080), (PEER, 8082)))
+        profile += ("sill.net",)
+        options = ["-netdev", f"user,id=uplink,restrict=on,{forwards}",
+                   "-device", "ne2k_pci,netdev=uplink,addr=0x05"]
+    with guest(args.qemu, args.image, (DRIVER, FIRST, PEER), profile, memory="1G", extra_options=options) as (process, paths, qmp):
+        request = None
+        if args.network:
+            def request(name, value):
+                http["wait_for_http"](process, ports[name], time.monotonic() + IO_TIMEOUT_SECONDS,
+                                      path="/volume-owner", expected_body=value)
+        run(process, paths, qmp, request=request, managed=args.managed)
+    print("Verified two independent Application disks, read-only rejection, and peer I/O after termination.")
+
+
+if __name__ == "__main__":
+    main()
