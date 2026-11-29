@@ -4,8 +4,11 @@ use super::PciConfig;
 fn unsupported_selections_return_absent_device_at_every_data_width() {
     let address: u32 = kani::any();
     let isa_serial: bool = kani::any();
+    let block: bool = kani::any();
     let [register, device_function, bus, control] = address.to_le_bytes();
-    let supported = matches!(device_function, 0 | 0xb) || (isa_serial && device_function == 8);
+    let supported = matches!(device_function, 0 | 0xb)
+        || (isa_serial && device_function == 8)
+        || (block && device_function == 0x10);
     kani::assume(register % 4 != 0 || !supported || bus != 0 || control != 0x80);
     let (port, width, absent) = kani::any_where(|(port, width, absent)| {
         matches!(
@@ -14,6 +17,9 @@ fn unsupported_selections_return_absent_device_at_every_data_width() {
         )
     });
     let mut pci = PciConfig::new(isa_serial);
+    if block {
+        pci.enable_block();
+    }
     pci.access(0xcf8, 4, Some(address));
     assert_eq!(pci.access(port, width, None), Some(absent));
 }

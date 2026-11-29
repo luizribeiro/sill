@@ -2,6 +2,26 @@ use super::*;
 
 #[cfg(test)]
 #[test]
+fn exposes_the_block_function_only_at_its_opted_in_pci_address() {
+    let mut config = super::super::PciConfig::new(true);
+    config.access(0xcf8, 4, Some(SELECT));
+    assert_eq!(config.access(0xcfc, 4, None), Some(u32::MAX));
+    config.enable_block();
+    assert_eq!(config.access(0xcfc, 4, None), Some(0x1042_1af4));
+    assert_eq!(config.access(0xcfe, 2, None), Some(0x1042));
+    for invalid in [
+        SELECT | 1,
+        SELECT | 0x100,
+        SELECT | 0x10000,
+        SELECT | 0x1000000,
+    ] {
+        config.access(0xcf8, 4, Some(invalid));
+        assert_eq!(config.access(0xcfc, 4, None), Some(u32::MAX));
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn exposes_a_read_only_capability_list_and_gateable_memory_bar() {
     let mut config = BlockConfig::default();
     let all = u32::MAX;

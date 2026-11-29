@@ -13,6 +13,8 @@ mod layout;
 
 use layout::{COMMON, COMMON_BYTES, DEVICE, DEVICE_BYTES, ISR, NOTIFY, NOTIFY_STRIDE};
 
+pub(super) const SELECT: u32 = 0x8000_1000;
+
 #[derive(Default)]
 pub(super) struct BlockConfig {
     command: u32,

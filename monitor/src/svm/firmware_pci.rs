@@ -1,4 +1,3 @@
-#[cfg(any(test, kani))]
 #[path = "firmware_pci/block.rs"]
 mod block;
 #[cfg(kani)]
@@ -20,6 +19,7 @@ pub(super) struct PciConfig {
     address: u32,
     pm: PowerManagement,
     isa: Option<u32>,
+    block: Option<block::BlockConfig>,
 }
 
 impl PciConfig {
@@ -28,6 +28,27 @@ impl PciConfig {
             isa: isa_serial.then_some(0),
             ..Self::default()
         }
+    }
+
+    pub(super) fn enable_block(&mut self) {
+        self.block = Some(block::BlockConfig::default());
+    }
+
+    pub(super) fn block_offset(&self, guest: u64, width: u8) -> Option<u32> {
+        self.block.as_ref()?.mmio_offset(guest, width)
+    }
+
+    pub(super) fn block_dma_enabled(&self) -> bool {
+        self.block
+            .as_ref()
+            .is_some_and(block::BlockConfig::dma_enabled)
+    }
+
+    pub(super) fn block_configuration_offset(&self, port: u16, width: u8) -> Option<u32> {
+        if port != CONFIG_DATA || self.address != block::SELECT | 0x94 {
+            return None;
+        }
+        self.block.as_ref()?.indirect_offset(width)
     }
 
     pub(super) fn access(&mut self, port: u16, width: u8, write: Option<u32>) -> Option<u32> {
@@ -69,6 +90,9 @@ impl PciConfig {
             PIIX4_PM => self
                 .pm
                 .access(register, mask << shift, write.map(|value| value << shift)),
+            block::SELECT if let Some(block) = &mut self.block => {
+                block.access(register, mask << shift, write.map(|value| value << shift))
+            }
             _ => u32::MAX,
         };
         Some((value >> shift) & mask)
