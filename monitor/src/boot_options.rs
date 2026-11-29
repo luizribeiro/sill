@@ -1,3 +1,6 @@
+#[path = "boot_options/demand_budget.rs"]
+pub(crate) mod demand_budget;
+
 use crate::memory::{DUAL_GUEST_END, GUEST_END, GuestRole};
 
 pub fn roles(arguments: &[u8]) -> &'static [GuestRole] {
