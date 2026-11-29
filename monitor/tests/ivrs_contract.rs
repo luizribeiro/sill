@@ -80,3 +80,16 @@ fn rejects_invalid_static_ivhd_encoding_in_either_record() {
         }
     }
 }
+
+#[test]
+fn rejects_ivhd_without_a_whole_device_entry_word() {
+    for (start, prefix) in [(48, 24), (92, 40)] {
+        for extra in [0, 1, 5, 7] {
+            let length = prefix + extra;
+            let mut table = discovery::TABLE[..start + length].to_vec();
+            table[start + 2..start + 4].copy_from_slice(&(length as u16).to_le_bytes());
+            repair(&mut table);
+            assert_eq!(Ivrs::parse(&table).err(), Some(ParseError::BlockLength));
+        }
+    }
+}
