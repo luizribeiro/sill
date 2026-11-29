@@ -2,7 +2,7 @@ use core::{
     arch::{asm, global_asm, x86_64::__cpuid_count},
     fmt::Write,
     mem::{offset_of, size_of},
-    num::NonZeroU32,
+    num::{NonZeroU32, NonZeroU64},
     ptr::{addr_of, addr_of_mut, write_bytes},
     slice,
 };
@@ -22,6 +22,7 @@ mod firmware_apic;
 mod firmware_fwcfg;
 mod firmware_fwcfg_io;
 mod firmware_pci;
+mod firmware_pm_timer;
 mod gpr;
 mod io;
 mod legacy;
@@ -132,8 +133,16 @@ pub fn run(
         GuestBoot::Firmware(rom) => Some(firmware_fwcfg_io::FirmwareConfig::new(*rom)),
         GuestBoot::Linux(_) => None,
     };
-    let mut firmware_pci =
-        matches!(boot, GuestBoot::Firmware(_)).then(firmware_pci::PciConfig::default);
+    let mut firmware_pci = matches!(boot, GuestBoot::Firmware(_)).then(|| {
+        let rate = tsc_khz
+            .and_then(|khz| khz.checked_mul(1000))
+            .and_then(NonZeroU64::new)
+            .expect("firmware PM timer requires a calibrated TSC");
+        (
+            firmware_pci::PciConfig::default(),
+            firmware_pm_timer::Timer::new(clock::timestamp(), rate),
+        )
+    });
     let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
@@ -443,11 +452,15 @@ pub fn run(
             {
                 continue;
             }
-            if let Some(pci) = &mut firmware_pci
+            if let Some((pci, timer)) = &mut firmware_pci
                 && vmcb.exit_code() == 0x7b
                 && let Some(io) = io::IoExit::decode(vmcb.exit_info1())
-                && let Some(value) =
-                    pci.access(io.port, io.width, (!io.input).then(|| vmcb.rax() as u32))
+                && let Some(value) = pci
+                    .access(io.port, io.width, (!io.input).then(|| vmcb.rax() as u32))
+                    .or_else(|| {
+                        (io.input && io.width == 4 && pci.pm_timer_port() == Some(io.port))
+                            .then(|| timer.read(clock::timestamp()))
+                    })
             {
                 vmcb.finish_io(io, value);
                 continue;
