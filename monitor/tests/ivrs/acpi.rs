@@ -1,5 +1,5 @@
 use crate::{
-    acpi::{FirmwareMemory, Region, find_ivrs},
+    acpi::{AcpiError, FirmwareMemory, Region, find_ivrs},
     discovery::TABLE,
 };
 
@@ -67,5 +67,63 @@ fn selects_rsdt_for_legacy_and_xsdt_for_a_nonzero_extended_address() {
                 .count(),
             2
         );
+    }
+}
+#[test]
+fn rejects_bad_rsdp_signature_lengths_revision_and_either_checksum() {
+    let valid = rsdp(ROOT as u32, Some(ROOT));
+    let memory = FirmwareMemory::new(&[]).unwrap();
+    for length in 0..valid.len() {
+        assert!(find_ivrs(&valid[..length], &memory).is_err());
+    }
+    for offset in [8, 32] {
+        let mut bad = valid.clone();
+        bad[offset] ^= 1;
+        assert_eq!(find_ivrs(&bad, &memory).err(), Some(AcpiError::Checksum));
+    }
+    for offset in [0, 15, 20] {
+        let mut bad = valid.clone();
+        bad[offset] ^= if offset == 15 { 3 } else { 1 };
+        checksum(&mut bad[..20], 8);
+        checksum(&mut bad, 32);
+        assert_eq!(find_ivrs(&bad, &memory).err(), Some(AcpiError::Rsdp));
+    }
+    assert_eq!(
+        find_ivrs(&rsdp(0, Some(0)), &memory).err(),
+        Some(AcpiError::Rsdp)
+    );
+}
+
+#[test]
+fn rejects_short_overlapping_unsorted_or_wrapping_memory_spans() {
+    let bytes = [0; 16];
+    let region = |address| Region {
+        address,
+        bytes: &bytes,
+    };
+    for regions in [
+        [region(16), region(31)],
+        [region(32), region(16)],
+        [region(0), region(16)],
+        [region(16), region(u64::MAX - 15)],
+    ] {
+        assert_eq!(
+            FirmwareMemory::new(&regions).err(),
+            Some(AcpiError::InvalidRegion)
+        );
+    }
+    let regions = [region(16), region(32), region(100)];
+    let memory = FirmwareMemory::new(&regions).unwrap();
+    assert!(core::ptr::eq(memory.read(17, 15).unwrap(), &bytes[1..]));
+    for (address, length) in [
+        (0, 1),
+        (15, 1),
+        (16, 0),
+        (17, 16),
+        (48, 1),
+        (99, 1),
+        (u64::MAX, 2),
+    ] {
+        assert_eq!(memory.read(address, length), Err(AcpiError::MissingSpan));
     }
 }

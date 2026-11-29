@@ -74,25 +74,6 @@ fn checksum(bytes: &[u8]) -> Result<(), AcpiError> {
 
 #[cfg(test)]
 #[test]
-fn a_read_cannot_join_two_authorized_regions() {
-    let bytes = [0; 8];
-    let regions = [
-        Region {
-            address: 1,
-            bytes: &bytes,
-        },
-        Region {
-            address: 9,
-            bytes: &bytes,
-        },
-    ];
-    let firmware = FirmwareMemory::new(&regions).unwrap();
-    assert_eq!(firmware.read(8, 1), Ok(&bytes[..1]));
-    assert_eq!(firmware.read(8, 2), Err(AcpiError::MissingSpan));
-}
-
-#[cfg(test)]
-#[test]
 fn finds_the_signed_ivrs_table_in_a_complete_root() {
     let mut root = [0u8; 40];
     root[..4].copy_from_slice(b"RSDT");
