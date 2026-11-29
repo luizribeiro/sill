@@ -125,3 +125,41 @@ fn rejects_cycles_bad_pointers_overlaps_and_truncated_capabilities() {
         assert_eq!(corroborate(&unit, FUNCTION, &config), Err(Error::Chain));
     }
 }
+
+#[test]
+fn resolves_distinct_units_by_capability_offset_on_a_single_function() {
+    for (offset, features) in [(0xec, 0), (0xe8, 0x10)] {
+        let mut unit = units().into_iter().next().unwrap();
+        let mut config = CAPTURED;
+        config[0x41] = offset;
+        let start = usize::from(offset);
+        config[start..start + 4].copy_from_slice(&[0x0f, 0, 3, features]);
+        config[start + 4..start + 12].copy_from_slice(&0x2_0000_4000u64.to_le_bytes());
+        assert_eq!(corroborate(&unit, FUNCTION, &config).unwrap().offset, 0x40);
+        unit.capability_offset = u16::from(offset);
+        unit.mmio_base = 0x2_0000_4000;
+        assert_eq!(
+            corroborate(&unit, FUNCTION, &config).unwrap().offset,
+            u16::from(offset)
+        );
+    }
+}
+
+#[test]
+fn walks_all_conventional_capability_slots_before_reporting_absence() {
+    let unit = units().into_iter().next().unwrap();
+    let mut config = [0; 256];
+    config[..2].copy_from_slice(&CAPTURED[..2]);
+    config[0x06] = 0x10;
+    config[0x34] = 0x40;
+    for offset in (0x40..=0xfc_u8).step_by(4) {
+        config[usize::from(offset)] = 1;
+        config[usize::from(offset) + 1] = offset.checked_add(4).unwrap_or(0);
+    }
+    assert_eq!(
+        corroborate(&unit, FUNCTION, &config),
+        Err(Error::Capability)
+    );
+    config[0xfd] = 0x40;
+    assert_eq!(corroborate(&unit, FUNCTION, &config), Err(Error::Chain));
+}
