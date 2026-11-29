@@ -1,3 +1,5 @@
+import fcntl
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -10,6 +12,23 @@ def make_superblock(path, identity, magic=b"\x53\xef"):
 
 
 class DriverStoreTest(unittest.TestCase):
+    def test_qemu_data_handles_close_without_releasing_the_store_lease(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = Path(directory) / "store.raw"
+            make_superblock(store, bytes(range(1, 17)))
+            with claim_store(store) as owned:
+                with owned.qemu_drive() as (_options, (lease, data, probe)):
+                    self.assertEqual(lease, owned.fd)
+                    self.assertTrue(os.path.samestat(os.fstat(lease), os.fstat(data)))
+                    self.assertTrue(os.path.samestat(os.fstat(lease), os.fstat(probe)))
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(data, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                for closed in (data, probe):
+                    with self.assertRaises(OSError):
+                        os.fstat(closed)
+                with self.assertRaisesRegex(ValueError, "Driver store is already in use"), claim_store(store):
+                    pass
+
     def test_path_replacement_cannot_change_the_pinned_store(self):
         with tempfile.TemporaryDirectory() as directory:
             store = Path(directory) / "store.raw"

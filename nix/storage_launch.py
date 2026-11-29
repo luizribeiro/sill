@@ -67,16 +67,20 @@ def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_
     ]
     if store is not None:
         profile.append("sill.block.store")
-        network.extend(store.qemu_options())
-    descriptors = store.fds if store is not None else ()
-    if state_fd is not None:
-        # Keep the existing flock alive if this launcher dies before QEMU.
-        descriptors += (state_fd,)
     token = secrets.token_bytes(32)
-    with guest(
-        qemu, monitor, ("driver", "application"), profile,
-        extra_options=network, output=sys.stderr, pass_fds=descriptors,
-    ) as (process, paths, qmp):
+    with ExitStack() as session:
+        with ExitStack() as data:
+            descriptors = ()
+            if store is not None:
+                options, descriptors = data.enter_context(store.qemu_drive())
+                network.extend(options)
+            if state_fd is not None:
+                # Keep the existing flock alive if this launcher dies before QEMU.
+                descriptors += (state_fd,)
+            process, paths, qmp = session.enter_context(guest(
+                qemu, monitor, ("driver", "application"), profile,
+                extra_options=network, output=sys.stderr, pass_fds=descriptors,
+            ))
         with phase("Driver boot and credentials", limit) as deadline:
             with connect(paths["driver"], process, deadline) as driver:
                 resume(qmp, process, deadline)
