@@ -442,6 +442,13 @@
           ./monitor/src/svm/firmware_fwcfg_proof.rs
         ];
       };
+      proofSources.linux_cpuid = pkgs.lib.fileset.toSource {
+        root = ./monitor;
+        fileset = pkgs.lib.fileset.unions [
+          ./monitor/proofs/linux_cpuid.rs
+          ./monitor/src/svm/exits/cpuid.rs
+        ];
+      };
       proofSources.firmware_pm_timer = pkgs.lib.fileset.toSource {
         root = ./monitor;
         fileset = pkgs.lib.fileset.unions [
@@ -829,6 +836,7 @@
         firmware-apic-base-proof = rustProof "sill-firmware-apic-base-proof" "firmware_apic_base";
         firmware-fwcfg-proof = rustProof "sill-firmware-fwcfg-proof" "firmware_fwcfg";
         firmware-pm-timer-proof = rustProof "sill-firmware-pm-timer-proof" "firmware_pm_timer";
+        linux-cpuid-proof = rustProof "sill-linux-cpuid-proof" "linux_cpuid";
         locked-rtc-proof = rustProof "sill-locked-rtc-proof" "locked_rtc";
         revocation-proof = rustProof "sill-revocation-proof" "revocation";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
