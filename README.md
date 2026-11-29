@@ -27,6 +27,29 @@ nix develop --command python3 tests/qemu-http-smoke.py result/sill-monitor.bin
 
 Sill starts both guests at boot. The test sends an HTTP request to a forwarded loopback port. The request reaches the Driver VM's emulated NIC and travels over virtio-net to the Application VM, which returns HTTP 200 with `SILL_APPLICATION_HTTP_READY` followed by a newline.
 
+## Open the UEFI shell
+
+This trusted QEMU profile boots stock EDK II into its built-in UEFI Shell without a disk. Build the firmware monitor and launch QEMU from `nix develop`.
+
+```sh
+nix build .#firmware-image --out-link firmware-result
+serial_dir=$(mktemp -d)
+printf 'Firmware console %s/firmware\n' "$serial_dir"
+qemu-system-x86_64 -machine q35 -accel tcg -cpu max,+svm -m 512M -smp 1 \
+  -display none -monitor none -nic none -no-reboot -serial stdio \
+  -chardev "socket,id=firmware,path=$serial_dir/firmware,server=on,wait=on" \
+  -serial chardev:firmware -kernel firmware-result/sill-monitor.bin \
+  -append 'sill.firmware sill.serial'
+```
+
+QEMU waits for the guest console connection. Open another terminal in `nix develop` and replace `/path/from/launcher/firmware` with the printed socket path.
+
+```sh
+socat STDIO,cfmakeraw,echo=0 UNIX-CONNECT:/path/from/launcher/firmware
+```
+
+Wait for `Shell>` and run `echo hello`. The original terminal shows the Sill monitor messages. Run `nix build -L .#checks.x86_64-linux.firmware-edk2-serial` to verify a command response and a fresh prompt.
+
 ## Open a guest shell
 
 The `sill.serial` profile boots both bundled Linux guests with independent root shells. From `nix develop`, create a private directory for the sockets and launch QEMU.

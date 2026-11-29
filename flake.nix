@@ -512,6 +512,7 @@
     in
     {
       packages.${system} = {
+        firmware-image = edk2Image;
         appliance-bundle = appliance;
         appliance-storage-bundle = storageAppliance;
         appliance-run = applianceRun;
