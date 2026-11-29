@@ -69,4 +69,47 @@ impl<const N: usize> Pool<N> {
         assert!(self.limit == 0 && (1..=N).contains(&limit));
         self.limit = limit;
     }
+
+    pub(super) fn allocate(&mut self, owner: Owner) -> Result<usize, AllocationError> {
+        let lease = &mut self.leases[owner.slot()];
+        if lease.retired {
+            return Err(AllocationError::Retired);
+        }
+        if lease.pages == self.limit || (self.free.is_none() && self.issued == N) {
+            return Err(AllocationError::Limit);
+        }
+
+        let index = if let Some(recycled) = self.free {
+            let index = frame_index(recycled);
+            self.free = self.frames[index].next;
+            index
+        } else {
+            let index = self.issued;
+            self.issued += 1;
+            index
+        };
+        self.frames[index] = Frame {
+            owner: owner.key(),
+            next: lease.first,
+        };
+        lease.first = NonZeroU32::new(index as u32 + 1);
+        lease.pages += 1;
+        Ok(index)
+    }
+
+    pub(super) fn owns_live(&self, owner: Owner, index: usize) -> bool {
+        !self.leases[owner.slot()].retired
+            && self
+                .frames
+                .get(index)
+                .is_some_and(|frame| frame.owner == owner.key())
+    }
 }
+
+fn frame_index(link: NonZeroU32) -> usize {
+    link.get() as usize - 1
+}
+
+#[cfg(test)]
+#[path = "pool_tests.rs"]
+mod tests;
