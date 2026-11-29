@@ -1,5 +1,7 @@
 #[path = "storage/backend.rs"]
 mod backend;
+#[path = "storage/firmware.rs"]
+mod firmware;
 #[path = "storage/guest.rs"]
 mod guest;
 #[path = "storage/readiness.rs"]
