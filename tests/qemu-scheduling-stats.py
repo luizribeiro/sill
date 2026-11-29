@@ -15,8 +15,8 @@ CLOCK = ["-icount", "shift=3,align=off,sleep=off"]
 PREFIX = b"SILL_SCHED_STATS "
 
 
-def sample(image, qemu, arguments, ready):
-    command = qemu_command(qemu, image, "768M", ("-append", arguments, *CLOCK))
+def sample(image, qemu, arguments, ready, *, memory="768M", extra=()):
+    command = qemu_command(qemu, image, memory, ("-append", arguments, *CLOCK, *extra))
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE) as process:
         try:
             for line in serial_lines(process, time.monotonic() + 45):

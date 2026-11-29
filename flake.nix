@@ -1298,6 +1298,13 @@
                 ${schedulingSpin}/sill-monitor.bin ${schedulingExits}/sill-monitor.bin
               touch "$out"
             '';
+        driver-reservation =
+          pkgs.runCommand "sill-driver-reservation" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-driver-reservation.py ${pkgs.qemu}/bin/qemu-system-x86_64 \
+                ${schedulingSpin}/sill-monitor.bin
+              touch "$out"
+            '';
         watchdog-monitor =
           pkgs.runCommand "sill-watchdog-monitor" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
