@@ -22,7 +22,7 @@ chmod -R u+w "$work/monitor"
 for module in classifier.rs frames.rs frames ranges.rs revocation.rs shared.rs shared; do
     ln -s "../../src/svm/demand/$module" "$work/monitor/tests/shared_trace/$module"
 done
-contract=$work/monitor/tests/shared_trace_contract.rs
+contract=$work/monitor/tests/shared_trace/contract.rs
 rustc --edition=2024 --test "$contract" -o "$work/baseline"
 
 check() {

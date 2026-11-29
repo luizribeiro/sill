@@ -1,8 +1,8 @@
 #![allow(dead_code, unused_imports)]
 
-#[path = "../src/memory.rs"]
+#[path = "../../src/memory.rs"]
 mod memory;
-#[path = "shared_trace/runtime.rs"]
+#[path = "runtime.rs"]
 mod svm;
 
 #[repr(C, align(4096))]
