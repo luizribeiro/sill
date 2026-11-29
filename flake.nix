@@ -466,6 +466,7 @@
         virtqueue-layout-proof = rustProof "sill-virtqueue-layout-proof" "virtqueue_layout";
         virtqueue-proof = rustProof "sill-virtqueue-proof" "virtqueue";
         lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
+        storage-admission-proof = rustProof "sill-storage-admission-proof" "storage_admission";
         smp-interrupt-proof = rustProof "sill-smp-interrupt-proof" "smp_interrupts";
         block-request-proof = rustProof "sill-block-request-proof" "block_request";
         guest-page-proof = rustProof "sill-guest-page-proof" "pages";
