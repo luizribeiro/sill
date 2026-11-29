@@ -1123,6 +1123,26 @@
                 --network --managed --vary-capacity --persistent
               touch "$out"
             '';
+        paired-storage-state =
+          pkgs.runCommand "sill-paired-storage-state" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/paired-storage-state-test.py
+              touch "$out"
+            '';
+        paired-storage-replay =
+          pkgs.runCommand "sill-paired-storage-replay"
+            {
+              nativeBuildInputs = [
+                pkgs.python3
+                pkgs.e2fsprogs
+                pkgs.gnutar
+              ];
+            }
+            ''
+              PYTHONPATH=${./nix} python3 ${./tests}/qemu-paired-storage-replay.py \
+                ${pairedStorageLaunch}/bin/sill-paired-storage-launch ${storageService}/bin/sill-storage
+              touch "$out"
+            '';
         independent-disk-capacities =
           pkgs.runCommand "sill-independent-disk-capacities" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
