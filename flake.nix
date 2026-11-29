@@ -633,6 +633,7 @@
         locked-rtc-proof = rustProof "sill-locked-rtc-proof" "locked_rtc";
         revocation-proof = rustProof "sill-revocation-proof" "revocation";
         disk-io-permissions-proof = rustProof "sill-disk-io-permissions-proof" "iopm";
+        watchdog-feed-proof = rustProof "sill-watchdog-feed-proof" "watchdog";
         storage-persistence =
           pkgs.runCommand "sill-storage-persistence"
             {
