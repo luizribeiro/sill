@@ -420,6 +420,7 @@
             '';
         boot-image-sizes = bootImageSizes;
         guest-buffer-proof = rustProof "sill-guest-buffer-proof" "dma";
+        net-route-proof = rustProof "sill-net-route-proof" "net_route";
         virtqueue-layout-proof = rustProof "sill-virtqueue-layout-proof" "virtqueue_layout";
         virtqueue-proof = rustProof "sill-virtqueue-proof" "virtqueue";
         lifecycle-proof = rustProof "sill-lifecycle-proof" "lifecycle";
