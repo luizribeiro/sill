@@ -1,3 +1,6 @@
+#[path = "rtc/calendar.rs"]
+mod calendar;
+
 const INDEX: u16 = 0x70;
 const DATA: u16 = 0x71;
 const KIB: u64 = 1 << 10;

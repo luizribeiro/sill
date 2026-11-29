@@ -388,6 +388,7 @@
         fileset = pkgs.lib.fileset.unions [
           ./monitor/proofs/locked_rtc.rs
           ./monitor/src/svm/legacy/rtc.rs
+          ./monitor/src/svm/legacy/rtc
         ];
       };
       proofSources.ivrs = pkgs.lib.fileset.toSource {
