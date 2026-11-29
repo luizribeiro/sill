@@ -102,6 +102,7 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing):
             command(DRIVER, b"sillctl status", b"state=stopped id=1 reason=1")
             command(DRIVER, b"printf '%s%s\\n' SILL_DRIVER_ alive", b"SILL_DRIVER_alive")
             wait(lambda data: b"\nSILL_MANAGED_APPLICATION_DETACHED\n"
+                 b"\nSILL_MANAGED_OPERATOR_STOP id=1\n"
                  b"\nSILL_MANAGED_QEMU_TLB_FLUSH_CONFIRMED\n"
                  b"\nSILL_MANAGED_APPLICATION_SCRUBBED pages=65536\n" in data,
                  "ordered Application detach, flush and full scrub", "monitor")
