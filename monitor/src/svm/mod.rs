@@ -18,6 +18,7 @@ pub(crate) mod clock;
 mod console_output;
 pub(crate) mod demand;
 mod exits;
+mod firmware_apic;
 mod firmware_pci;
 mod gpr;
 mod io;
@@ -121,6 +122,10 @@ pub fn run(
         );
     }
     initialize_svm();
+    let mut firmware_apic = match &boot {
+        GuestBoot::Firmware(rom) => Some(firmware_apic::FirmwareApic::new(*rom)),
+        GuestBoot::Linux(_) => None,
+    };
     let mut firmware_pci =
         matches!(boot, GuestBoot::Firmware(_)).then(firmware_pci::PciConfig::default);
     let virtual_legacy = roles.len() > 1 || matches!(boot, GuestBoot::Firmware(_));
@@ -437,8 +442,16 @@ pub fn run(
                 vmcb.finish_io(io, value);
                 continue;
             }
+            let firmware_result = firmware_apic
+                .as_mut()
+                .map_or(Ok(false), |apic| apic.handle(vmcb, role_regs));
+            if matches!(firmware_result, Ok(true)) {
+                continue;
+            }
             if (!virtual_legacy || !role_legacy.handle(vmcb, role_regs))
-                && let Err(reason) = demand_result.and_then(|_| exits::handle(vmcb, role_regs))
+                && let Err(reason) = firmware_result
+                    .and(demand_result)
+                    .and_then(|_| exits::handle(vmcb, role_regs))
             {
                 stopped[role.slot()] = true;
                 if concurrent_applications && role.is_application() {
