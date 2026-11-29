@@ -52,7 +52,7 @@ def attachment_number(value):
 
 @contextmanager
 def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_bytes, *,
-                         save=None, limit=None, driver_failure=None):
+                         save=None, limit=None, driver_failure=None, state_fd=None):
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         port = probe.getsockname()[1]
@@ -68,10 +68,14 @@ def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_
     if store is not None:
         profile.append("sill.block.store")
         network.extend(store.qemu_options())
+    descriptors = store.fds if store is not None else ()
+    if state_fd is not None:
+        # Keep the existing flock alive if this launcher dies before QEMU.
+        descriptors += (state_fd,)
     token = secrets.token_bytes(32)
     with guest(
         qemu, monitor, ("driver", "application"), profile,
-        extra_options=network, output=sys.stderr, pass_fds=store.fds if store is not None else (),
+        extra_options=network, output=sys.stderr, pass_fds=descriptors,
     ) as (process, paths, qmp):
         with phase("Driver boot and credentials", limit) as deadline:
             with connect(paths["driver"], process, deadline) as driver:
@@ -96,9 +100,9 @@ def activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_
         yield process, image_id, port, paths["application"]
 
 
-def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=None):
+def run(qemu, monitor, image, read_only, store, image_id, disk_bytes, *, save=None, state_fd=None):
     with activated_attachment(qemu, monitor, image, read_only, store, image_id, disk_bytes,
-                              save=save) as (process, image_id, port, console):
+                              save=save, state_fd=state_fd) as (process, image_id, port, console):
         print(f"Attached image {image_id} via management port {port}", flush=True)
         print(f"Application console {console}", flush=True)
         return process.wait()
@@ -113,7 +117,8 @@ def replay(qemu, monitor, state_fd, resources):
     store = resources.enter_context(claim_store(saved.store))
     if store.path != saved.store or store.uuid() != saved.store_uuid:
         raise ValueError("the saved Driver store identity changed")
-    return run(qemu, monitor, None, saved.read_only, store, saved.image_id, saved.disk_bytes)
+    return run(qemu, monitor, None, saved.read_only, store, saved.image_id, saved.disk_bytes,
+               state_fd=state_fd)
 
 
 def launch(args, resources):
@@ -146,7 +151,7 @@ def launch(args, resources):
             ) from error
 
     return run(args.qemu, args.monitor, image, read_only, store, args.attachment_id, disk_bytes,
-               save=save)
+               save=save, state_fd=state_fd)
 
 
 def main():
