@@ -15,7 +15,10 @@ fn completes_transmit_when_peer_is_offline_without_replaying_the_frame() {
     tx.descriptor(&mut sender, 0, 0x800, (12 + FRAME.len()) as u32, 0, 0);
     tx.publish(&mut sender, 0);
 
-    assert_eq!(link.service([Some(&mut sender), None]), [Ok(()), Ok(())]);
+    assert_eq!(
+        link.service([Some(&mut sender), None, None], false),
+        [Ok(()); 3]
+    );
     assert_eq!(tx.used_index(&sender), 1);
 
     let rx = QueueFixture::init(link.interface(1), 0, 0x100);
@@ -25,8 +28,8 @@ fn completes_transmit_when_peer_is_offline_without_replaying_the_frame() {
     rx.publish(&mut receiver, 0);
 
     assert_eq!(
-        link.service([Some(&mut sender), Some(&mut receiver)]),
-        [Ok(()), Ok(())]
+        link.service([Some(&mut sender), Some(&mut receiver), None], false),
+        [Ok(()); 3]
     );
     assert_eq!(rx.used_index(&receiver), 0);
 }

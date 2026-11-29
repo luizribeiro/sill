@@ -14,6 +14,7 @@ pub(super) struct Network {
     link: NetLink,
     upstream: upstream::Upstream,
     storage_mailbox: bool,
+    concurrent_applications: bool,
 }
 
 impl mmio::Device for Net {
@@ -29,12 +30,13 @@ impl mmio::Device for Net {
 }
 
 impl Network {
-    pub fn discover(storage_mailbox: bool) -> Option<Self> {
+    pub fn discover(storage_mailbox: bool, concurrent_applications: bool) -> Option<Self> {
         let upstream = upstream::Upstream::discover(virtual_irq(GuestRole::Driver))?;
         Some(Self {
             link: NetLink::new(),
             upstream,
             storage_mailbox,
+            concurrent_applications,
         })
     }
 
@@ -49,13 +51,19 @@ impl Network {
         legacy: &mut Legacy,
         runnable: impl Fn(GuestRole) -> bool,
     ) {
-        let ram = [GuestRole::Driver, GuestRole::Application].map(|role| {
-            runnable(role).then(|| {
+        let ram = [
+            GuestRole::Driver,
+            GuestRole::Application,
+            GuestRole::ApplicationPeer,
+        ]
+        .map(|role| {
+            let present = role != GuestRole::ApplicationPeer || self.concurrent_applications;
+            (present && runnable(role)).then(|| {
                 // SAFETY: The eager guests have distinct reserved RAM and none is executing.
                 unsafe { guest_ram(role, self.storage_mailbox) }
             })
         });
-        for result in self.link.service(ram) {
+        for result in self.link.service(ram, self.concurrent_applications) {
             if let Err(error) = result {
                 let _ = writeln!(Serial, "SILL_NET_ERROR {error:?}");
             }

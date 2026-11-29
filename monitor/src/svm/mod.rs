@@ -113,7 +113,8 @@ pub fn run(
     let xstate = virtual_legacy.then(XstatePolicy::detect);
     let mut quantum = preemption.then(quantum::Quantum::initialize);
     let mut network = networking.then(|| {
-        network::Network::discover(storage_mailbox).expect("missing QEMU upstream NIC at 00:05.0")
+        network::Network::discover(storage_mailbox, concurrent_applications)
+            .expect("missing QEMU upstream NIC at 00:05.0")
     });
     let mut storage = storage_mailbox.then(|| {
         storage::initialize(
