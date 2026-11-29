@@ -138,9 +138,12 @@ pub fn initialize_guest(role: GuestRole, leaf_tables: Option<usize>) -> TableAdd
     initialize_tables(tables, role, leaf_tables)
 }
 
-pub(super) fn initialize_firmware(rom: FirmwareRom) -> TableAddresses {
-    let role = GuestRole::Single;
-    // SAFETY: The single firmware vCPU owns these unpublished tables and port bitmap.
+pub(super) fn initialize_firmware(
+    owner: super::firmware_role::FirmwareRole,
+    rom: FirmwareRom,
+) -> TableAddresses {
+    let role = owner.owner();
+    // SAFETY: The sole firmware vCPU owns these unpublished tables and port bitmap.
     let (tables, firmware, io) = unsafe {
         (
             &mut *addr_of_mut!(NPT[role.slot()].0),

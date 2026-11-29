@@ -166,6 +166,14 @@ pub fn run(
             "concurrent Applications require a distinct ASID for every guest"
         );
     }
+    if let Some((owner, _)) = boot.firmware {
+        assert!(owner.admitted(roles), "invalid firmware guest roles");
+        assert!(
+            !owner.owns(GuestRole::Application)
+                || __cpuid_count(0x8000_000a, 0).ebx > owner.asid().get(),
+            "firmware Application requires its own ASID"
+        );
+    }
     let _host_nx = initialize_svm();
     let mut firmware_apic = boot
         .firmware
@@ -244,24 +252,27 @@ pub fn run(
     for (index, &role) in roles.iter().enumerate() {
         // SAFETY: Guest roles select distinct page-aligned slots owned by this loop.
         let vmcb = unsafe { &mut *addr_of_mut!(VMCBS[role.slot()].0) };
-        let entry = match boot.firmware {
-            None => boot.linux[index],
-            Some((owner, rom)) => {
-                assert_eq!(roles, &[GuestRole::Single]);
-                legacy[role.slot()].configure_firmware_rtc(
-                    crate::memory::GUEST_SIZE,
-                    firmware_rate.expect("firmware requires a calibrated TSC"),
-                );
-                let tables = tables::initialize_firmware(rom);
-                #[cfg(feature = "firmware-vars")]
-                if let Some(flash) = &firmware_flash {
-                    flash.publish_array();
-                }
-                vmcb.initialize_reset(tables.io, tables.msrs, tables.nested, false, owner.asid());
-                registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);
-                continue;
+        if let Some((owner, rom)) = boot.firmware.filter(|(owner, _)| owner.owns(role)) {
+            legacy[role.slot()].configure_firmware_rtc(
+                crate::memory::GUEST_SIZE,
+                firmware_rate.expect("firmware requires a calibrated TSC"),
+            );
+            let tables = tables::initialize_firmware(owner, rom);
+            #[cfg(feature = "firmware-vars")]
+            if let Some(flash) = &firmware_flash {
+                flash.publish_array();
             }
-        };
+            vmcb.initialize_reset(
+                tables.io,
+                tables.msrs,
+                tables.nested,
+                preemption.is_some(),
+                owner.asid(),
+            );
+            registers[role.slot()].rdx = u64::from(__cpuid_count(1, 0).eax);
+            continue;
+        }
+        let entry = boot.linux[index];
         if entry == 0
             && let Some(device) = application_lifecycle(&mut lifecycle, role)
         {
