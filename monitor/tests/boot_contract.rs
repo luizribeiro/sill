@@ -10,7 +10,7 @@ mod uart;
 use linux_image::LinuxImage;
 use memory::{
     DUAL_GUEST_END, GUEST_BASE, GUEST_END, GUEST_SIZE, GuestRam, GuestRole, HUGE_PAGE_SIZE,
-    guest_page_directory,
+    MAX_GUESTS, guest_page_directory,
 };
 
 const INITRD_SIZE: usize = 0x15000;
@@ -111,6 +111,14 @@ fn boot_options_preserve_single_and_require_extra_ram_for_dual() {
     let roles = boot_options::roles(b"sill.bin \tsill.dual\n");
     assert_eq!(roles, &[GuestRole::Driver, GuestRole::Application]);
     assert_eq!(boot_options::guest_ram_end(roles), DUAL_GUEST_END);
+}
+
+#[test]
+fn two_applications_require_a_third_distinct_ram_window() {
+    let roles = boot_options::roles(b"sill.dual sill.apps=2");
+    assert_eq!(roles.len(), MAX_GUESTS);
+    assert_eq!(roles[MAX_GUESTS - 1], GuestRole::ApplicationPeer);
+    assert_eq!(boot_options::guest_ram_end(roles), 896 * 1024 * 1024);
 }
 
 #[test]

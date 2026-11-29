@@ -150,7 +150,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         boot_options::block_read_only(arguments, storage_mailbox && disk_smoke.is_none());
     let preemption = boot_options::has_argument(arguments, b"sill.preempt");
     assert!(
-        !preemption || roles.len() == 2,
+        !preemption || roles.len() >= 2,
         "sill.preempt requires sill.dual"
     );
     assert!(
@@ -188,9 +188,17 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let managed = boot_options::has_argument(arguments, b"sill.manage");
     assert!(!managed || guest_serial, "sill.manage requires sill.serial");
+    assert!(
+        !managed || roles.len() == 2,
+        "sill.manage requires one Application slot"
+    );
     let locked_application_io = boot_options::locked_application_io(
         arguments,
-        roles.len() == 2 && !networking && !storage_mailbox && !demand && !smp,
+        roles.len() >= 2 && !networking && !storage_mailbox && !demand && !smp,
+    );
+    assert!(
+        roles.len() != memory::MAX_GUESTS || (guest_serial && locked_application_io),
+        "sill.apps=2 requires independent serial consoles and locked Application I/O"
     );
     let managed_reuse = boot_options::has_argument(arguments, b"sill.manage.reuse");
     assert!(

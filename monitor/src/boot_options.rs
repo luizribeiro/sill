@@ -1,10 +1,20 @@
 #[path = "boot_options/demand_budget.rs"]
 pub(crate) mod demand_budget;
 
-use crate::memory::{DUAL_GUEST_END, GUEST_END, GuestRole};
+use crate::memory::{GUEST_END, GUEST_SIZE, GuestRole};
 
 pub fn roles(arguments: &[u8]) -> &'static [GuestRole] {
-    if has_argument(arguments, b"sill.dual") {
+    if has_argument(arguments, b"sill.apps=2") {
+        assert!(
+            has_argument(arguments, b"sill.dual"),
+            "sill.apps=2 requires sill.dual"
+        );
+        &[
+            GuestRole::Driver,
+            GuestRole::Application,
+            GuestRole::ApplicationPeer,
+        ]
+    } else if has_argument(arguments, b"sill.dual") {
         &[GuestRole::Driver, GuestRole::Application]
     } else {
         &[GuestRole::Single]
@@ -18,11 +28,8 @@ pub fn has_argument(arguments: &[u8], name: &[u8]) -> bool {
 }
 
 pub fn guest_ram_end(roles: &[GuestRole]) -> usize {
-    if roles.contains(&GuestRole::Application) {
-        DUAL_GUEST_END
-    } else {
-        GUEST_END
-    }
+    let last_slot = roles.iter().map(|role| role.slot()).max().unwrap_or(0);
+    GUEST_END + last_slot * GUEST_SIZE
 }
 
 pub(crate) struct DiskSmoke<'a> {
