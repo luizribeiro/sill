@@ -311,7 +311,12 @@ pub fn run(
                 }
                 continue;
             }
-            if demand_application && demand::handle(role, vmcb) {
+            let demand_result = if demand_application {
+                demand::handle(role, vmcb)
+            } else {
+                Ok(false)
+            };
+            if matches!(demand_result, Ok(true)) {
                 continue;
             }
             if network
@@ -324,7 +329,7 @@ pub fn run(
                 continue;
             }
             if (!virtual_legacy || !role_legacy.handle(vmcb, role_regs))
-                && let Err(reason) = exits::handle(vmcb, role_regs)
+                && let Err(reason) = demand_result.and_then(|_| exits::handle(vmcb, role_regs))
             {
                 stopped[role.slot()] = true;
                 if role == GuestRole::Application

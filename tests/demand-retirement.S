@@ -44,9 +44,29 @@ next_byte:
 printed:
     test ebp, ebp
     jz stopped
+    .ifdef SILL_RETIRE_EXHAUST_APP
+    cmp ebp, 2
+    je failed
+    .endif
     jmp driver
 stopped:
+    .ifdef SILL_RETIRE_EXHAUST_APP
+    cmp dword ptr [0x02000000], 0x12345678
+    jne invalid_budget
+    inc dword ptr [0x02000000]
+    cmp dword ptr [0x02000000], 0x12345679
+    jne invalid_budget
+    mov dword ptr [0x02001000], 1
+invalid_budget:
+    mov ebp, 2
+    mov esi, offset invalid_budget_message
+    jmp print
+failed:
     ud2
+invalid_budget_message: .asciz "SILL_DEMAND_TEST_BUDGET_INVALID\n"
+    .else
+    ud2
+    .endif
 
 driver_argument: .ascii "sill.role=driver "
 driver_argument_end:

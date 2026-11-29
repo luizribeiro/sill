@@ -7,6 +7,7 @@ const SHUTDOWN: u64 = 0x7f;
 #[derive(Debug)]
 pub(super) enum GuestExit {
     Shutdown,
+    BackingLimit,
     UnsupportedIo,
     Unhandled,
 }

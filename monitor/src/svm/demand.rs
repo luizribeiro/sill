@@ -15,7 +15,7 @@ use crate::{
     serial::Serial,
 };
 
-use super::{PAGE_SIZE, Vmcb};
+use super::{PAGE_SIZE, Vmcb, exits::GuestExit};
 
 const APP: GuestRole = GuestRole::Application;
 
@@ -57,20 +57,22 @@ pub(crate) fn write(gpa: usize, data: &[u8]) -> Result<(), &'static str> {
     Ok(())
 }
 
-pub(super) fn handle(role: GuestRole, vmcb: &Vmcb) -> bool {
+pub(super) fn handle(role: GuestRole, vmcb: &Vmcb) -> Result<bool, GuestExit> {
     let Some(fault) =
         classifier::classify(role, vmcb.exit_code(), vmcb.exit_info1(), vmcb.exit_info2())
     else {
-        return false;
+        return Ok(false);
     };
-    if !frames::map(fault.page_index, frames::RAM).is_ok_and(|(_, newly_mapped)| newly_mapped) {
-        return false;
+    match frames::map(fault.page_index, frames::RAM) {
+        Ok((_, true)) => {}
+        Err(frames::MapError::Limit) => return Err(GuestExit::BackingLimit),
+        _ => return Ok(false),
     }
     let faults = FAULTS.fetch_add(1, Ordering::Relaxed) + 1;
     if faults <= 16 || faults.is_power_of_two() {
         report();
     }
-    true
+    Ok(true)
 }
 
 pub(super) fn report() {
