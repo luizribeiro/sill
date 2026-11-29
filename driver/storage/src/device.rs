@@ -56,13 +56,23 @@ pub fn serve_mailbox(attachment: Option<u64>, volume: Volume) -> io::Result<()> 
     Device::open()?.bind(attachment, volume)?.serve()
 }
 
+pub fn serve_peer_mailbox(attachment: Option<u64>, volume: Volume) -> io::Result<()> {
+    Device::open_path("/dev/sill-storage-peer")?
+        .bind(attachment, volume)?
+        .serve()
+}
+
 impl Device {
     pub(crate) fn open() -> io::Result<Self> {
+        Self::open_path("/dev/sill-storage")
+    }
+
+    fn open_path(path: &str) -> io::Result<Self> {
         let device = File::options()
             .read(true)
             .write(true)
             .custom_flags(O_NOFOLLOW)
-            .open("/dev/sill-storage")?;
+            .open(path)?;
         device.try_lock()?;
         // SAFETY: The dedicated device exposes exactly one coherent mailbox at offset zero.
         let base = unsafe {

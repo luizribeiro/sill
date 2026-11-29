@@ -70,6 +70,7 @@ fn main() -> io::Result<()> {
             )),
         };
     }
+    let peer = args.next_if(|arg| arg == "--peer-mailbox").is_some();
     let (volume, attachment) = if args.next_if(|arg| arg == "--attach-manifest").is_some() {
         manifest_command::open(args)?
     } else {
@@ -77,7 +78,11 @@ fn main() -> io::Result<()> {
         (image::open_volume(&image, read_only)?, attachment)
     };
 
-    sill_storage::serve_mailbox(attachment, volume)
+    if peer {
+        sill_storage::serve_peer_mailbox(attachment, volume)
+    } else {
+        sill_storage::serve_mailbox(attachment, volume)
+    }
 }
 
 #[cfg(test)]

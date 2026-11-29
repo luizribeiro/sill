@@ -14,7 +14,7 @@ pub mod upload;
 pub use attachment::{
     AttachmentManifest, AttachmentPublication, MANIFEST_NAME, import_attachment, open_attachment,
 };
-pub use device::serve_mailbox;
+pub use device::{serve_mailbox, serve_peer_mailbox};
 pub use import::import_raw;
 pub use mailbox::{MAILBOX_SIZE, Mailbox, MailboxSession};
 
