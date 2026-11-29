@@ -65,6 +65,8 @@ Create returns `id=1`. Connect to the `application` socket and wait for the Linu
 
 Run `nix build -L .#checks.x86_64-linux.managed-lifecycle .#checks.x86_64-linux.lifecycle-proof` for the QEMU lifecycle check and the Rust policy proof.
 
+After building the managed image, use `nix develop --command python3 tests/qemu-lifecycle.py result/sill-monitor.bin --timings` to measure Create through the first successful Application shell command. Run it several times with the same image and host load to compare QEMU results. The monitor prepares the image before Create, so this interval measures activation and boot.
+
 ## Build and check
 
 Enter `nix develop` for the pinned toolchain and Git hooks. The boot image build creates `result/sill-monitor.bin` and `result/sill-monitor.elf`. The flake checks cover direct and nested Linux boot, loopback HTTP, file-backed virtio block I/O, monitor contracts, and pre-commit linting.

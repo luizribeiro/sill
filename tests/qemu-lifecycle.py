@@ -56,10 +56,12 @@ def exercise(process, paths, qmp, deadline):
             command(DRIVER, b"sillctl status", b"state=empty id=0 reason=0")
             drain_pending(pump, deadline)
             app_may_run = True
+            create_started = time.monotonic()
             command(DRIVER, b"sillctl create", b"create accepted id=1")
             ready(APP)
             print("Application Linux shell ready after Create.", flush=True)
             command(APP, b"printf '%s%s\\n' SILL_APP_ alive", b"SILL_APP_alive")
+            create_to_response = time.monotonic() - create_started
             command(APP, b"sillctl status", b"sillctl: lifecycle ABI unavailable or incompatible", 1)
             command(DRIVER, b"sillctl create", b"sillctl: invalid lifecycle state", 1)
             command(DRIVER, b"sillctl status", b"state=running id=1 reason=0")
@@ -76,6 +78,7 @@ def exercise(process, paths, qmp, deadline):
             for role, data in output.items():
                 print(f"--- {role} ---\n{data[-8192:].decode(errors='replace')}", flush=True)
             raise
+    return create_to_response
 
 
 def main():
@@ -83,16 +86,19 @@ def main():
     parser.add_argument("boot_image")
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
     parser.add_argument("--timeout", type=float, default=600)
+    parser.add_argument("--timings", action="store_true", help="report create to first Application shell response")
     args = parser.parse_args()
     if not math.isfinite(args.timeout) or args.timeout <= 0:
         parser.error("--timeout must be a finite positive number")
 
     try:
         with guest(args.qemu, args.boot_image, (DRIVER, APP), ("sill.manage",)) as (process, paths, qmp):
-            exercise(process, paths, qmp, time.monotonic() + args.timeout)
+            create_to_response = exercise(process, paths, qmp, time.monotonic() + args.timeout)
     except (OSError, RuntimeError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified Driver-controlled lifecycle and continuing Driver shell.")
+    if args.timings:
+        print(f"timing create_to_application_response={create_to_response * 1000:.3f} ms")
 
 
 if __name__ == "__main__":
