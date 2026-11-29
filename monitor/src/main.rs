@@ -4,6 +4,8 @@
 mod boot_options;
 mod boot_ram;
 mod boot_verification;
+#[path = "amdvi/ivrs.rs"]
+mod ivrs;
 mod linux;
 mod memory;
 mod multiboot2;
@@ -150,27 +152,21 @@ fn load_linux(
 }
 
 fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootProfile<'_> {
-    assert_eq!(
-        boot_magic, 0x2badb002,
-        "expected Multiboot v1 boot information"
-    );
-    assert!(boot_info != 0 && boot_info.is_multiple_of(4) && boot_info <= (1 << 30) - 20);
-    // SAFETY: The bootloader provides the first five aligned fields at this address.
-    let info = unsafe { &*(boot_info as *const [u32; 5]) };
-    assert!(info[0] & 1 != 0, "Multiboot memory size is required");
-    let physical_end = 0x100000 + u64::from(info[2]) * 1024;
-    let length = if info[0] & (1 << 2) == 0 {
-        0
+    let v2 = (boot_magic == multiboot2::MAGIC).then(|| {
+        assert!(svm::platform::is_qemu_tcg(), "Multiboot2 requires QEMU TCG");
+        // SAFETY: The boot entry supplies the pointer from the trusted bootloader.
+        unsafe { boot_verification::v2::read(boot_info) }
+    });
+    let (length, physical_end) = if let Some(v2) = &v2 {
+        let arguments = v2.command();
+        assert!(
+            arguments.len() < command.len(),
+            "Multiboot2 command line is too long"
+        );
+        command[..arguments.len()].copy_from_slice(arguments);
+        (arguments.len(), 0)
     } else {
-        // SAFETY: The flagged pointer comes from the Multiboot loader.
-        unsafe {
-            read_boot_string(
-                info[4] as usize,
-                physical_end.min(1 << 30) as usize,
-                command,
-                "command line",
-            )
-        }
+        multiboot1_command(boot_magic, boot_info, command)
     };
     let arguments = &command[..length];
     let roles = boot_options::roles(arguments);
@@ -188,7 +184,7 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
     );
     let backing_roles = if shared_demand { &roles[..2] } else { roles };
     assert!(
-        physical_end >= boot_options::guest_ram_end(backing_roles) as u64,
+        v2.is_some() || physical_end >= boot_options::guest_ram_end(backing_roles) as u64,
         "insufficient guest RAM"
     );
     let networking = boot_options::has_argument(arguments, b"sill.net");
@@ -311,7 +307,10 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         !managed_reuse || (roles.len() == 2 && !networking && !storage_mailbox),
         "sill.manage.reuse requires one CPU-only Application slot"
     );
-    if firmware.is_some()
+    if let Some(v2) = &v2 {
+        // SAFETY: The trusted bootloader describes initialized PC firmware RAM.
+        unsafe { boot_verification::v2::verify(v2, boot_info, backing_roles) };
+    } else if firmware.is_some()
         || smp
         || locked_application_io
         || demand
@@ -368,6 +367,32 @@ fn boot_selection(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> BootPr
         locked_application_io,
         managed_reuse,
     }
+}
+
+fn multiboot1_command(boot_magic: u32, boot_info: u32, command: &mut [u8]) -> (usize, u64) {
+    assert_eq!(
+        boot_magic, 0x2badb002,
+        "expected Multiboot v1 boot information"
+    );
+    assert!(boot_info != 0 && boot_info.is_multiple_of(4) && boot_info <= (1 << 30) - 20);
+    // SAFETY: The bootloader provides the first five aligned fields at this address.
+    let info = unsafe { &*(boot_info as *const [u32; 5]) };
+    assert!(info[0] & 1 != 0, "Multiboot memory size is required");
+    let physical_end = 0x100000 + u64::from(info[2]) * 1024;
+    let length = if info[0] & (1 << 2) == 0 {
+        0
+    } else {
+        // SAFETY: The flagged pointer comes from the Multiboot loader.
+        unsafe {
+            read_boot_string(
+                info[4] as usize,
+                physical_end.min(1 << 30) as usize,
+                command,
+                "command line",
+            )
+        }
+    };
+    (length, physical_end)
 }
 
 unsafe fn read_boot_string(address: usize, end: usize, bytes: &mut [u8], object: &str) -> usize {

@@ -10,6 +10,26 @@ multiboot_header:
     .long monitor_end
     .long boot32
 
+.balign 8
+multiboot2_header:
+    .long 0xe85250d6
+    .long 0
+    .long multiboot2_end - multiboot2_header
+    .long -(0xe85250d6 + multiboot2_end - multiboot2_header)
+    .short 2, 0
+    .long 24
+    .long multiboot2_header
+    .long monitor_start
+    .long monitor_load_end
+    .long monitor_end
+    .short 3, 0
+    .long 12
+    .long boot32
+    .balign 8
+    .short 0, 0
+    .long 8
+multiboot2_end:
+
 .section .text.boot,"ax"
 .code32
 .global boot32
