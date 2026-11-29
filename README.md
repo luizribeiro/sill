@@ -178,6 +178,18 @@ Run the second command after stopping the first launch. Both commands attach the
 
 Run `nix build -L .#checks.x86_64-linux.paired-storage-replay` for the saved-state check.
 
+To start a versioned release with those same two disks, stop the earlier launch and select a paired storage bundle in the same state directory.
+
+```sh
+nix build .#appliance-paired-storage-bundle --out-link paired-release
+nix run .#appliance-update -- ./paired-state ./paired-release
+nix run .#appliance-run -- ./paired-state
+```
+
+Keep an output link for each retained release. The updater checks both Linux guests and both attachments with a disposable store. After an update failure, the previous release remains selected. The launcher keeps the state directory and operator store leased throughout the launch and waits for both disk claims before publishing the private consoles. Use the same Driver Create commands to start the guests.
+
+Run `nix build -L .#checks.x86_64-linux.appliance-paired-storage-rollback` to verify rollback and recovery of both operator disks.
+
 ## Start and stop the Application VM
 
 Run `nix build .#managed-image`, then use the QEMU command above with `sill.manage` added inside the `-append` quotes. Sill loads the bundled Application image into its fixed RAM slot before it starts the Driver. The Application stays idle until an operator starts it.
