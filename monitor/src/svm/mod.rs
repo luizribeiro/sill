@@ -121,9 +121,10 @@ pub fn run(
         .expect("missing QEMU upstream NIC at 00:05.0")
     });
     let mut storage = storage_mailbox.then(|| {
-        storage::initialize(
+        storage::Ports::new(
             tsc_khz.expect("storage requires a TSC rate"),
-            storage_read_only,
+            MailboxLayout::Single,
+            [storage_read_only; 2],
         )
     });
     let pata = driver_pata.then(|| pata::Pata::initialize(preemption));
@@ -273,10 +274,8 @@ pub fn run(
                             runnable(candidate, &stopped, lifecycle.as_ref())
                         });
                     }
-                    if role == GuestRole::Application
-                        && let Some(storage) = &mut storage
-                    {
-                        storage::poll(storage, role_legacy);
+                    if let Some(storage) = &mut storage {
+                        storage::poll(storage, role, role_legacy);
                     }
                     if role == GuestRole::Driver
                         && pata.as_ref().is_some_and(pata::Pata::take_interrupt)

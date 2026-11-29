@@ -3,7 +3,7 @@ mod startup;
 use core::{cell::Cell, fmt::Write};
 
 use crate::{
-    memory::{GuestRam, GuestRole, STORAGE_MAILBOX_GPA, STORAGE_MAILBOX_SIZE},
+    memory::{GuestRam, GuestRole, STORAGE_MAILBOX_SIZE, storage_layout::MailboxLayout},
     serial::Serial,
     virtio::{BlockMailbox, MAILBOX_SIZE, MailboxMemory},
 };
@@ -33,22 +33,37 @@ impl mmio::Device for BlockMailbox<'_> {
     }
 }
 
-pub(super) fn initialize(tsc_khz: u64, read_only: bool) -> BlockMailbox<'static> {
-    let mailbox = memory();
-    let mut block = if read_only {
-        BlockMailbox::with_read_only(CAPACITY_SECTORS, mailbox, true)
-    } else {
-        BlockMailbox::new(CAPACITY_SECTORS, mailbox)
-    };
-    block.set_timeout_ticks(tsc_khz * REQUEST_TIMEOUT_MS);
-    block
+pub(super) struct Ports([Option<BlockMailbox<'static>>; 2]);
+
+impl Ports {
+    pub(super) fn new(tsc_khz: u64, layout: MailboxLayout, read_only: [bool; 2]) -> Self {
+        let applications = [GuestRole::Application, GuestRole::ApplicationPeer];
+        Self(core::array::from_fn(|index| {
+            let mailbox = memory(layout, applications[index])?;
+            let mut block = if read_only[index] {
+                BlockMailbox::with_read_only(CAPACITY_SECTORS, mailbox, true)
+            } else {
+                BlockMailbox::new(CAPACITY_SECTORS, mailbox)
+            };
+            block.set_timeout_ticks(tsc_khz * REQUEST_TIMEOUT_MS);
+            Some(block)
+        }))
+    }
+
+    fn by_role(&mut self, role: GuestRole) -> Option<&mut BlockMailbox<'static>> {
+        if !role.is_application() {
+            return None;
+        }
+        self.0[role.slot() - GuestRole::Application.slot()].as_mut()
+    }
 }
 
-fn memory() -> &'static MailboxMemory {
-    let address = GuestRam::for_role(GuestRole::Driver).base + STORAGE_MAILBOX_GPA;
+fn memory(layout: MailboxLayout, role: GuestRole) -> Option<&'static MailboxMemory> {
+    let range = layout.range(role)?;
+    let address = GuestRam::for_role(GuestRole::Driver).base + range.start;
     // SAFETY: Linux loading zeroes this aligned reserved range before either
     // guest runs. The monitor and Driver observe the mailbox protocol.
-    unsafe { &*(address as *const MailboxMemory) }
+    Some(unsafe { &*(address as *const MailboxMemory) })
 }
 
 pub(super) struct Startup {
@@ -56,6 +71,7 @@ pub(super) struct Startup {
     limit: u64,
     read_only: bool,
     offered: Cell<bool>,
+    mailbox: &'static MailboxMemory,
 }
 
 impl Startup {
@@ -65,6 +81,8 @@ impl Startup {
             limit: tsc_khz * STARTUP_TIMEOUT_MS,
             read_only,
             offered: Cell::new(false),
+            mailbox: memory(MailboxLayout::Single, GuestRole::Application)
+                .expect("primary mailbox"),
         };
         if !select {
             startup.offer(FIXTURE_IMAGE_ID);
@@ -73,7 +91,7 @@ impl Startup {
     }
 
     fn offer(&self, image: u64) {
-        memory().offer_attachment(
+        self.mailbox.offer_attachment(
             startup::EPOCH,
             image,
             CAPACITY_SECTORS * 512,
@@ -84,7 +102,7 @@ impl Startup {
 
     pub(super) fn state(&self) -> StartupState {
         let now = timestamp();
-        let mailbox = memory();
+        let mailbox = self.mailbox;
         let (acknowledged, selected) = if self.offered.get() {
             (mailbox.acknowledged_epoch(), 0)
         } else {
@@ -101,9 +119,12 @@ impl Startup {
     }
 }
 
-pub(super) fn poll(device: &mut BlockMailbox<'_>, legacy: &mut Legacy) {
+pub(super) fn poll(ports: &mut Ports, role: GuestRole, legacy: &mut Legacy) {
+    let Some(device) = ports.by_role(role) else {
+        return;
+    };
     // SAFETY: This loop owns the application's stopped guest RAM.
-    let ram = unsafe { guest_ram(GuestRole::Application, None) };
+    let ram = unsafe { guest_ram(role, None) };
     if let Err(error) = device.poll(ram, timestamp()) {
         let _ = writeln!(Serial, "SILL_STORAGE_ERROR {error:?}");
     }
@@ -111,14 +132,17 @@ pub(super) fn poll(device: &mut BlockMailbox<'_>, legacy: &mut Legacy) {
 }
 
 pub(super) fn handle(
-    device: &mut BlockMailbox<'_>,
+    ports: &mut Ports,
     role: GuestRole,
     vmcb: &mut Vmcb,
     registers: &mut Registers,
 ) -> bool {
-    if role != GuestRole::Application || vmcb.exit_code() != 0x400 {
+    if vmcb.exit_code() != 0x400 {
         return false;
     }
+    let Some(device) = ports.by_role(role) else {
+        return false;
+    };
     // SAFETY: MMIO decoding uses the stopped application's RAM.
     let ram = unsafe { guest_ram(role, None) };
     mmio::handle(vmcb, registers, ram, device).is_some()
