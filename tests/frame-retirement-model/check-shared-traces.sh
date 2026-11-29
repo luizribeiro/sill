@@ -40,6 +40,7 @@ for trace in "$output"/traces/*.trace; do
         pending_trace=$trace
     fi
 done
+echo "Production shared retirement matched every projected trace."
 
 test -n "$pending_trace"
 mapping=$work/monitor/src/svm/demand/shared/mapping.rs
@@ -50,4 +51,8 @@ if check "$work/early-release" "$pending_trace" > "$output/early-release.log" 2>
     echo "the early-release mutation passed a pending trace" >&2
     exit 1
 fi
-grep -F 'trace conformance mismatch after Scrub' "$output/early-release.log"
+if ! grep -Fq 'trace conformance mismatch after Scrub' "$output/early-release.log"; then
+    cat "$output/early-release.log" >&2
+    exit 1
+fi
+echo "The deliberate early-release mutation was rejected after Scrub."
