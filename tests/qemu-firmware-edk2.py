@@ -17,12 +17,15 @@ FW_CFG_READY = 0x839BDE
 E820_SCANNED = 0x83E84D
 # The PEI branch taken after the firmware successfully installs permanent RAM.
 PEI_MEMORY_READY = 0x83CEAD
+# OVMF returns here after polling the PM timer through its elapsed-time check.
+PM_TIMER_WAIT_DONE = 0x0FF50A4C
 TARGETS = {
     "pci": (I440FX_ENTRY,),
     "apic": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE),
     "fwcfg": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE, FW_CFG_READY),
     "e820": (I440FX_ENTRY, LAPIC_READ, LAPIC_WRITE, FW_CFG_READY, E820_SCANNED, PEI_MEMORY_READY),
 }
+TARGETS["pm-timer"] = (*TARGETS["e820"], PM_TIMER_WAIT_DONE)
 
 
 def exercise(qemu, image, check):

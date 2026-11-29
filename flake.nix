@@ -542,6 +542,12 @@
               python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin e820
               touch "$out"
             '';
+        firmware-edk2-pm-timer =
+          pkgs.runCommand "sill-firmware-edk2-pm-timer" { nativeBuildInputs = [ pkgs.python3 ]; }
+            ''
+              python3 ${./tests}/qemu-firmware-edk2.py ${pkgs.qemu}/bin/qemu-system-x86_64 ${edk2Image}/sill-monitor.bin pm-timer
+              touch "$out"
+            '';
         uefi-boot-disk = pkgs.callPackage ./nix/uefi-boot-disk-check.nix { disk = uefiBootDisk; };
         management-upload =
           pkgs.runCommand "sill-management-upload" { nativeBuildInputs = [ pkgs.python3 ]; }
