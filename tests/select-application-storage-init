@@ -1,0 +1,20 @@
+#!/bin/busybox sh
+set -eu
+
+test "$1" = application
+while read -r module; do
+  case "$module" in
+    virtio_mmio.ko) insmod "/modules/$module" device=4K@0xf0001000:11 ;;
+    *) insmod "/modules/$module" ;;
+  esac
+done </modules/load
+
+test -b /dev/vda
+mkdir -p /sys
+mount -t sysfs sysfs /sys
+test "$(cat /sys/class/block/vda/ro)" = 1
+dd if=/dev/vda of=/uploaded-application.raw bs=65536 count=16 iflag=direct status=none
+test "$(stat -c %s /uploaded-application.raw)" -eq 1048576
+digest=$(sha256sum /uploaded-application.raw)
+printf '\nSILL_APPLICATION_UPLOADED_IMAGE %s\n' "${digest%% *}"
+exec sleep infinity

@@ -1,0 +1,11 @@
+#!/bin/busybox sh
+set -eu
+umask 077
+
+# This token is public and confined to the pinned QEMU check.
+printf '%032d' 0 > /upload-token
+mkdir -m 0700 /uploaded
+truncate -s 1048576 /another.raw
+/bin/sill-storage --import-attachment 1 /another.raw /uploaded another.raw --read-only
+rm /another.raw
+exec /bin/sill-storage --upload-select-server 10.0.2.15:8081 /uploaded /upload-token --read-only

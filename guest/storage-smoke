@@ -4,6 +4,7 @@ set -efu
 disk=
 read_only=
 readiness=
+selection=
 phase=
 nonce=
 read -r cmdline </proc/cmdline
@@ -12,6 +13,7 @@ for argument in $cmdline; do
     sill.block.disk=*) disk=${argument#*=} ;;
     sill.block.ro=*) read_only=${argument#*=} ;;
     sill.block.ready=*) readiness=${argument#*=} ;;
+    sill.block.select=*) selection=${argument#*=} ;;
     sill.block.phase=*) phase=${argument#*=} ;;
     sill.block.nonce=*) nonce=${argument#*=} ;;
   esac
@@ -123,6 +125,9 @@ case "$1" in
       esac
     done < /modules/load
     wait_for_block /dev/vda
+    if [ "$selection" = 1 ]; then
+      exec sleep infinity
+    fi
     if [ "$read_only" = 1 ]; then
       mkdir -p /sys
       mount -t sysfs sysfs /sys

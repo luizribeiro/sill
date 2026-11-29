@@ -95,6 +95,19 @@
           SILL_GUEST_INITRD = "${uploadGuest}/initramfs.cpio.gz";
         };
       };
+      uploadSelectGuest =
+        (guest.override { driverNetworkInit = ./tests/select-driver-network-init; }).overrideAttrs
+          (old: {
+            postPatch = (old.postPatch or "") + ''
+              install -m 0755 ${./tests/select-application-storage-init} storage-smoke
+            '';
+          });
+      uploadSelectImage = bootImage.override {
+        guestPaths = {
+          SILL_GUEST_KERNEL = "${uploadSelectGuest}/bzImage";
+          SILL_GUEST_INITRD = "${uploadSelectGuest}/initramfs.cpio.gz";
+        };
+      };
       backendStopImage = bootImage.override {
         guestPaths = {
           SILL_GUEST_KERNEL = "${backendStopGuest}/bzImage";

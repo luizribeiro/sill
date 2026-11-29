@@ -9,6 +9,7 @@ mount -t devtmpfs devtmpfs /dev
 role=
 network=
 block=
+block_select=
 serial=
 virtio_device=4K@0xf0000000:10
 read -r cmdline </proc/cmdline
@@ -17,6 +18,7 @@ for argument in $cmdline; do
     sill.role=*) role=${argument#*=} ;;
     sill.network=*) network=${argument#*=} ;;
     sill.block=*) block=${argument#*=} ;;
+    sill.block.select=*) block_select=${argument#*=} ;;
     sill.serial) serial=1 ;;
     virtio_mmio.device=*) virtio_device=${argument#*=} ;;
   esac
@@ -29,7 +31,8 @@ case "$role" in
   *) printf 'Invalid Sill guest role: %s\n' "$role" >&2; exec halt -f ;;
 esac
 
-if [ "$block" = 1 ] && [ -n "$role" ]; then
+if [ "$block" = 1 ] && [ -n "$role" ] &&
+  { [ "$role" != driver ] || [ "$block_select" != 1 ]; }; then
   printf '\n%s\n' "$marker"
   exec /storage-smoke "$role"
 fi
@@ -66,6 +69,10 @@ case "$role" in
     configure_interface eth0 10.0.2.15/24
     configure_interface eth1 192.168.76.1/24
     printf '\n%s\n' "$marker"
+    if [ "$block_select" = 1 ]; then
+      test -x /etc/sill-driver-network-init
+      insmod /modules/sill_storage.ko
+    fi
     if [ -x /etc/sill-driver-network-init ]; then
       exec /etc/sill-driver-network-init
     fi
