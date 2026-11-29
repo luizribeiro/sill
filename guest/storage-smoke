@@ -8,6 +8,7 @@ disk=
 read_only=
 readiness=
 selection=
+pair=
 serial=
 phase=
 nonce=
@@ -18,6 +19,7 @@ for argument in $cmdline; do
     sill.block.ro=*) read_only=${argument#*=} ;;
     sill.block.ready=*) readiness=${argument#*=} ;;
     sill.block.select=*) selection=${argument#*=} ;;
+    sill.block.pair=*) pair=${argument#*=} ;;
     sill.serial) serial=1 ;;
     sill.block.phase=*) phase=${argument#*=} ;;
     sill.block.nonce=*) nonce=${argument#*=} ;;
@@ -103,7 +105,7 @@ case "$1" in
       esac
     done < /modules/load
     wait_for_block /dev/vda
-    if [ "$selection" = 1 ]; then
+    if [ "$selection" = 1 ] || [ "$pair" = 1 ]; then
       if [ "$serial" = 1 ]; then
         exec /console-shell "$1"
       fi

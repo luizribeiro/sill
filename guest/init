@@ -9,22 +9,27 @@ mount -t devtmpfs devtmpfs /dev
 role=
 network=
 block=
+block_pair=
 block_select=
 serial=
 network_peer=
-virtio_device=4K@0xf0000000:10
+set --
 read -r cmdline </proc/cmdline
 for argument in $cmdline; do
   case "$argument" in
     sill.role=*) role=${argument#*=} ;;
     sill.network=*) network=${argument#*=} ;;
     sill.block=*) block=${argument#*=} ;;
+    sill.block.pair=*) block_pair=${argument#*=} ;;
     sill.block.select=*) block_select=${argument#*=} ;;
     sill.serial) serial=1 ;;
     sill.net.peer) network_peer=1 ;;
-    virtio_mmio.device=*) virtio_device=${argument#*=} ;;
+    virtio_mmio.device=*) set -- "$@" "device=${argument#*=}" ;;
   esac
 done
+if [ "$#" -eq 0 ]; then
+  set -- device=4K@0xf0000000:10
+fi
 
 case "$role" in
   '') marker=SILL_LINUX_USERSPACE_READY ;;
@@ -33,8 +38,15 @@ case "$role" in
   *) printf 'Invalid Sill guest role: %s\n' "$role" >&2; exec halt -f ;;
 esac
 
-if [ "$block" = 1 ] && [ -n "$role" ] &&
-  { [ "$role" != driver ] || [ "$block_select" != 1 ]; }; then
+if [ "$block_pair" = 1 ] && [ "$role" = driver ]; then
+  insmod /modules/sill_storage.ko peer=1
+  if [ "$network" != 1 ]; then
+    printf '\n%s\n' "$marker"
+    exec /console-shell "$role"
+  fi
+elif [ "$block" = 1 ] && [ -n "$role" ] &&
+  { [ "$role" != driver ] || [ "$block_select" != 1 ]; } &&
+  { [ "$block_pair" != 1 ] || [ "$network" != 1 ]; }; then
   printf '\n%s\n' "$marker"
   exec /storage-smoke "$role"
 fi
@@ -52,7 +64,7 @@ fi
 
 while read -r module; do
   case "$module" in
-    virtio_mmio.ko) insmod "/modules/$module" "device=$virtio_device" ;;
+    virtio_mmio.ko) insmod "/modules/$module" "$@" ;;
     *) insmod "/modules/$module" ;;
   esac
 done < /modules/load
@@ -63,6 +75,9 @@ configure_interface() {
 }
 
 ip link set lo up
+if [ "$block_pair" = 1 ] && [ "$role" = application ]; then
+  timeout 60 sh -c 'until test -b /dev/vda; do sleep 1; done'
+fi
 if [ "$serial" = 1 ] && [ "$block_select" != 1 ]; then
   /console-shell "$role" &
 fi
