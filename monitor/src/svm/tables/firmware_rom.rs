@@ -15,6 +15,7 @@ const READ_EXECUTE: u64 = 5;
 pub(crate) struct FirmwareRom {
     host: usize,
     size: usize,
+    backing: Option<&'static [u8]>,
 }
 
 impl FirmwareRom {
@@ -27,7 +28,11 @@ impl FirmwareRom {
             && host
                 .checked_add(size)
                 .is_some_and(|end| end <= crate::memory::GUEST_BASE))
-        .then_some(Self { host, size })
+        .then_some(Self {
+            host,
+            size,
+            backing: None,
+        })
     }
 
     pub(crate) fn embedded() -> Option<Self> {
@@ -36,7 +41,10 @@ impl FirmwareRom {
             const BYTES: &[u8] = include_bytes!(env!("SILL_GUEST_FIRMWARE"));
             static ROM: super::Aligned<[u8; BYTES.len()]> =
                 super::Aligned(*include_bytes!(env!("SILL_GUEST_FIRMWARE")));
-            Some(Self::new(ROM.0.as_ptr() as usize, ROM.0.len()).expect("invalid firmware ROM"))
+            let mut rom =
+                Self::new(ROM.0.as_ptr() as usize, ROM.0.len()).expect("invalid firmware ROM");
+            rom.backing = Some(&ROM.0);
+            Some(rom)
         }
         #[cfg(not(feature = "firmware-image"))]
         {
@@ -45,15 +53,42 @@ impl FirmwareRom {
     }
 
     pub(super) fn page(self, guest: usize) -> Option<u64> {
+        Some((self.host + self.offset(guest)?) as u64 | READ_EXECUTE)
+    }
+
+    pub(crate) fn read(self, ram: &[u8], guest: usize) -> Option<u8> {
+        if let Some(offset) = self.offset(guest) {
+            self.backing?.get(offset).copied()
+        } else {
+            ram.get(guest).copied()
+        }
+    }
+
+    fn offset(self, guest: usize) -> Option<usize> {
         let high = ROM_TOP - self.size..ROM_TOP;
         let low = LEGACY_TOP - self.size.min(LEGACY_MAX)..LEGACY_TOP;
-        let offset = if high.contains(&guest) {
-            guest - high.start
+        if high.contains(&guest) {
+            Some(guest - high.start)
         } else if low.contains(&guest) {
-            self.size - (LEGACY_TOP - guest)
+            Some(self.size - (LEGACY_TOP - guest))
         } else {
-            return None;
-        };
-        Some((self.host + offset) as u64 | READ_EXECUTE)
+            None
+        }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn resolves_firmware_aliases_before_eager_ram() {
+    static IMAGE: [u8; PAGE_SIZE] = [0x87; PAGE_SIZE];
+    let mut rom = FirmwareRom::new(PAGE_SIZE, IMAGE.len()).unwrap();
+    rom.backing = Some(&IMAGE);
+    let ram = std::vec![0x34; LEGACY_TOP];
+    let legacy_alias = LEGACY_TOP - PAGE_SIZE;
+    assert_eq!(rom.read(&ram, legacy_alias - 1), Some(0x34));
+    assert_eq!(rom.read(&ram, legacy_alias), Some(0x87));
+    assert_eq!(rom.read(&ram, ROM_TOP - PAGE_SIZE), Some(0x87));
+    assert_eq!(rom.read(&ram, ROM_TOP - PAGE_SIZE - 1), None);
+    assert_eq!(rom.read(&ram, ROM_TOP), None);
+    assert_eq!(rom.read(&ram, LEGACY_TOP), None);
 }
