@@ -31,3 +31,28 @@ fn each_guest_owns_an_inert_rtc_index() {
     assert_eq!(peer.read(0x70), Some(peer_index));
     assert_eq!(peer.read(0x71), peer_data);
 }
+
+#[kani::proof]
+fn firmware_high_memory_registers_preserve_the_guest_extent() {
+    let bytes = u64::from(kani::any::<u32>());
+    let mut firmware = Rtc::firmware(bytes);
+    let mut peer = Rtc::unavailable();
+    let read = |rtc: &mut Rtc, index: u8| {
+        assert!(rtc.write(0x70, index | 0x80));
+        assert_eq!(rtc.read(0x70), Some(index | 0x80));
+        assert!(rtc.write(0x71, kani::any()));
+        rtc.read(0x71).unwrap()
+    };
+    let actual = u64::from(u16::from_le_bytes([
+        read(&mut firmware, 0x34),
+        read(&mut firmware, 0x35),
+    ]));
+    let total_blocks = bytes >> 16;
+    if total_blocks < 256 {
+        assert_eq!(actual, 0);
+    } else {
+        assert_eq!(actual + 256, total_blocks);
+    }
+    assert_eq!(read(&mut peer, 0x34), 0xff);
+    assert_eq!(read(&mut peer, 0x35), 0xff);
+}
