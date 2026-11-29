@@ -1,20 +1,11 @@
 use std::{
-    ffi::{c_char, c_int, c_uint},
-    fs::File,
     io::{self, Read, Write},
     net::TcpStream,
-    os::fd::FromRawFd,
     time::Instant,
 };
 
 use super::protocol::{Status, end, input_error};
 use crate::IMAGE_SIZE;
-
-const MFD_CLOEXEC: c_uint = 1;
-
-unsafe extern "C" {
-    fn memfd_create(name: *const c_char, flags: c_uint) -> c_int;
-}
 
 pub(super) struct DeadlineRead<'a>(pub &'a TcpStream, pub Instant);
 
@@ -29,19 +20,7 @@ impl Read for DeadlineRead<'_> {
     }
 }
 
-pub(super) fn image(input: &mut impl Read) -> Result<File, Status> {
-    // SAFETY: The name is NUL-terminated and the flag needs no other argument.
-    let fd = unsafe { memfd_create(c"sill-upload".as_ptr(), MFD_CLOEXEC) };
-    if fd < 0 {
-        return Err(Status::Unavailable);
-    }
-    // SAFETY: memfd_create returned an owned regular file descriptor.
-    let mut file = unsafe { File::from_raw_fd(fd) };
-    write_image(input, &mut file)?;
-    Ok(file)
-}
-
-fn write_image(input: &mut impl Read, output: &mut impl Write) -> Result<(), Status> {
+pub(super) fn image(input: &mut impl Read, output: &mut impl Write) -> Result<(), Status> {
     let mut block = [0; 16 * 1024];
     let mut remaining = IMAGE_SIZE as usize;
     while remaining != 0 {

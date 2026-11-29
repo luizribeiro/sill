@@ -3,7 +3,7 @@ use std::{
     io::{Cursor, Read},
     num::NonZeroU64,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use crate::IMAGE_SIZE;
@@ -158,6 +158,37 @@ fn publishes_exact_read_only_bytes_after_retrying_a_collision() {
         std::io::ErrorKind::PermissionDenied
     );
     assert_eq!(fs::read_dir(&scratch.0).unwrap().count(), 2);
+}
+
+#[test]
+fn streams_into_private_storage_before_publishing() {
+    struct ObserveEof<'a>(&'a Path, &'a mut bool);
+
+    impl Read for ObserveEof<'_> {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            let entry = fs::read_dir(self.0).unwrap().next().unwrap().unwrap();
+            let size = fs::metadata(entry.path().join("disk.raw")).unwrap().len();
+            assert_eq!(size, IMAGE_SIZE);
+            *self.1 = true;
+            Ok(0)
+        }
+    }
+
+    let (scratch, directory) = Directory::new("streamed");
+    let mut record = header(TOKEN, 0, IMAGE_SIZE as u32);
+    record.resize(record.len() + IMAGE_SIZE as usize, 0x42);
+    let mut observed = false;
+    let mut input = Cursor::new(record).chain(ObserveEof(&scratch.0, &mut observed));
+    assert_eq!(
+        process(
+            &mut input,
+            &directory,
+            &TOKEN,
+            &mut Cursor::new(42u64.to_be_bytes())
+        ),
+        (Status::Success, 42)
+    );
+    assert!(observed);
 }
 
 #[test]

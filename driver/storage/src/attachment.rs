@@ -13,6 +13,7 @@ use std::{
 
 use crate::import::valid_name;
 pub use open::{open_attachment, open_declared_attachment};
+pub(crate) use publish::StagedAttachment;
 pub use publish::{AttachmentPublication, import_attachment};
 
 pub const MANIFEST_NAME: &str = "attachment.meta";

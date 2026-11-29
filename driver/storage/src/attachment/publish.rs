@@ -1,11 +1,15 @@
 use std::{
+    ffi::OsStr,
     fs::{self, File, OpenOptions},
     io::{self, ErrorKind, Write},
     os::unix::fs::OpenOptionsExt,
 };
 
 use super::{AttachmentManifest, MANIFEST_NAME, stage::Stage};
-use crate::{import::owned_directory, import_raw};
+use crate::{
+    import::{owned_directory, valid_name},
+    import_raw,
+};
 
 #[derive(Debug)]
 #[must_use]
@@ -54,6 +58,20 @@ impl StagedAttachment {
             bundle,
             parent,
         })
+    }
+
+    pub(crate) fn create_image(&self, basename: &OsStr) -> io::Result<File> {
+        if !valid_name(basename) || basename == MANIFEST_NAME {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid image name",
+            ));
+        }
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(self.stage.path.join(basename))
     }
 
     pub(crate) fn publish(

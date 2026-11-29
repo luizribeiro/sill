@@ -1,10 +1,11 @@
 use std::{
+    ffi::OsStr,
     fs::File,
     io::{ErrorKind, Read},
     num::NonZeroU64,
 };
 
-use crate::{AttachmentManifest, AttachmentPublication, IMAGE_SIZE, import_attachment};
+use crate::{AttachmentManifest, AttachmentPublication, IMAGE_SIZE, attachment::StagedAttachment};
 
 use super::{protocol::Status, receive};
 
@@ -14,10 +15,20 @@ pub(super) fn attachment(
     read_only: bool,
     entropy: &mut impl Read,
 ) -> (Status, u64) {
-    let source = match receive::image(input) {
-        Ok(image) => image,
-        Err(error) => return (error, 0),
+    const BASENAME: &str = "disk.raw";
+    let Ok(mut staged) = StagedAttachment::new(directory) else {
+        return (Status::Unavailable, 0);
     };
+    let Ok(mut image) = staged.create_image(OsStr::new(BASENAME)) else {
+        return (Status::Unavailable, 0);
+    };
+    if let Err(status) = receive::image(input, &mut image) {
+        return (status, 0);
+    }
+    if image.sync_all().is_err() {
+        return (Status::Unavailable, 0);
+    }
+    drop(image);
     for _ in 0..4 {
         let mut bytes = [0; 8];
         if entropy.read_exact(&mut bytes).is_err() {
@@ -28,11 +39,11 @@ pub(super) fn attachment(
         };
         let manifest = AttachmentManifest {
             id,
-            basename: "disk.raw".into(),
+            basename: BASENAME.into(),
             length: IMAGE_SIZE,
             read_only,
         };
-        match import_attachment(directory, &source, &manifest, IMAGE_SIZE) {
+        match staged.publish(&manifest) {
             Ok(AttachmentPublication::Synced) => return (Status::Success, id.get()),
             Ok(AttachmentPublication::VisibleButParentSyncFailed(_)) => {
                 return (Status::VisibleButSyncFailed, id.get());
