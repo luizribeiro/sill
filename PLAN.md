@@ -56,6 +56,8 @@ We will use a custom hypervisor to measure what this design actually requires. F
 
 The managed image from `6e9a2c8` reached the first Application shell response in 8.41 s and 7.87 s after Create in two runs. Both used QEMU 11.1.1 TCG with `max,+svm`, one outer vCPU, 768 MiB, and the lifecycle runner's fixed clock settings. The host's one-minute load averages at launch were 14.72 and 16.08. These observations include Linux startup and the serial round trip. The image was already loaded when each Create request was sent.
 
+The same managed lifecycle runner now reports each observed phase. One QEMU 11.1.1 TCG run at a one-minute host load of 15.34 took 148 ms to monitor readiness, 2.94 s for payload preparation, 7.93 s from guest start to the Driver shell, and 8.41 s from Create to the first successful Application shell command.
+
 ## Verified checkpoint
 
 - The default image built from `5d8b898` measures 15,412,408 bytes as a stripped monitor ELF and 15,407,888 bytes as a raw boot image. Both include the bundled Linux payload. The `boot-image-sizes` check verifies that stripping preserves the raw image byte for byte.

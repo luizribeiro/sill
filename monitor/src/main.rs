@@ -71,6 +71,9 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
     let _ = writeln!(Serial, "SILL_MONITOR_READY");
     let tsc_khz =
         (profile.roles.len() > 1 || profile.firmware.is_some()).then(svm::clock::calibrate_tsc_khz);
+    if profile.managed {
+        let _ = writeln!(Serial, "SILL_PAYLOAD_PREPARE");
+    }
     if profile.demand {
         // SAFETY: Boot selection verified the exclusive App window before any guest runs.
         unsafe { svm::demand::prepare(profile.max_app_pages) };
@@ -86,6 +89,13 @@ extern "C" fn monitor_main(boot_magic: u32, boot_info: u32) -> ! {
         svm::GuestBoot::Firmware(rom)
     } else {
         let entries = load_linux(&profile, tsc_khz, shared.as_ref());
+        if profile.managed
+            && entries[..profile.roles.len()]
+                .iter()
+                .all(|&entry| entry != 0)
+        {
+            let _ = writeln!(Serial, "SILL_PAYLOAD_READY");
+        }
         if profile.smp {
             svm::smp_run::run(
                 [entries[0], entries[1]],

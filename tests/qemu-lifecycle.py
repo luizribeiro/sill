@@ -1,8 +1,11 @@
 import argparse
 from contextlib import ExitStack
+from functools import partial
 import math
+import os
 import re
 import selectors
+import subprocess
 import time
 
 from qemu_serial_transport import connect, drain_pending, guest, read_output, resume, write_console
@@ -11,7 +14,16 @@ DRIVER, APP, REPLACEMENT = "driver", "application", "replacement"
 RESULT = re.compile(rb"(?:^|\n)SILL_CTL_EXIT=(\d+)\n")
 
 
-def exercise(process, paths, qmp, deadline, *, locked_io, reuse):
+BOOT_MARKERS = (
+    b"SILL_MONITOR_READY",
+    b"SILL_PAYLOAD_PREPARE",
+    b"SILL_PAYLOAD_READY",
+    b"SILL_GUEST_START",
+)
+
+
+def exercise(process, paths, qmp, deadline, *, locked_io, reuse, report_timing):
+    boot_times = {} if report_timing is not None else None
     output = {name: bytearray() for name in (*paths, "monitor")}
     app_may_run = False
     replacement_may_run = False
@@ -25,6 +37,11 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse):
 
         def pump(timeout):
             read_output(selector, process, output, timeout)
+            if boot_times is not None and len(boot_times) < len(BOOT_MARKERS):
+                received_at = time.monotonic()
+                for line in bytes(output["monitor"]).replace(b"\r", b"").split(b"\n")[:-1]:
+                    if line in BOOT_MARKERS:
+                        boot_times.setdefault(line, received_at)
             if not app_may_run and output[APP]:
                 raise RuntimeError("Application console emitted bytes before Create")
             if reuse and not replacement_may_run and output[REPLACEMENT]:
@@ -59,6 +76,7 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse):
                 wait(lambda data: b"SILL_APPLICATION_IO_LOCKED" in data.splitlines(),
                      "Application PIO lock", "monitor")
             ready(DRIVER)
+            driver_ready = time.monotonic()
             print("Driver Linux shell ready.", flush=True)
             command(DRIVER, b"sillctl status", b"state=empty id=0 reason=0")
             command(DRIVER, b"sillctl status 2", b"sillctl: lifecycle ABI unavailable or incompatible", 1)
@@ -69,7 +87,8 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse):
             ready(APP)
             print("Application Linux shell ready after Create.", flush=True)
             command(APP, b"printf '%s%s\\n' SILL_APP_ alive", b"SILL_APP_alive")
-            create_to_response = time.monotonic() - create_started
+            if report_timing is not None:
+                report_timing(boot_times, driver_ready, time.monotonic() - create_started)
             command(APP, b"sillctl status", b"sillctl: lifecycle ABI unavailable or incompatible", 1)
             command(DRIVER, b"sillctl create", b"sillctl: invalid lifecycle state", 1)
             command(DRIVER, b"sillctl status", b"state=running id=1 reason=0")
@@ -111,7 +130,22 @@ def exercise(process, paths, qmp, deadline, *, locked_io, reuse):
             for role, data in output.items():
                 print(f"--- {role} ---\n{data[-8192:].decode(errors='replace')}", flush=True)
             raise
-    return create_to_response
+
+def print_timings(boot_times, driver_ready, create_to_response, *, launched, qemu_version, load):
+    if tuple(boot_times) != BOOT_MARKERS:
+        raise RuntimeError(f"Missing or out-of-order boot markers: {tuple(boot_times)!r}")
+    monitor, prepare, payload, guest_start = boot_times.values()
+    if driver_ready < guest_start:
+        raise RuntimeError("Driver shell arrived before the monitor guest-start marker.")
+    print(f"{qemu_version} | TCG | host_load_1m={load:.2f}", flush=True)
+    phases = {
+        "launch_to_monitor_ready": monitor - launched,
+        "payload_prepare": payload - prepare,
+        "guest_start_to_driver_shell": driver_ready - guest_start,
+        "create_to_application_response": create_to_response,
+    }
+    for phase, duration in phases.items():
+        print(f"timing {phase}={duration * 1000:.3f} ms", flush=True)
 
 
 def main():
@@ -119,7 +153,7 @@ def main():
     parser.add_argument("boot_image")
     parser.add_argument("qemu", nargs="?", default="qemu-system-x86_64")
     parser.add_argument("--timeout", type=float, default=600)
-    parser.add_argument("--timings", action="store_true", help="report create to first Application shell response")
+    parser.add_argument("--timings", action="store_true", help="report observed launch, payload preparation, and shell timings")
     parser.add_argument("--locked-io", action="store_true", help="trap all Application port I/O")
     parser.add_argument("--reuse", action="store_true", help="verify one fresh Application generation")
     args = parser.parse_args()
@@ -133,17 +167,23 @@ def main():
     if args.reuse:
         profile.append("sill.manage.reuse")
     try:
+        if args.timings:
+            qemu_version = subprocess.check_output([args.qemu, "--version"], text=True).splitlines()[0]
+            load = os.getloadavg()[0]
+        launched = time.monotonic()
+        report_timing = None
+        if args.timings:
+            report_timing = partial(print_timings, launched=launched, qemu_version=qemu_version, load=load)
         with guest(args.qemu, args.boot_image, roles, profile) as (process, paths, qmp):
-            create_to_response = exercise(
-                process, paths, qmp, time.monotonic() + args.timeout, locked_io=args.locked_io, reuse=args.reuse
+            exercise(
+                process, paths, qmp, time.monotonic() + args.timeout, locked_io=args.locked_io,
+                reuse=args.reuse, report_timing=report_timing,
             )
-    except (OSError, RuntimeError, ValueError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
     print("Verified Driver-controlled lifecycle and continuing Driver shell.")
     if args.reuse:
         print("Verified replacement Linux, distinct ASID and root, and stale ID and console isolation.")
-    if args.timings:
-        print(f"timing create_to_application_response={create_to_response * 1000:.3f} ms")
 
 
 if __name__ == "__main__":

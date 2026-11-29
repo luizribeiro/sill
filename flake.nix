@@ -1135,7 +1135,7 @@
         managed-lifecycle =
           pkgs.runCommand "sill-managed-lifecycle" { nativeBuildInputs = [ pkgs.python3 ]; }
             ''
-              python3 ${./tests}/qemu-lifecycle.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64
+              python3 ${./tests}/qemu-lifecycle.py ${managedImage}/sill-monitor.bin ${pkgs.qemu}/bin/qemu-system-x86_64 --timings
               touch "$out"
             '';
         locked-managed-lifecycle =

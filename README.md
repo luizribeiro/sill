@@ -160,7 +160,7 @@ For one recreation in the same QEMU process, add `sill.manage.reuse` to `-append
 
 After `sillctl stop 1`, wait for `SILL_MANAGED_REPLACEMENT_READY` on the monitor console. Run `sillctl create` again in the Driver shell and connect to the `replacement` socket for Application ID `2`. If preparation fails, the first Application's terminal status stays visible and the monitor reports `SILL_MANAGED_REPLACEMENT_PREPARE_FAILED`. `sillctl stop 2` detaches the replacement and leaves its RAM reserved until QEMU restarts. Run `nix build -L .#checks.x86_64-linux.managed-reuse` to verify the workflow.
 
-After building the managed image, use `nix develop --command python3 tests/qemu-lifecycle.py result/sill-monitor.bin --timings` to measure Create through the first successful Application shell command. Run it several times with the same image and host load to compare QEMU results. The monitor prepares the image before Create, so this interval measures activation and boot.
+After building the managed image, use `nix develop --command python3 tests/qemu-lifecycle.py result/sill-monitor.bin --timings` to measure launch to monitor readiness, payload preparation, Driver shell readiness, and Create through the first successful Application shell command. The runner includes the QEMU version and host load. Compare repeated runs with the same image and outer QEMU settings.
 
 ## Verify an appliance update
 
